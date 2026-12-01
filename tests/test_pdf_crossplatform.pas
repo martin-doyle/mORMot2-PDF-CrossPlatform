@@ -33,6 +33,8 @@ type
     procedure TestFontEnumeration;
     procedure TestFontMetrics;
     procedure TestWinAnsiHighRangeWidths;
+    /// the advances are hmtx, not hinted at the size of the face (#109)
+    procedure TestUnhintedAdvances;
     procedure TestTextShaperAdvances;
     procedure TestTextShaperYOffsets;
     {$ifdef OSWINDOWS}
@@ -660,6 +662,158 @@ begin
     Check(not doc.UseUniscribe, 'and be clearable again');
   finally
     doc.Free;
+  end;
+end;
+
+procedure TPdfCrossPlatTests.TestUnhintedAdvances;
+var
+  face: IFontFace;
+  wrong: integer;
+  abc: TFontCharAbcArray;
+  doc: TPdfDocument;
+
+  function ReadTable(const aTag: RawUtf8; aMinSize: integer;
+    out aData: RawByteString): boolean;
+  var
+    n: cardinal;
+  begin
+    result := false;
+    n := face.GetFontData(PCardinal(pointer(aTag))^, 0, nil, 0);
+    if (n = FONT_DATA_ERROR) or
+       (integer(n) < aMinSize) then
+      exit;
+    FastSetRawByteString(aData, nil, n);
+    result := face.GetFontData(PCardinal(pointer(aTag))^, 0,
+      pointer(aData), n) = n;
+  end;
+
+  function BigWord(const aData: RawByteString; aOffset: integer): integer;
+  begin
+    result := (ord(aData[aOffset + 1]) shl 8) or ord(aData[aOffset + 2]);
+  end;
+
+  // every glyph by index, as a shaped run asks for it, against the hmtx of
+  // the face - those after the last long metric share its advance, one past
+  // the face is .notdef, or no advance (FreeType), the engine then taking its
+  // default width
+  procedure CheckEveryGlyph(const Family: RawUtf8);
+  var
+    head, hhea, maxp, hmtx: RawByteString;
+    upm, nlhm, glyphs, g, w, expected, first, firstw, firstexp: integer;
+  begin
+    face := TestFace(Family);
+    if not Check(face <> nil, Utf8ToString(Family)) or
+       not Check(ReadTable('head', 20, head) and
+                 ReadTable('hhea', 36, hhea) and
+                 ReadTable('maxp', 6, maxp) and
+                 ReadTable('hmtx', 4, hmtx), 'the head, hhea, maxp and hmtx tables') then
+      exit;
+    upm := BigWord(head, 18);
+    nlhm := BigWord(hhea, 34);
+    glyphs := BigWord(maxp, 4);
+    if not Check((upm > 0) and
+                 (nlhm > 0) and
+                 (glyphs >= nlhm) and
+                 (length(hmtx) >= nlhm * 4), 'unitsPerEm and numOfLongHorMetrics') then
+      exit;
+    wrong := 0;
+    first := -1;
+    firstw := 0;
+    firstexp := 0;
+    for g := 0 to glyphs do
+    begin
+      if g = glyphs then
+        expected := BigWord(hmtx, 0)
+      else if g >= nlhm then
+        expected := BigWord(hmtx, (nlhm - 1) * 4)
+      else
+        expected := BigWord(hmtx, g * 4);
+      expected := (expected * 1000 + upm shr 1) div upm;
+      if not face.GetGlyphAdvance(g, w) then
+        if g = glyphs then
+          continue
+        else
+          w := -1;
+      if w <> expected then
+      begin
+        inc(wrong);
+        if first < 0 then
+        begin
+          first := g;
+          firstw := w;
+          firstexp := expected;
+        end;
+      end;
+    end;
+    CheckUtf8(wrong = 0, '%: % of % glyph advances differ from hmtx, first glyph %: % instead of %',
+      [Family, wrong, glyphs + 1, first, firstw, firstexp]);
+  end;
+
+  // how many of the WinAnsi advances of Family differ between 400 and 700
+  function SameWidths(const Family: RawUtf8): integer;
+  var
+    req: TFontRequest;
+    regular, bold: TFontCharAbcArray;
+    f: IFontFace;
+    i: PtrInt;
+  begin
+    result := -1;
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(Family);
+    req.Height := -1000;
+    req.CharSet := TEST_FONT_CHARSET;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    if (f = nil) or
+       not f.GetCharAbcWidths(32, 255, regular) then
+      exit;
+    req.Weight := 700;
+    f := FontProvider.CreateFace(req);
+    if (f = nil) or
+       not f.GetCharAbcWidths(32, 255, bold) or
+       (length(bold) <> length(regular)) then
+      exit;
+    result := 0;
+    for i := 0 to high(regular) do
+      if regular[i].abcA + integer(regular[i].abcB) + regular[i].abcC <>
+         bold[i].abcA + integer(bold[i].abcB) + bold[i].abcC then
+        inc(result);
+  end;
+
+begin
+  { /Widths and /W have to be the hmtx of the embedded program (PDF/A
+    6.2.11.5): GDI hinted at the -1000 the engine asks for (Verdana's i and l
+    272, hmtx 274) and added a synthesized bold, FreeType took the advance of
+    a component marked USE_MY_METRICS (Verdana's glyph 380: 633, hmtx 630) }
+  // the test faces - with glyphs after the last long metric (Arabic, CJK
+  // Glyf) and 256 units per em (CJK Glyf)
+  CheckEveryGlyph(TEST_SANS);
+  CheckEveryGlyph(TEST_ARABIC);
+  CheckEveryGlyph(TEST_CJK_GLYF);
+  if SystemFaceExtra(self, 'Verdana') then
+  begin
+    CheckEveryGlyph('Verdana');
+    // the WinAnsi widths, as /Widths and TextWidth take them
+    if (face <> nil) and
+       Check(face.GetCharAbcWidths(32, 255, abc) and
+             (length(abc) = 224), 'GetCharAbcWidths') then
+      Check(abc[ord('i') - 32].abcA + integer(abc[ord('i') - 32].abcB) +
+            abc[ord('i') - 32].abcC = 274, 'Verdana i from GetCharAbcWidths');
+    doc := TPdfDocument.Create;
+    try
+      doc.AddPage;
+      doc.Canvas.SetFont('Verdana', 1000, []);
+      CheckSame(doc.Canvas.TextWidth('i'), 274, 1E-3, 'Verdana i');
+      CheckSame(doc.Canvas.TextWidth('l'), 274, 1E-3, 'Verdana l');
+    finally
+      doc.Free;
+    end;
+  end;
+  // a synthesized bold embeds the regular program: its widths, not wider
+  if SystemFaceExtra(self, 'Gabriola') then
+  begin
+    wrong := SameWidths('Gabriola');
+    CheckUtf8(wrong = 0, '% Gabriola bold widths differ from regular', [wrong]);
   end;
 end;
 

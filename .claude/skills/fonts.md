@@ -638,8 +638,8 @@ Step 3: GSUB-substituted glyph — not in CMAP at all (rare ligature, etc.),
   on every platform:
           fFace.GetGlyphAdvance(aGlyph, w)
                                     ← by glyph index, 1000/em units
-                                      (GDI GetCharABCWidthsI, FreeType
-                                       FT_Load_Glyph); failure → fDefaultWidth
+                                      (GDI and FreeType: hmtx, scaled
+                                       once); failure → fDefaultWidth
           AddShapedGlyph(aGlyph, w)                        ← WinAnsiFont.fShapedGlyph
   → glyph now registered in /W array; no more overlap from /DW fallback
   HarfBuzz runs carry their advances: GetAndMarkGlyphAsUsedWithWidth (see §10)
@@ -650,7 +650,7 @@ Presentation Forms-B) to the same glyph IDs that Uniscribe produces for shaped c
 forms. Step 2 therefore finds most Arabic shaped glyphs. Step 3
 remains the backstop for fonts whose GSUB glyphs have no Presentation-Form Unicode slot.
 
-**Width unit compatibility:** on Windows `GetGlyphAdvance` returns logical units (GDI's `GetCharABCWidthsI`). `TPdfCanvas.SetFont` requests every face with `Height = -1000`, so the em square is 1000 logical units, making these widths directly compatible with `fUsedWide[].Width` (also 1000/em from hmtx). No unit conversion needed (§13).
+**Width unit compatibility:** on Windows `GetGlyphAdvance` returns the glyph's `hmtx` advance scaled to the face's logical units. `TPdfCanvas.SetFont` requests every face with `Height = -1000`, so the em square is 1000 logical units, making these widths directly compatible with `fUsedWide[].Width` (also 1000/em from hmtx; the backend rounds, the engine's own reading truncates, so they may differ by 1). No unit conversion needed (§13).
 
 ---
 
@@ -913,8 +913,8 @@ For full interface documentation see `.claude/skills/platform-backends.md`.
 
 | Backend | Font handle | Key font APIs used |
 |---|---|---|
-| Windows GDI | `HFONT` (via `CreateFontIndirectW`) | `GetCharABCWidthsA`, `GetCharABCWidthsI`, `GetFontData` |
-| FreeType2 (Unix/macOS) | `FT_Face` (via `FT_New_Face`, `FT_New_Memory_Face` for registered font data) | `FT_Load_Char`, `FT_Load_Glyph`, `FT_Load_Sfnt_Table` |
+| Windows GDI | `HFONT` (via `CreateFontIndirectW`) | `GetCharABCWidthsA`, `GetGlyphIndicesW`/`A`, `GetCharABCWidthsI`, `GetFontData` (`hmtx` for the advances) |
+| FreeType2 (Unix/macOS) | `FT_Face` (via `FT_New_Face`, `FT_New_Memory_Face` for registered font data) | `FT_Get_Char_Index`, `FT_Load_Glyph`, `FT_Load_Sfnt_Table` (`hmtx` for the advances) |
 
 `GetFontData` / `FT_Load_Sfnt_Table` are used by `TPdfTtf.Create` (through `GetTtfData`) to read raw TTF table bytes
 (`cmap`, `hmtx`, `head`, `hhea`) for CMAP loading and glyph width extraction.
@@ -952,8 +952,10 @@ Relevant for `GetAndMarkGlyphAsUsed` Step 3: a run without advances
 
 ### `GetCharABCWidthsI` — API details
 
-Behind `IFontFace.GetGlyphAdvance` (`TGdiFontFace`, `mormot.lib.uniscribe`),
-which returns `abcA + abcB + abcC` of one glyph.
+Used by `TGdiFontFace` (`mormot.lib.uniscribe`) to check a glyph index, for
+the bearings of the mapped glyphs in `GetCharAbcWidths`, and for the
+fallback without `hmtx`; the advance itself comes from `hmtx`:
+GDI hints `abcA + abcB + abcC` at the size of the font (#109).
 Not in FPC's standard `windows` unit (commented out in `redef.inc`), so it is
 declared there by hand:
 
@@ -968,7 +970,7 @@ FPC type: use `TABC` (not `ABC`) in `var` blocks — `TABC = ABC` is the FPC ali
 ### Width unit compatibility
 
 `lfHeight = -1000` (`TPdfCanvas.SetFont`, `Height` of the `TFontRequest`) → DC em square = 1000 logical units.
-`GetCharABCWidthsI` returns widths in those same 1000-per-em logical units.
+`GetGlyphAdvance` scales the `hmtx` advance to those same 1000-per-em units, once.
 `fUsedWide[].Width` (from `hmtx` via `TPdfTtf.Create`) is also 1000-per-em.
 → No unit conversion needed; values are directly comparable.
 

@@ -520,7 +520,7 @@ page font, the Uniscribe VisAttr filter if given), on the WinAnsi font:
     │           not found → fall through to Step 3
     │  Step 3: GSUB glyph (Arabic form, ligature), every platform
     │           fFace.GetGlyphAdvance(glyph, w) → advance width
-    │             (IFontFace: GDI GetCharABCWidthsI, FreeType FT_Load_Glyph);
+    │             (IFontFace: hmtx scaled once, GDI and FreeType alike);
     │             failure → fDefaultWidth
     │           AddShapedGlyph(glyph, w) → WinAnsiFont.fShapedGlyph (by glyph ID)
     │           → glyph registered in /W array; no overlap from /DW fallback

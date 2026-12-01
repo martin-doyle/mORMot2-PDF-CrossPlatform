@@ -202,7 +202,8 @@ checked against that record:
 
    **Pinned:** `d60cc6e80` (2026-10-02); from Phase 1 on a commit of the
    `pdf-font-layer` branch of `landrix/mORMot2`, which is the trunk - since
-   `d99e0e186` the trunk of 2026-12-01, from `6fab7e59f` that of 2026-11-09,
+   `008bca06a` the trunk of 2026-12-01 with the hmtx advances (#109),
+   from `d99e0e186` that trunk alone, from `6fab7e59f` that of 2026-11-09,
    from `964874b88` that of 2026-10-26,
    from `287ef426f` that of 2026-10-18,
    before it `d60cc6e80` - plus the new
@@ -291,7 +292,14 @@ checked against that record:
    Linux, on macOS but for `arabic_system`, which differed on the old pin
    as well after the update to macOS 27.2.1, FreeType 2.15.0 and HarfBuzz
    15.2.0 (a new baseline); FPC 3.2.2 Win32 has the 11 failures of the old
-   pin; the Linux CI pin moves with it).
+   pin; the Linux CI pin moves with it), then
+   `008bca06a` (2026-12-01, #109: both faces take their advances from the
+   `hmtx` table - `TFontHmtx` in `mormot.lib.core` - instead of GDI's hinted
+   widths and FreeType's `USE_MY_METRICS` advance; `TestUnhintedAdvances`;
+   on Windows the golden files of five cases change, a Calibri width 230 to
+   its hmtx 229, nothing else; `test_runner` 1902/1902 on Windows (FPC
+   3.2.2 Win32: the 11 known failures), 1909/1909 on Linux, 1950/1950 on
+   macOS).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
    298/298 on Linux, 317/317 on macOS (fpcupdeluxe, FPC 3.2.3). Against
