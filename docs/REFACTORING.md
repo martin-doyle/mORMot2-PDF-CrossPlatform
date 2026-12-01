@@ -202,7 +202,8 @@ checked against that record:
 
    **Pinned:** `d60cc6e80` (2026-10-02); from Phase 1 on a commit of the
    `pdf-font-layer` branch of `landrix/mORMot2`, which is the trunk - since
-   `6fab7e59f` the trunk of 2026-11-09, from `964874b88` that of 2026-10-26,
+   `d99e0e186` the trunk of 2026-12-01, from `6fab7e59f` that of 2026-11-09,
+   from `964874b88` that of 2026-10-26,
    from `287ef426f` that of 2026-10-18,
    before it `d60cc6e80` - plus the new
    `mormot.lib.*` units (see Phase 1, "Where the code lives"):
@@ -273,6 +274,23 @@ checked against that record:
    aarch64, FPC 3.2.2 Win64, Delphi 7, Delphi 13 Win32/Win64), 1870/1870 on
    Linux aarch64, 1903/1903 on macOS aarch64, the golden files recorded on
    the old pin unchanged; FPC 3.2.2 Win32 has the 11 failures of the old
+   pin; the Linux CI pin moves with it), then
+   `d99e0e186` (2026-12-01, the trunk up to `b7e1a9a83` of 2026-12-01 merged
+   in - 309 commits, among them synopse/mORMot2#768, #776 and #781, the
+   ports of this project's PDF fixes to `mormot.ui.pdf`, and changes in
+   `mormot.ui.report`, neither used by the engine; in `core` (`os`, `fmt`,
+   `datetime`, `unicode`, `base`, `threads`, hardened `.zip` reading),
+   `lib` (`MaxSize` for stream decompression, 0 by default), `crypt` (a new
+   `mormot.crypt.zip`), `net` (a new `mormot.net.proxy`), `db`, `rest`,
+   `soa`, `app` and `orm`; the `mormot.lib.*` font units unchanged; the
+   conflicts only in the Lazarus package (`mormot2.lpk`, `mormot2.pas`),
+   where both sides added units; checked: `test_runner` 1879/1879 on
+   Windows (FPC 3.3.1 aarch64, FPC 3.2.2 Win64, Delphi 7, Delphi 13
+   Win32/Win64), 1895/1895 on Linux aarch64, 1928/1928 on macOS aarch64;
+   the golden files recorded on the old pin unchanged with Delphi 7 and on
+   Linux, on macOS but for `arabic_system`, which differed on the old pin
+   as well after the update to macOS 27.2.1, FreeType 2.15.0 and HarfBuzz
+   15.2.0 (a new baseline); FPC 3.2.2 Win32 has the 11 failures of the old
    pin; the Linux CI pin moves with it).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
