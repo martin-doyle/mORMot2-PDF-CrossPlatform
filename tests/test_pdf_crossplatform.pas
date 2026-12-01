@@ -607,7 +607,7 @@ const
           g := nlhm - 1;
         if g * 2 >= hmtxWords then
           continue;
-        hmtxAdv := (int64(Swap16(tbl[g * 2])) * 1000) div upm;
+        hmtxAdv := (int64(Swap16(tbl[g * 2])) * 1000 + upm shr 1) div upm;
         Check(hmtxAdv > 0, 'hmtx advance must be > 0');
         // the two really are different for a cursively attached glyph, which
         // is the precondition that makes the rest of this test meaningful
@@ -616,7 +616,7 @@ const
         Check(Abs((hmtxAdv - advances[i]) - Abs(offsets[i])) <= 2,
           'the advance difference must match the GPOS offset');
         // the regression itself: /W states the hmtx value
-        Check(Abs(PdfWidthOf(pdf, glyphs[i]) - hmtxAdv) <= 1,
+        CheckEqual(PdfWidthOf(pdf, glyphs[i]), hmtxAdv,
           'the /W entry must be the hmtx advance');
         Check(Abs(PdfWidthOf(pdf, glyphs[i]) - advances[i]) > 2,
           'the /W entry must not be the shaper advance');

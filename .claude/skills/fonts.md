@@ -370,7 +370,9 @@ Reads its tables from the face through `GetTtfData` (`IFontFace.GetFontData`):
    - `UnicodeFont.fUsedWide[].Glyph` — glyph ID per code point
 2. **`head` + `hhea`** — provide `UnitsPerEm` and `numOfLongHorMetrics`
 3. **`hmtx`** — Horizontal metrics: sets `UnicodeFont.fUsedWide[].Width` per glyph
-   - Formula: `Width = (int64(hmtx_advance) * 1000) div UnitsPerEm`.
+   - Formula: `HmtxToPdfWidth` = `(hmtx_advance * 1000 + UnitsPerEm shr 1) div UnitsPerEm`,
+     rounded as the backends round `/Widths` (`FontHmtxAdvance`) and the trunk's
+     `mormot.ui.pdf` since `d22c98e42`: truncating made `/W` 1 below `/Widths`.
      `UnitsPerEm` may be any value from 16 to 16384 (Noto Naskh Arabic:
      1000), so this is a division, never a shift by `log2(UnitsPerEm)`: a
      shift is right for powers of two only, and for a 1000-unit face makes
@@ -650,7 +652,7 @@ Presentation Forms-B) to the same glyph IDs that Uniscribe produces for shaped c
 forms. Step 2 therefore finds most Arabic shaped glyphs. Step 3
 remains the backstop for fonts whose GSUB glyphs have no Presentation-Form Unicode slot.
 
-**Width unit compatibility:** on Windows `GetGlyphAdvance` returns the glyph's `hmtx` advance scaled to the face's logical units. `TPdfCanvas.SetFont` requests every face with `Height = -1000`, so the em square is 1000 logical units, making these widths directly compatible with `fUsedWide[].Width` (also 1000/em from hmtx; the backend rounds, the engine's own reading truncates, so they may differ by 1). No unit conversion needed (§13).
+**Width unit compatibility:** on Windows `GetGlyphAdvance` returns the glyph's `hmtx` advance scaled to the face's logical units. `TPdfCanvas.SetFont` requests every face with `Height = -1000`, so the em square is 1000 logical units, making these widths directly compatible with `fUsedWide[].Width` (also 1000/em from hmtx, rounded the same way). No unit conversion needed (§13).
 
 ---
 

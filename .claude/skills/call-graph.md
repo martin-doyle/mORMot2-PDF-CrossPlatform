@@ -496,7 +496,7 @@ TPdfWrite.AddShapedRun(Run, WinAnsiTtf):   ← the font it was shaped with
       WinAnsiTtf.GetAndMarkGlyphAsUsedWithWidth(Glyph, Advance_1000)
         Step 1: already registered (fUsedWide or fShapedGlyph) → exit
         Step 2: reverse CMAP → FindOrAddUsedCodePoint → exit
-          ← hmtx width from TPdfTtf.Create: (int64(hmtx) * 1000) div UPM
+          ← hmtx width from TPdfTtf.Create: HmtxToPdfWidth, rounded
         Step 3: AddShapedGlyph with the 'hmtx' width (GlyphHmtxWidth), the
           shaper's advance only if the tables cannot be read
       Widths[i] := UsedWideGlyphWidth(glyph) - the width /W will state

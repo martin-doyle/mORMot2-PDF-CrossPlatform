@@ -103,6 +103,8 @@ type
     /// the used characters are keyed by code point: one beyond the BMP is
     // not cut to 16 bits (R-32 step 1)
     procedure TestCodePointKeys;
+    /// /W and GlyphHmtxWidth round the hmtx advances as the backends do
+    procedure TestUnicodeWidthsRounded;
     {$ifdef OSWINDOWS}
     procedure TestLogFontWidth;
     {$endif OSWINDOWS}
@@ -1349,6 +1351,77 @@ begin
     CheckEqual(fnt.fUsedWideChar.IndexOf($1f600), i, 'U+1F600 under its own key');
     CheckEqual(fnt.fUsedWideChar.IndexOf($f600), -1, 'not cut to U+F600');
     CheckEqual(fnt.fUsedWide[i].Glyph, 0, 'no glyph: the cmap is read for the BMP');
+  finally
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSubsetEngineTests.TestUnicodeWidthsRounded;
+var
+  PDF: TPdfDocument;
+  fnt, uni: TPdfFontTrueTypeAccess;
+  f, i, g, w, wrong, first, compared: integer;
+
+  procedure Compare(aGlyph, aWidth: integer);
+  begin
+    inc(compared);
+    if not uni.fFace.GetGlyphAdvance(aGlyph, w) or
+       (w <> aWidth) then
+    begin
+      inc(wrong);
+      if first < 0 then
+        first := aGlyph;
+    end;
+  end;
+
+begin
+  { /W truncated the hmtx advances where the backends, and so /Widths,
+    round them: the space of the 256 units per em face was 1 apart }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    for f := 0 to 1 do
+    begin
+      if f = 0 then
+        fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_CJK_GLYF, 12, [],
+          PDF_DEFAULT_CHARSET))
+      else
+        fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_SANS, 12, [],
+          PDF_DEFAULT_CHARSET));
+      if not Check((fnt <> nil) and
+                   fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
+        exit;
+      fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
+      if fnt.UnicodeFont = nil then
+        fnt.CreateAssociatedUnicodeFont;
+      uni := TPdfFontTrueTypeAccess(fnt.UnicodeFont);
+      wrong := 0;
+      first := -1;
+      compared := 0;
+      for i := 0 to uni.fUsedWideChar.Count - 1 do
+        if uni.fUsedWide[i].Glyph <> 0 then
+        begin
+          g := uni.fUsedWide[i].Glyph;
+          Compare(g, uni.fUsedWide[i].Width); // the /W of a character
+          Compare(g, uni.GlyphHmtxWidth(g));  // the /W of a shaped glyph
+        end;
+      Check(compared > 0, 'glyphs compared');
+      CheckUtf8(wrong = 0, '%: % of % widths differ from the face, first glyph %',
+        [f, wrong, compared, first]);
+      if f = 0 then
+      begin
+        // the space of this face: 67/256 em, 261 truncated, 262 rounded
+        i := uni.fUsedWideChar.IndexOf(32);
+        if Check(i >= 0, 'the space mapped') then
+        begin
+          CheckEqual(uni.fUsedWide[i].Width, 262, 'the /W of the space');
+          CheckEqual(uni.GlyphHmtxWidth(uni.fUsedWide[i].Glyph), 262,
+            'GlyphHmtxWidth of the space');
+        end;
+      end;
+    end;
   finally
     PDF.Free;
   end;

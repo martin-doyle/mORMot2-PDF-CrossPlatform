@@ -490,8 +490,8 @@ refused) and take `FontHmtxAdvance` - rounded once to `Em` per em (GDI: the
 font's pixels, FreeType: 1000); a glyph the face does not have is `.notdef`,
 the glyphs after the last long metric share its advance. Without the tables
 they keep the library's values. The engine reads `hmtx` itself for `/W`
-(`TPdfTtf`, `GlyphHmtxWidth`) and truncates where the backends round: the
-two may differ by 1.
+(`TPdfTtf`, `GlyphHmtxWidth`) and rounds the same way (`HmtxToPdfWidth`), so
+`/Widths` and `/W` agree.
 
 ---
 
