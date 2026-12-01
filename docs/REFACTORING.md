@@ -277,18 +277,21 @@ checked against that record:
    pin; the Linux CI pin moves with it), then
    `d99e0e186` (2026-12-01, the trunk up to `b7e1a9a83` of 2026-12-01 merged
    in - 309 commits, among them synopse/mORMot2#768, #776 and #781, the
-   ports of this project's PDF fixes to `mormot.ui.pdf`, which the engine
-   does not use, and changes in `core` (hardened `.zip` reading), `lib`
-   (`MaxSize` for stream decompression), `crypt`, `net` (a new
-   `mormot.net.proxy`) and `db`; the conflicts only in the Lazarus package
-   (`mormot2.lpk`, `mormot2.pas`), where both sides added units; checked: `test_runner` 1879/1879 on
+   ports of this project's PDF fixes to `mormot.ui.pdf`, and changes in
+   `mormot.ui.report`, neither used by the engine; in `core` (`os`, `fmt`,
+   `datetime`, `unicode`, `base`, `threads`, hardened `.zip` reading),
+   `lib` (`MaxSize` for stream decompression, 0 by default), `crypt` (a new
+   `mormot.crypt.zip`), `net` (a new `mormot.net.proxy`), `db`, `rest`,
+   `soa`, `app` and `orm`; the `mormot.lib.*` font units unchanged; the
+   conflicts only in the Lazarus package (`mormot2.lpk`, `mormot2.pas`),
+   where both sides added units; checked: `test_runner` 1879/1879 on
    Windows (FPC 3.3.1 aarch64, FPC 3.2.2 Win64, Delphi 7, Delphi 13
    Win32/Win64), 1895/1895 on Linux aarch64, 1928/1928 on macOS aarch64;
    the golden files recorded on the old pin unchanged with Delphi 7 and on
    Linux, on macOS but for `arabic_system`, which differed on the old pin
    as well after the update to macOS 27.2.1, FreeType 2.15.0 and HarfBuzz
-   15.2.0 (a new baseline); FPC 3.2.2 Win32 has the 11
-   failures of the old pin; the Linux CI pin moves with it).
+   15.2.0 (a new baseline); FPC 3.2.2 Win32 has the 11 failures of the old
+   pin; the Linux CI pin moves with it).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
    298/298 on Linux, 317/317 on macOS (fpcupdeluxe, FPC 3.2.3). Against
