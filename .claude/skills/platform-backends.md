@@ -67,8 +67,8 @@ IFontFace = interface
   function  GetCharAbcWidths(FirstChar, LastChar: cardinal;
                              out Widths: TFontCharAbcArray): boolean;
   // The advance of one glyph by glyph index, in the units of GetCharAbcWidths
-  // (GDI: GetCharABCWidthsI; FreeType: FT_Load_Glyph, design units scaled
-  // once) - for a shaped glyph no character maps to
+  // (both backends: the hmtx advance, FontHmtxAdvance, scaled once) - for
+  // a shaped glyph no character maps to
   function  GetGlyphAdvance(Glyph: cardinal; out Advance: integer): boolean;
   // Raw TrueType/OpenType table bytes (tag = 4-byte table name read as a
   // little-endian cardinal, e.g. 'cmap'; 0 = the whole font); returns bytes
@@ -467,8 +467,31 @@ units to the 1000-per-em grid rounds each of the three members, and three
 roundings accumulate to ±1.5 — enough to break ISO 14289-1 7.21.5, which allows
 a deviation of 1 against the embedded font program. Scale the advance once and
 give `abcB` the remainder after the two bearings; the bearings stay correct
-individually, which is what the other callers of the triple need. The FreeType
-face does this.
+individually, which is what the other callers of the triple need. Both faces
+do this; when the bearings exceed the advance they give `abcA = abcC = 0`.
+
+### TFontHmtx — The Advances of the Embedded Program
+
+```pascal
+TFontDataReader = function(TableTag, Offset: cardinal; Buffer: pointer;
+  BufferSize: cardinal): cardinal of object;   // IFontFace.GetFontData
+TFontHmtx = record Hmtx: RawByteString; LongMetrics, GlyphCount, UnitsPerEm: integer; end;
+function FontHmtxLoad(const Reader: TFontDataReader; out Metrics: TFontHmtx): boolean;
+function FontHmtxAdvance(const Metrics: TFontHmtx; Glyph: cardinal; Em: integer): integer;
+```
+
+`/Widths` and `/W` have to state the `hmtx` of the embedded program (PDF/A
+6.2.11.5, PDF/UA 7.21.5). Neither library's own advance is that: GDI hints
+at the size of the font and adds a synthesized bold, FreeType's `horiAdvance`
+takes the advance of a component marked `USE_MY_METRICS` (#109). Both faces
+read `head`, `hhea`, `maxp` and `hmtx` once through their own `GetFontData`
+(`FontHmtxLoad`: only the bytes needed, the counts checked, a short table
+refused) and take `FontHmtxAdvance` - rounded once to `Em` per em (GDI: the
+font's pixels, FreeType: 1000); a glyph the face does not have is `.notdef`,
+the glyphs after the last long metric share its advance. Without the tables
+they keep the library's values. The engine reads `hmtx` itself for `/W`
+(`TPdfTtf`, `GlyphHmtxWidth`) and rounds the same way (`HmtxToPdfWidth`), so
+`/Widths` and `/W` agree.
 
 ---
 
@@ -483,9 +506,9 @@ GDI API mapping:
 | (face DC) | `CreateCompatibleDC(0)` + `SelectObject`, when first needed |
 | `GetTextMetrics` | `GetTextMetricsW` |
 | `GetOutlineMetrics` | `GetOutlineTextMetricsW` |
-| `GetCharAbcWidths` | `GetCharABCWidthsA` (ANSI — maps the byte through the charset of the selected font, so with `ANSI_CHARSET` bytes 128..159 resolve to their WinAnsi characters; code points above 255 are not reachable through this call) |
+| `GetCharAbcWidths` | `GetCharABCWidthsA` for the bearings (ANSI — maps the byte through the charset of the selected font, so with `ANSI_CHARSET` bytes 128..159 resolve to their WinAnsi characters; code points above 255 are not reachable through this call); the advance is the `hmtx` of the glyph (`FontHmtxAdvance`, `mormot.lib.core`): the WinAnsi character through `GetGlyphIndicesW`, a symbol face (the charset GDI selected, `GetTextCharset`) the byte through `GetGlyphIndicesA` - one result per byte, or GDI's values; unmapped: glyph 0 - scaled once to the size of the font, the bearings of the same glyphs through `GetCharABCWidthsI`. GDI's own widths are hinted at that size (Verdana i: 272 at -1000, hmtx 274) and include a synthesized bold, while the regular program is embedded (#109, PDF/A 6.2.11.5); GDI's values when the tables are missing, the font has a cell height or a width, a code above 255 is asked for, or not every byte maps to one glyph; if only `GetCharABCWidthsI` fails, the advance is still `hmtx` and the bearings stay those of `GetCharABCWidthsA` |
 | `GetFontData` | `GetFontData` |
-| `GetGlyphAdvance` | `GetCharABCWidthsI` |
+| `GetGlyphAdvance` | `hmtx` of the glyph, scaled once, as `GetCharAbcWidths` (`GetCharABCWidthsI` checks the glyph, and gives the value without the tables) |
 | `GetFaceFile` | `GetFontData` (`'ttcf'`, the table directory) + `TtcFaceIndex` + `ExtractSfntFromTtc` |
 | `EnumTrueTypeFonts` | `EnumFontFamiliesExW` (`DEFAULT_CHARSET`, TrueType and device fonts, no `@` vertical names) on a DC of its own, plus `AddRegisteredFontNames` |
 | `GdiScreenLogPixels` (no interface) | `GetDeviceCaps(CreateCompatibleDC(0), LOGPIXELSY)` |
@@ -504,9 +527,9 @@ FreeType2 API mapping:
 | face destructor | `FT_Done_Face` |
 | `GetTextMetrics` | `FT_FaceRec.ascender/descender/height`, scaled |
 | `GetOutlineMetrics` | `FT_FaceRec.bbox` + scaled values |
-| `GetCharAbcWidths` | `WinAnsiConvert.AnsiToWide[]`, then `FT_Load_Char` (`FT_LOAD_NO_SCALE`) + `horiBearingX`/`width`/`horiAdvance`; a symbol face: `FT_Get_Char_Index` at U+00xx, F0xx, F1xx, F2xx + `FT_Load_Glyph` |
+| `GetCharAbcWidths` | `WinAnsiConvert.AnsiToWide[]`, then `FT_Get_Char_Index` (the code itself without a charmap, as `FT_Load_Char`) + `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) for the bearings (`horiBearingX`/`width`); a symbol face: `FT_Get_Char_Index` at U+00xx, F0xx, F1xx, F2xx. The advance is the glyph's `hmtx` (`FontHmtxAdvance`): `horiAdvance` takes that of a component marked `USE_MY_METRICS` (Verdana's glyph 380: 1296, its hmtx 1291); `horiAdvance` only without the tables |
 | `GetFontData` | `FT_Load_Sfnt_Table` (tag byte-swapped); tag 0 of a `.ttc`: the face extracted (`ExtractSfntFromTtc`) |
-| `GetGlyphAdvance` | `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) + `horiAdvance` |
+| `GetGlyphAdvance` | `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) checks the glyph; the advance is its `hmtx` (`FontHmtxAdvance`), `horiAdvance` only without the tables |
 | `GetFaceFile` | `GetFontData(0)`: the loaded face; fails on a collection it could not extract |
 | `EnumTrueTypeFonts` | filesystem scan + `FT_New_Face`, plus `AddRegisteredFontNames` |
 

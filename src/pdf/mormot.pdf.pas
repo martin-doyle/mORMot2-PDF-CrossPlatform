@@ -6771,6 +6771,13 @@ begin
     end;
 end;
 
+// an hmtx advance in 1/1000 em, rounded as the font backends and the trunk's
+// mormot.ui.pdf round it: /Widths and /W then agree
+function HmtxToPdfWidth(Advance: word; UnitsPerEm: word): integer;
+begin
+  result := (integer(Advance) * 1000 + UnitsPerEm shr 1) div UnitsPerEm;
+end;
+
 constructor TPdfTtf.Create(aUnicodeTtf: TPdfFontTrueType);
 var
   P: pointer;
@@ -6846,11 +6853,11 @@ begin
     end;
   end;
   // UnitsPerEm is typically a power of 2 but may be any value 16..16384
-  // (e.g. Noto Naskh Arabic uses UPM=1000); use exact division to avoid
-  // widths being 1.953x too large for non-power-of-2 fonts
+  // (e.g. Noto Naskh Arabic uses UPM=1000): a division, never a shift
   if head^.UnitsPerEm > 0 then
   begin
-    W := (int64(fhmtx[0]) * 1000) div head^.UnitsPerEm;
+    W := HmtxToPdfWidth(fhmtx[0], head^.UnitsPerEm);
+    // fixed pitch: the advance of glyph 0 for every code (/W only under PDF/A)
     if aUnicodeTtf.FixedWidth then
       for i := 0 to aUnicodeTtf.fUsedWideChar.Count - 1 do
         aUnicodeTtf.fUsedWide[i].Width := W
@@ -6870,7 +6877,7 @@ begin
         if (glyph >= 0) and
            (glyph * 2 < length(fhmtx) - 1) then
           aUnicodeTtf.fUsedWide[i].Width :=
-            (int64(fhmtx[glyph * 2]) * 1000) div head^.UnitsPerEm
+            HmtxToPdfWidth(fhmtx[glyph * 2], head^.UnitsPerEm)
         else
           aUnicodeTtf.fUsedWide[i].Width := W;
       end;
@@ -7124,7 +7131,7 @@ begin
     aGlyph := numOfLongHorMetrics - 1;
   if aGlyph * 2 >= length(fHmtx) - 1 then
     exit; // the last word is the zero GetTtfData() adds past the table
-  result := (int64(fHmtx[aGlyph * 2]) * 1000) div head^.UnitsPerEm;
+  result := HmtxToPdfWidth(fHmtx[aGlyph * 2], head^.UnitsPerEm);
 end;
 
 procedure TPdfFontTrueType.GetAndMarkGlyphAsUsedWithWidth(aGlyph: word; aWidth: integer);

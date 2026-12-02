@@ -26,7 +26,7 @@ env:
   # refactoring a commit of the font-layer branch of landrix/mORMot2, which
   # is the trunk (merged in, last on 2026-12-01) plus the new mormot.lib.* units
   MORMOT2_REPO: landrix/mORMot2
-  MORMOT2_COMMIT: d99e0e1866dcc33e08daaf1bc79477c03a550a05
+  MORMOT2_COMMIT: 5dd86a7ca3e198f99eba8a97e4a95c2174276390
   TARGET: x86_64-linux
   # the official image of the veraPDF project
   VERAPDF_IMAGE: verapdf/cli:v1.30.2

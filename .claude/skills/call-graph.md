@@ -496,7 +496,7 @@ TPdfWrite.AddShapedRun(Run, WinAnsiTtf):   ← the font it was shaped with
       WinAnsiTtf.GetAndMarkGlyphAsUsedWithWidth(Glyph, Advance_1000)
         Step 1: already registered (fUsedWide or fShapedGlyph) → exit
         Step 2: reverse CMAP → FindOrAddUsedCodePoint → exit
-          ← hmtx width from TPdfTtf.Create: (int64(hmtx) * 1000) div UPM
+          ← hmtx width from TPdfTtf.Create: HmtxToPdfWidth, rounded
         Step 3: AddShapedGlyph with the 'hmtx' width (GlyphHmtxWidth), the
           shaper's advance only if the tables cannot be read
       Widths[i] := UsedWideGlyphWidth(glyph) - the width /W will state
@@ -520,7 +520,7 @@ page font, the Uniscribe VisAttr filter if given), on the WinAnsi font:
     │           not found → fall through to Step 3
     │  Step 3: GSUB glyph (Arabic form, ligature), every platform
     │           fFace.GetGlyphAdvance(glyph, w) → advance width
-    │             (IFontFace: GDI GetCharABCWidthsI, FreeType FT_Load_Glyph);
+    │             (IFontFace: hmtx scaled once, GDI and FreeType alike);
     │             failure → fDefaultWidth
     │           AddShapedGlyph(glyph, w) → WinAnsiFont.fShapedGlyph (by glyph ID)
     │           → glyph registered in /W array; no overlap from /DW fallback
