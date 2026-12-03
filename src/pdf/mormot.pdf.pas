@@ -6857,30 +6857,25 @@ begin
   if head^.UnitsPerEm > 0 then
   begin
     W := HmtxToPdfWidth(fhmtx[0], head^.UnitsPerEm);
-    // fixed pitch: the advance of glyph 0 for every code (/W only under PDF/A)
-    if aUnicodeTtf.FixedWidth then
-      for i := 0 to aUnicodeTtf.fUsedWideChar.Count - 1 do
-        aUnicodeTtf.fUsedWide[i].Width := W
-    else
+    // every glyph its own advance, in a fixed-pitch face too: its glyphs
+    // need not all be as wide as glyph 0 or the space
+    numOfLongHorMetrics := fhhea[17];
+    for i := 0 to aUnicodeTtf.fUsedWideChar.Count - 1 do
     begin
-      numOfLongHorMetrics := fhhea[17];
-      for i := 0 to aUnicodeTtf.fUsedWideChar.Count - 1 do
-      begin
-        glyph := aUnicodeTtf.fUsedWide[i].Glyph;
-        if glyph = 0 then
-          continue;
-        // past the last (advance, bearing) pair: the advance of that pair,
-        // as GlyphHmtxWidth - not the bearing after it, nor that of .notdef
-        if glyph >= numOfLongHorMetrics then
-          glyph := integer(numOfLongHorMetrics) - 1;
-        // GetTtfData() adds one zero word past the table: not an advance
-        if (glyph >= 0) and
-           (glyph * 2 < length(fhmtx) - 1) then
-          aUnicodeTtf.fUsedWide[i].Width :=
-            HmtxToPdfWidth(fhmtx[glyph * 2], head^.UnitsPerEm)
-        else
-          aUnicodeTtf.fUsedWide[i].Width := W;
-      end;
+      glyph := aUnicodeTtf.fUsedWide[i].Glyph;
+      if glyph = 0 then
+        continue;
+      // past the last (advance, bearing) pair: the advance of that pair,
+      // as GlyphHmtxWidth - not the bearing after it, nor that of .notdef
+      if glyph >= numOfLongHorMetrics then
+        glyph := integer(numOfLongHorMetrics) - 1;
+      // GetTtfData() adds one zero word past the table: not an advance
+      if (glyph >= 0) and
+         (glyph * 2 < length(fhmtx) - 1) then
+        aUnicodeTtf.fUsedWide[i].Width :=
+          HmtxToPdfWidth(fhmtx[glyph * 2], head^.UnitsPerEm)
+      else
+        aUnicodeTtf.fUsedWide[i].Width := W;
     end;
   end;
 end;
@@ -7280,16 +7275,12 @@ begin
       SetLength(W, 224);
     end;
     fDefaultWidth := cardinal(W[0].abcA + integer(W[0].abcB) + W[0].abcC);
-    if fM.tmPitchAndFamily and TMPF_FIXED_PITCH = 0 then
-    begin
-      fFixedWidth := true;
-      for c := #32 to #255 do
-        fWinAnsiWidth[c] := fDefaultWidth;
-    end
-    else
-      for c := #32 to #255 do
-        fWinAnsiWidth[c] := integer(W[ord(c) - 32].abcA +
-          integer(W[ord(c) - 32].abcB) + W[ord(c) - 32].abcC);
+    fFixedWidth := fM.tmPitchAndFamily and TMPF_FIXED_PITCH = 0;
+    // the width of each glyph, in a fixed-pitch face too: not all of its
+    // glyphs need be as wide as the space
+    for c := #32 to #255 do
+      fWinAnsiWidth[c] := integer(W[ord(c) - 32].abcA +
+        integer(W[ord(c) - 32].abcB) + W[ord(c) - 32].abcC);
     // create font descriptor (the WinAnsi one is used also for unicode)
     FFontDescriptor := TPdfDictionary.Create(ADoc.fXRef);
     FFontDescriptor.fSaveAtTheEnd := true;
@@ -8071,29 +8062,27 @@ begin
       codes := PdfUsedCodes(WinAnsiFont);
       n := length(codes);
       font.AddItem('DW', WinAnsiFont.fDefaultWidth);
-      if (fDoc.fPdfA <> pdfaNone) or
-         not WinAnsiFont.fFixedWidth then
+      // /W for a fixed-pitch face too: its glyphs need not all be as wide
+      // as /DW (a zero-width mark, a double-width glyph)
+      WR.Add('[');
+      // one c [w1 w2 ...] per run of consecutive codes
+      for i := 0 to n - 1 do
       begin
-        WR.Add('['); // fixed width will use /DW value
-        // one c [w1 w2 ...] per run of consecutive codes
-        for i := 0 to n - 1 do
+        code := cardinal(codes[i] shr 37);
+        if (i = 0) or
+           (code <> cardinal(codes[i - 1] shr 37) + 1) then
         begin
-          code := cardinal(codes[i] shr 37);
-          if (i = 0) or
-             (code <> cardinal(codes[i - 1] shr 37) + 1) then
-          begin
-            if i > 0 then
-              WR.Add(']');
-            WR.Add(code).Add('[');
-          end
-          else
-            WR.Add(' ');
-          WR.Add(integer(codes[i] and $ffff));
-        end;
-        if n > 0 then
-          WR.Add(']');
-        font.AddItem('W', TPdfRawText.Create(WR.Add(']').ToPdfString));
+          if i > 0 then
+            WR.Add(']');
+          WR.Add(code).Add('[');
+        end
+        else
+          WR.Add(' ');
+        WR.Add(integer(codes[i] and $ffff));
       end;
+      if n > 0 then
+        WR.Add(']');
+      font.AddItem('W', TPdfRawText.Create(WR.Add(']').ToPdfString));
       font.AddItem('FontDescriptor', WinAnsiFont.fFontDescriptor);
       fDoc.fXRef.AddObject(font);
       // create and associate DescendantFonts array
@@ -11344,13 +11333,10 @@ begin
   fDefaultWidth := abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC; // the space character
   fFixedWidth := fFace.GetTextMetrics(tm) and
                  (tm.tmPitchAndFamily and 1 {TMPF_FIXED_PITCH} = 0);
-  if fFixedWidth then
-    for c := #32 to #255 do
-      fWidth[ord(c)] := fDefaultWidth
-  else
-    for c := #32 to #255 do
-      fWidth[ord(c)] := abc[ord(c) - 32].abcA + integer(abc[ord(c) - 32].abcB) +
-        abc[ord(c) - 32].abcC;
+  // the widths TPdfFontTrueType writes: each glyph its own, fixed pitch or not
+  for c := #32 to #255 do
+    fWidth[ord(c)] := abc[ord(c) - 32].abcA + integer(abc[ord(c) - 32].abcB) +
+      abc[ord(c) - 32].abcC;
   result := true;
 end;
 

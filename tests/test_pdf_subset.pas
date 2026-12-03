@@ -105,6 +105,9 @@ type
     procedure TestCodePointKeys;
     /// /W and GlyphHmtxWidth round the hmtx advances as the backends do
     procedure TestUnicodeWidthsRounded;
+    /// a fixed-pitch face whose glyphs are not all as wide as its space:
+    // /Widths, /W and the measurer give each glyph its own hmtx advance
+    procedure TestFixedPitchWidths;
     {$ifdef OSWINDOWS}
     procedure TestLogFontWidth;
     {$endif OSWINDOWS}
@@ -1423,6 +1426,91 @@ begin
       end;
     end;
   finally
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSubsetEngineTests.TestFixedPitchWidths;
+const
+  // U+2026, in WinAnsi as #133
+  ELLIPSIS: RawUtf8 = {$ifdef HASCODEPAGE} #$2026 {$else} #$E2#$80#$A6 {$endif};
+  // Omega and the combining acute: out of WinAnsi, drawn through /W
+  OMEGA_ACUTE: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9#$0301
+    {$else} #$CE#$A9#$CC#$81 {$endif};
+var
+  PDF: TPdfDocument;
+  face: IFontFace;
+  tm: TFontMetrics;
+  fnt, uni: TPdfFontTrueTypeAccess;
+  measurer: TPdfFontMeasurer;
+  ms: TMemoryStream;
+  pdfdata: RawByteString;
+  w: SynUnicode;
+  c: AnsiChar;
+  i, omega, acute: integer;
+begin
+  { a fixed-pitch face gave every code the width of its space (/Widths and
+    the measurer) or of glyph 0 (/W), and wrote no /W outside PDF/A: Test
+    Mono is fixed pitch with 600 for the space, 700 for .notdef, 1200 for
+    the ellipsis and Omega, 0 for the combining acute }
+  face := TestFace(TEST_MONO);
+  if not Check(face <> nil, TEST_MONO) then
+    exit;
+  Check(face.GetTextMetrics(tm) and
+        (tm.tmPitchAndFamily and 1 = 0), 'the backend reports fixed pitch');
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if Check(measurer.SetFont(TEST_MONO, false, false, false), 'measurer') then
+    begin
+      CheckEqual(measurer.Current.TextWidth('A'), 600, 'measured A');
+      CheckEqual(measurer.Current.TextWidth(ELLIPSIS), 1200, 'measured ellipsis');
+    end;
+  finally
+    measurer.Free;
+  end;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  ms := TMemoryStream.Create;
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_MONO, 12, [],
+      PDF_DEFAULT_CHARSET));
+    if not Check((fnt <> nil) and
+                 fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
+      exit;
+    fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
+    // indexed through a variable, as the engine does: Unicode Delphi gives a
+    // character constant as an index another element (Delphi 13, measured)
+    c := 'A';
+    CheckEqual(fnt.fWinAnsiWidth[c], 600, '/Widths of A');
+    c := AnsiChar(133);
+    CheckEqual(fnt.fWinAnsiWidth[c], 1200, '/Widths of the ellipsis');
+    w := Utf8ToSynUnicode('A' + OMEGA_ACUTE);
+    PDF.Canvas.TextOutW(20, 800, pointer(w));
+    uni := TPdfFontTrueTypeAccess(fnt.UnicodeFont);
+    if not Check(uni <> nil, 'the Unicode font') then
+      exit;
+    omega := uni.fUsedWideChar.IndexOf($03A9);
+    acute := uni.fUsedWideChar.IndexOf($0301);
+    if not Check((omega >= 0) and
+                 (acute >= 0), 'Omega and the acute used') then
+      exit;
+    CheckEqual(uni.fUsedWide[omega].Width, 1200, 'the width of Omega');
+    CheckEqual(uni.fUsedWide[acute].Width, 0, 'the width of the acute');
+    omega := uni.fUsedWide[omega].Glyph;
+    acute := uni.fUsedWide[acute].Glyph;
+    // the used characters are kept on the WinAnsi instance
+    i := fnt.FindOrAddUsedWideChar('A');
+    CheckEqual(fnt.fUsedWide[i].Width, 600, 'the width of A, not of .notdef');
+    // a character the face lacks: no width, so the fallback font measures it
+    i := fnt.FindOrAddUsedWideChar(WideChar($4E00));
+    CheckEqual(fnt.fUsedWide[i].Width, 0, 'no width for a missing character');
+    PDF.SaveToStream(ms);
+    SetString(pdfdata, PAnsiChar(ms.Memory), ms.Size);
+    CheckEqual(PdfWidthOf(pdfdata, omega), 1200, '/W of Omega');
+    CheckEqual(PdfWidthOf(pdfdata, acute), 0, '/W of the acute');
+  finally
+    ms.Free;
     PDF.Free;
   end;
 end;
