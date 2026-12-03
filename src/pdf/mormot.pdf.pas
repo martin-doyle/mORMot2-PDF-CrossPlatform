@@ -3507,7 +3507,7 @@ type
     /// advance width of aText, in 1000-per-em units
     // - text is decoded as UTF-8: a WinAnsi character has the width of
     // /Widths, another code point the hmtx advance of its glyph, as /W states
-    // it, and DefaultWidth when the face lacks it
+    // it, and DefaultWidth when the face lacks it - '?' in a base-14 font
     function TextWidth(const aText: RawUtf8): integer;
     /// true if the face could be resolved and its widths retrieved
     property Valid: boolean
@@ -11354,8 +11354,17 @@ function TPdfFaceMetrics.GlyphWidth(aCode: Ucs4CodePoint): integer;
 var
   glyph, adv: integer;
 begin
-  result := fDefaultWidth;
-  if (fFace = nil) or
+  // TPdfCanvas.TextOutW writes '?' for it in a base-14 font, and draws each
+  // UTF-16 code unit of a code point above U+FFFF on its own (R-32) - as
+  // drawn unshaped and without the fallback font: the measurer has no document
+  if fStandard then
+    result := fWidth[ord('?')]
+  else
+    result := fDefaultWidth;
+  if aCode > $ffff then
+    result := result * 2; // two code units: two '?' or two glyphs 0 at /DW
+  if fStandard or
+     (fFace = nil) or
      (aCode > $ffff) then
     exit;
   if not fCmapRead then
@@ -11363,8 +11372,8 @@ begin
     // read once, when the first code point outside WinAnsi is measured
     fCmapRead := true;
     fCmap := TPdfTtf.CreateCmap(fFace);
-    if not fCmap.HasCmap or
-       fCmap.Symbol then
+    // a symbol face too: TextOutW looks up U+F0xx in its (3,0) cmap
+    if not fCmap.HasCmap then
       FreeAndNil(fCmap);
   end;
   if fCmap = nil then

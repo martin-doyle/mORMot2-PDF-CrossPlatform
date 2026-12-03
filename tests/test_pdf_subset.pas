@@ -1525,14 +1525,20 @@ const
   CJK: RawUtf8 = {$ifdef HASCODEPAGE} #$4E00 {$else} #$E4#$B8#$80 {$endif};
   // a C1 control, not the ellipsis of byte 133
   NEL: RawUtf8 = {$ifdef HASCODEPAGE} #$0085 {$else} #$C2#$85 {$endif};
+  // 'A' in the (3,0) cmap of a symbol font
+  SYMBOL_A: RawUtf8 = {$ifdef HASCODEPAGE} #$F041 {$else} #$EF#$81#$81 {$endif};
 var
   PDF: TPdfDocument;
   measurer: TPdfFontMeasurer;
   fnt: TPdfFontTrueTypeAccess;
   w: SynUnicode;
   s: PdfString;
+  smile: RawUtf8;
   c: AnsiChar;
 begin
+  // U+1F600, above U+FFFF: built from its code point, no literal can hold it
+  SetLength(smile, 4);
+  SetLength(smile, Ucs4ToUtf8($1F600, pointer(smile)));
   { Test Mono: Omega is 1200 and the combining acute 0 in /W, but the
     measurer gave both the width of the space, 600 }
   if not Check(EnsureTestFonts, 'the test fonts registered') then
@@ -1546,6 +1552,26 @@ begin
       // a code point the face lacks: /DW, the width of the space
       CheckEqual(measurer.Current.TextWidth(CJK), 600, 'measured missing');
       CheckEqual(measurer.Current.TextWidth(NEL), 600, 'measured U+0085');
+      // above U+FFFF: each surrogate drawn as glyph 0, at /DW (R-32)
+      CheckEqual(measurer.Current.TextWidth(smile), 2 * 600, 'measured U+1F600');
+    end;
+    {$ifndef OSWINDOWS}
+    { on GDI the measurer's request (ANSI_CHARSET, as TPdfCanvas.SetFont
+      in a 1252 document) does not reach these two test faces: it measures
+      another face (Omega 748, the space 278) }
+    // a format 12 cmap only: Omega 782
+    if Check(measurer.SetFont(TEST_FORMAT12, false, false, false), TEST_FORMAT12) then
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 782, 'measured Omega, format 12');
+    // a symbol font: U+F041 639
+    if Check(measurer.SetFont(TEST_SYMBOL, false, false, false), TEST_SYMBOL) then
+      CheckEqual(measurer.Current.TextWidth(SYMBOL_A), 639, 'measured U+F041');
+    {$endif OSWINDOWS}
+    // a base-14 font draws '?' for it: 556 in Helvetica, its space 278 - and
+    // two for a code point above U+FFFF, one per UTF-16 code unit
+    if Check(measurer.SetFont('Helvetica', false, false, true), 'Helvetica') then
+    begin
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 556, 'measured Omega, base-14');
+      CheckEqual(measurer.Current.TextWidth(smile), 2 * 556, 'measured U+1F600, base-14');
     end;
   finally
     measurer.Free;

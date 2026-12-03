@@ -716,9 +716,11 @@ VC.RectangleFrac(X, Y, X + VC.TextWidthFrac(S), Y + VC.TextHeightFrac(S));
   the glyphs including descenders
 - a code point outside WinAnsi has the `hmtx` advance of its glyph, as `/W`
   draws it (the face's cmap, `TPdfTtf.CreateCmap`, and
-  `IFontFace.GetGlyphAdvance`); one the face lacks, or of a symbol face, the
-  default width (`/DW`, the space). Shaping and the fallback font are not
-  seen: the measurer knows no document
+  `IFontFace.GetGlyphAdvance`; a symbol face's (3,0) cmap too, which
+  `TextOutW` searches for U+F0xx); one the face lacks the default width
+  (`/DW`, the space); a base-14 font the width of `?`, which `TextOutW`
+  writes; one above U+FFFF twice that, one per UTF-16 code unit. Shaping and the fallback font are not seen: the measurer knows
+  no document
 - if no PDF face resolves (no platform backend registered), all of them fall back
   to the LCL
 
