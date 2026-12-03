@@ -1479,8 +1479,8 @@ begin
                  fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
       exit;
     fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
-    // indexed through a variable, as the engine does: Unicode Delphi gives a
-    // character constant as an index another element (Delphi 13, measured)
+    Check(fnt.FixedWidth, 'the font is fixed pitch');
+    // indexed through a variable, as the engine does
     c := 'A';
     CheckEqual(fnt.fWinAnsiWidth[c], 600, '/Widths of A');
     c := AnsiChar(133);

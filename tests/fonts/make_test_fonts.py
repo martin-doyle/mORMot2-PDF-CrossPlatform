@@ -163,7 +163,7 @@ def make_mono(font):
     proportion; TestFixedPitchWidths checks that the backend reports it):
     every advance 600, but .notdef 700, the ellipsis and Omega 1200 and the
     combining acute 0 - a fixed-pitch face whose glyphs are not all as wide
-    as its space, as SimSun-ExtB has them (ellipsis 1000, space 500)."""
+    as its space."""
     font["post"].isFixedPitch = 1
     font["OS/2"].panose.bProportion = 9  # monospaced
     best = font.getBestCmap()

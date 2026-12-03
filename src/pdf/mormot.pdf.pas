@@ -3490,7 +3490,6 @@ type
     fStandard: boolean;    // the outcome, i.e. AFM tables were used
     fAscent, fDescent: integer;
     fDefaultWidth: word;
-    fFixedWidth: boolean;
     fWidth: array[32..255] of word;
     fFace: IFontFace;
     fValid: boolean;
@@ -11281,7 +11280,6 @@ begin
   if w = nil then
   begin
     // Widths=nil is the Courier family: fixed 600 units per glyph
-    fFixedWidth := true;
     fDefaultWidth := DEFAULT_PDF_WIDTH;
     fAscent := 833;
     fDescent := -300;
@@ -11304,7 +11302,6 @@ function TPdfFaceMetrics.FromPlatformFont: boolean;
 var
   lf: TFontRequest;
   otm: TFontOutlineMetrics;
-  tm: TFontMetrics;
   abc: TFontCharAbcArray;
   c: AnsiChar;
 begin
@@ -11331,8 +11328,6 @@ begin
      (length(abc) < 224) then
     exit;
   fDefaultWidth := abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC; // the space character
-  fFixedWidth := fFace.GetTextMetrics(tm) and
-                 (tm.tmPitchAndFamily and 1 {TMPF_FIXED_PITCH} = 0);
   // the widths TPdfFontTrueType writes: each glyph its own, fixed pitch or not
   for c := #32 to #255 do
     fWidth[ord(c)] := abc[ord(c) - 32].abcA + integer(abc[ord(c) - 32].abcB) +

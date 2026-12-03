@@ -339,7 +339,7 @@ CJK and Arabic output:
 | `fDefaultWidth` | `cardinal` | both (the Unicode one copies it) | advance width of space char; used as PDF `/DW` for unregistered glyphs |
 | `fFace` | `IFontFace` | both | the face, shared by both instances (reference counted); `fFace.Handle` is the GDI `HFONT` or the `PFreeTypeFont` |
 | `fShapedGlyph`, `fShapedWidth` | `TSortedWordArray`, `TWordDynArray` | WinAnsi | glyphs used without a code point (shaped glyphs out of the cmap) and their widths, §13 |
-| `fFixedWidth` | `boolean` | WinAnsi | true = the backend reports fixed pitch (`tmPitchAndFamily`); only the `FixedWidth` property reads it: no width takes a shortcut from it, since the glyphs of such a face need not all be as wide (SimSun-ExtB: ellipsis 1000, space 500; `mORMot Test Mono` in `TestFixedPitchWidths`) |
+| `fFixedWidth` | `boolean` | WinAnsi (the Unicode instance copies it) | true = the backend reports fixed pitch (`tmPitchAndFamily`); read by the `FixedWidth` property only: no width takes a shortcut from it, since the glyphs of such a face need not all be as wide (`mORMot Test Mono` in `TestFixedPitchWidths`) |
 | `fIsSymbolFont` | `boolean` | Unicode | true = `LoadCmap` selected a (3,0) symbol cmap (glyphs at U+F0xx) |
 
 ### TUsedWide Packed Record
