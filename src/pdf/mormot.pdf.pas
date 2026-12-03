@@ -3507,7 +3507,8 @@ type
     /// advance width of aText, in 1000-per-em units
     // - text is decoded as UTF-8: a WinAnsi character has the width of
     // /Widths, another code point the hmtx advance of its glyph, as /W states
-    // it, and DefaultWidth when the face lacks it - '?' in a base-14 font
+    // it, and DefaultWidth when the face lacks it - '?' in a base-14 font;
+    // above U+FFFF twice DefaultWidth or '?', one per UTF-16 code unit
     function TextWidth(const aText: RawUtf8): integer;
     /// true if the face could be resolved and its widths retrieved
     property Valid: boolean
@@ -11354,7 +11355,8 @@ function TPdfFaceMetrics.GlyphWidth(aCode: Ucs4CodePoint): integer;
 var
   glyph, adv: integer;
 begin
-  // TPdfCanvas.TextOutW writes '?' for it in a base-14 font, and draws each
+  // TPdfCanvas.TextOutW writes '?' for a code point outside WinAnsi in a
+  // base-14 font, and draws each
   // UTF-16 code unit of a code point above U+FFFF on its own (R-32) - as
   // drawn unshaped and without the fallback font: the measurer has no document
   if fStandard then

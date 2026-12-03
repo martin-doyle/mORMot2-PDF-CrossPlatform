@@ -1553,25 +1553,31 @@ begin
       CheckEqual(measurer.Current.TextWidth(CJK), 600, 'measured missing');
       CheckEqual(measurer.Current.TextWidth(NEL), 600, 'measured U+0085');
       // above U+FFFF: each surrogate drawn as glyph 0, at /DW (R-32)
-      CheckEqual(measurer.Current.TextWidth(smile), 2 * 600, 'measured U+1F600');
+      CheckEqual(measurer.Current.TextWidth(smile), 2 * 600,
+        'measured U+1F600');
     end;
     {$ifndef OSWINDOWS}
     { on GDI the measurer's request (ANSI_CHARSET, as TPdfCanvas.SetFont
-      in a 1252 document) does not reach these two test faces: it measures
-      another face (Omega 748, the space 278) }
+      in a 1252 document) does not reach these two test faces }
     // a format 12 cmap only: Omega 782
-    if Check(measurer.SetFont(TEST_FORMAT12, false, false, false), TEST_FORMAT12) then
-      CheckEqual(measurer.Current.TextWidth(OMEGA), 782, 'measured Omega, format 12');
+    if Check(measurer.SetFont(TEST_FORMAT12, false, false, false),
+         TEST_FORMAT12) then
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 782,
+        'measured Omega, format 12');
     // a symbol font: U+F041 639
-    if Check(measurer.SetFont(TEST_SYMBOL, false, false, false), TEST_SYMBOL) then
-      CheckEqual(measurer.Current.TextWidth(SYMBOL_A), 639, 'measured U+F041');
+    if Check(measurer.SetFont(TEST_SYMBOL, false, false, false),
+         TEST_SYMBOL) then
+      CheckEqual(measurer.Current.TextWidth(SYMBOL_A), 639,
+        'measured U+F041');
     {$endif OSWINDOWS}
     // a base-14 font draws '?' for it: 556 in Helvetica, its space 278 - and
     // two for a code point above U+FFFF, one per UTF-16 code unit
     if Check(measurer.SetFont('Helvetica', false, false, true), 'Helvetica') then
     begin
-      CheckEqual(measurer.Current.TextWidth(OMEGA), 556, 'measured Omega, base-14');
-      CheckEqual(measurer.Current.TextWidth(smile), 2 * 556, 'measured U+1F600, base-14');
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 556,
+        'measured Omega, base-14');
+      CheckEqual(measurer.Current.TextWidth(smile), 2 * 556,
+        'measured U+1F600, base-14');
     end;
   finally
     measurer.Free;
