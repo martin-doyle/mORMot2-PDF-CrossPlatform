@@ -3493,15 +3493,21 @@ type
     fWidth: array[32..255] of word;
     fFace: IFontFace;
     fValid: boolean;
+    fCmap: TPdfTtf;
+    fCmapRead: boolean;
     procedure FromStandardFont(Index: PtrInt);
     function FromPlatformFont: boolean;
+    function GlyphWidth(aCode: Ucs4CodePoint): integer;
   public
     /// resolve this face, exactly like TPdfCanvas.SetFont would
     constructor Create(const aName: RawUtf8;
       aBold, aItalic, aStandardFonts: boolean);
+    /// finalize this instance
+    destructor Destroy; override;
     /// advance width of aText, in 1000-per-em units
-    // - text is decoded as UTF-8; code points outside WinAnsi use DefaultWidth,
-    // as the WinAnsi branch of TPdfFontTrueType does
+    // - text is decoded as UTF-8: a WinAnsi character has the width of
+    // /Widths, another code point the hmtx advance of its glyph, as /W states
+    // it, and DefaultWidth when the face lacks it
     function TextWidth(const aText: RawUtf8): integer;
     /// true if the face could be resolved and its widths retrieved
     property Valid: boolean
@@ -5298,7 +5304,10 @@ begin // this function is intented to use with Tj or '
       if fB >= fBEnd4 then
         Save;
       if Font <> nil then
-        include(Font.fWinAnsiUsed, Text^);
+        if Text^ = #160 then
+          include(Font.fWinAnsiUsed, ' ') // the code written below
+        else
+          include(Font.fWinAnsiUsed, Text^);
       case Text^ of
         #0:
           break;
@@ -11335,6 +11344,37 @@ begin
   result := true;
 end;
 
+destructor TPdfFaceMetrics.Destroy;
+begin
+  fCmap.Free;
+  inherited Destroy;
+end;
+
+function TPdfFaceMetrics.GlyphWidth(aCode: Ucs4CodePoint): integer;
+var
+  glyph, adv: integer;
+begin
+  result := fDefaultWidth;
+  if (fFace = nil) or
+     (aCode > $ffff) then
+    exit;
+  if not fCmapRead then
+  begin
+    // read once, when the first code point outside WinAnsi is measured
+    fCmapRead := true;
+    fCmap := TPdfTtf.CreateCmap(fFace);
+    if not fCmap.HasCmap or
+       fCmap.Symbol then
+      FreeAndNil(fCmap);
+  end;
+  if fCmap = nil then
+    exit;
+  glyph := fCmap.GlyphOf(aCode);
+  if (glyph > 0) and
+     fFace.GetGlyphAdvance(glyph, adv) then
+    result := adv;
+end;
+
 function TPdfFaceMetrics.TextWidth(const aText: RawUtf8): integer;
 var
   p: PUtf8Char;
@@ -11350,17 +11390,18 @@ begin
     u := NextUtf8Ucs4(p);
     if u = 0 then
       break;
-    if u > 255 then
-      // the report text path is WinAnsi: map what we can, default the rest -
-      // exactly what the WinAnsi branch of TPdfFontTrueType would emit
-      a := WinAnsiConvert.WideCharToAnsiChar(u)
+    // TPdfCanvas.TextOutW writes WinAnsi what it can, a glyph the rest
+    if u > $ffff then
+      a := -1
     else
-      a := u;
+      a := WideCharToWinAnsi(u);
     if (a >= 32) and
        (a <= 255) then
       inc(result, fWidth[a])
+    else if a >= 0 then
+      inc(result, fDefaultWidth) // a control character, as GetWideCharWidth
     else
-      inc(result, fDefaultWidth);
+      inc(result, GlyphWidth(u));
   end;
 end;
 

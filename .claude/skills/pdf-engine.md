@@ -714,8 +714,11 @@ VC.RectangleFrac(X, Y, X + VC.TextWidthFrac(S), Y + VC.TextHeightFrac(S));
 - `TextHeightFrac` is `Font.Size + Descent` of the face, because `TextOut` puts
   the baseline `Font.Size` below the requested top; a box of that height encloses
   the glyphs including descenders
-- code points outside WinAnsi fall back to the face's default width, so CJK text
-  is not measurable through this path
+- a code point outside WinAnsi has the `hmtx` advance of its glyph, as `/W`
+  draws it (the face's cmap, `TPdfTtf.CreateCmap`, and
+  `IFontFace.GetGlyphAdvance`); one the face lacks, or of a symbol face, the
+  default width (`/DW`, the space). Shaping and the fallback font are not
+  seen: the measurer knows no document
 - if no PDF face resolves (no platform backend registered), all of them fall back
   to the LCL
 

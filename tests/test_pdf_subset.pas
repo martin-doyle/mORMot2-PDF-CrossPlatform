@@ -108,6 +108,9 @@ type
     /// a fixed-pitch face whose glyphs are not all as wide as its space:
     // /Widths, /W and the measurer give each glyph its own hmtx advance
     procedure TestFixedPitchWidths;
+    /// the widths measured are those drawn: a code point outside WinAnsi as
+    // the hmtx advance of its glyph; byte 160 drawn as a space uses the space
+    procedure TestMeasuredAsDrawn;
     {$ifdef OSWINDOWS}
     procedure TestLogFontWidth;
     {$endif OSWINDOWS}
@@ -1511,6 +1514,64 @@ begin
     CheckEqual(PdfWidthOf(pdfdata, acute), 0, '/W of the acute');
   finally
     ms.Free;
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSubsetEngineTests.TestMeasuredAsDrawn;
+const
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
+  ACUTE: RawUtf8 = {$ifdef HASCODEPAGE} #$0301 {$else} #$CC#$81 {$endif};
+  CJK: RawUtf8 = {$ifdef HASCODEPAGE} #$4E00 {$else} #$E4#$B8#$80 {$endif};
+  // a C1 control, not the ellipsis of byte 133
+  NEL: RawUtf8 = {$ifdef HASCODEPAGE} #$0085 {$else} #$C2#$85 {$endif};
+var
+  PDF: TPdfDocument;
+  measurer: TPdfFontMeasurer;
+  fnt: TPdfFontTrueTypeAccess;
+  w: SynUnicode;
+  s: PdfString;
+  c: AnsiChar;
+begin
+  { Test Mono: Omega is 1200 and the combining acute 0 in /W, but the
+    measurer gave both the width of the space, 600 }
+  if not Check(EnsureTestFonts, 'the test fonts registered') then
+    exit;
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if Check(measurer.SetFont(TEST_MONO, false, false, false), 'measurer') then
+    begin
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 1200, 'measured Omega');
+      CheckEqual(measurer.Current.TextWidth(ACUTE), 0, 'measured acute');
+      // a code point the face lacks: /DW, the width of the space
+      CheckEqual(measurer.Current.TextWidth(CJK), 600, 'measured missing');
+      CheckEqual(measurer.Current.TextWidth(NEL), 600, 'measured U+0085');
+    end;
+  finally
+    measurer.Free;
+  end;
+  // code page 1252: ShowText writes byte 160 through AddEscapeText
+  PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_MONO, 10, [],
+      PDF_DEFAULT_CHARSET));
+    if not Check((fnt <> nil) and
+                 fnt.InheritsFrom(TPdfFontTrueType), TEST_MONO) then
+      exit;
+    w := Utf8ToSynUnicode(OMEGA);
+    CheckSame(PDF.Canvas.UnicodeTextWidth(pointer(w)), 12, 1E-4,
+      'UnicodeTextWidth of Omega');
+    // byte 160 is written as a space: the space is the code used, so
+    // /Widths holds its width
+    c := AnsiChar(160);
+    s := 'A';
+    s := s + c + 'A';
+    PDF.Canvas.TextOut(20, 800, s);
+    fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
+    Check(' ' in fnt.fWinAnsiUsed, 'byte 160 uses the space');
+  finally
     PDF.Free;
   end;
 end;
