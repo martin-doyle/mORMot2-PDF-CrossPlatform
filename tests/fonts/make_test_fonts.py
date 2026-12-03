@@ -158,6 +158,21 @@ def pad_glyphs(font, count=4200):
     font["maxp"].numGlyphs = len(order)
 
 
+def make_mono(font):
+    """Make the face fixed pitch (post.isFixedPitch, the OS/2 PANOSE
+    proportion; TestFixedPitchWidths checks that the backend reports it):
+    every advance 600, but .notdef 700, the ellipsis and Omega 1200 and the
+    combining acute 0 - a fixed-pitch face whose glyphs are not all as wide
+    as its space."""
+    font["post"].isFixedPitch = 1
+    font["OS/2"].panose.bProportion = 9  # monospaced
+    best = font.getBestCmap()
+    wide = {best[0x2026]: 1200, best[0x03A9]: 1200, best[0x0301]: 0}
+    hmtx = font["hmtx"].metrics
+    for name, (adv, lsb) in hmtx.items():
+        hmtx[name] = (wide.get(name, 700 if name == ".notdef" else 600), lsb)
+
+
 FONTS = [
     # Basic Latin, Latin-1, punctuation, Greek
     dict(src="NotoSans-Regular.ttf", index=0,
@@ -219,6 +234,12 @@ FONTS = [
                 "你好，世界！"   # the golden files
                 "一二三中文日本語漢"
                 "あいうかなカナ")),
+    # fixed pitch, its advances not all equal: the Latin, the ellipsis, Omega
+    # (out of WinAnsi) and the combining acute
+    dict(src="NotoSans-Regular.ttf", index=0,
+         dst="mORMotTestMono-Regular.ttf", family="mORMot Test Mono",
+         ps="mORMotTestMono-Regular",
+         unicodes=ASCII + [0x0301, 0x03A9, 0x2026], post=make_mono),
     # a collection of two faces of their own names: face 1 lacks 'A'-'G', so
     # 'H' is another glyph there than in face 0
     dict(src="NotoSans-Regular.ttf", index=0,

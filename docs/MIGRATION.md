@@ -120,6 +120,11 @@ before. The font objects can still differ, embedded or not:
   switched to it mid-way wrote a broken string in the trunk
 - **Widths** of faces whose `unitsPerEm` is no power of two, and of glyphs
   past the last `hmtx` pair, are read correctly - text can wrap differently
+- **Fixed-pitch faces** (Courier New, Consolas...) give each WinAnsi
+  character its own advance in `/Widths` and in the measurement, not the
+  width of the space, and write the advance of each glyph to `/W` in every
+  Type0 font, not only under PDF/A - text with a character of another width
+  can wrap differently
 - **CFF (OpenType) faces** are embedded as CFF in a Type0 font
   (`/FontFile3`), not in `/FontFile2`. A name-keyed CFF face needs PDF 1.6
   and is refused in PDF/A-1: such an export raises - choose another face

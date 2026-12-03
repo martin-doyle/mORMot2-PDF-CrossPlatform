@@ -63,6 +63,10 @@ type
 // and the copies of the remote runs reach it
 function TestFontFile(const Name: TFileName): TFileName;
 
+/// the /W entry a PDF states for aGlyph, -1 if it is not found
+// - reads the first /W array of the file
+function PdfWidthOf(const aPdf: RawByteString; aGlyph: word): integer;
+
 const
   /// the families of tests/fonts (README.md there)
   TEST_SANS = 'mORMot Test Sans';
@@ -76,6 +80,7 @@ const
   TEST_CJK_GLYF = 'mORMot Test CJK Glyf';
   TEST_TTC_A = 'mORMot Test TTC A';
   TEST_TTC_B = 'mORMot Test TTC B';
+  TEST_MONO = 'mORMot Test Mono';
   /// DEFAULT_CHARSET: GDI takes another font for a registered one that lacks
   // the code page asked for (platform-backends skill)
   TEST_FONT_CHARSET = 1;
@@ -177,18 +182,18 @@ end;
 
 function EnsureTestFonts: boolean;
 const
-  FILES: array[0..10] of TFileName = (
+  FILES: array[0..11] of TFileName = (
     'mORMotTestSans-Regular.ttf', 'mORMotTestArabic-Regular.ttf',
     'mORMotTestCJK-Regular.otf', 'mORMotTestSymbol-Regular.ttf',
     'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
     'mORMotTestCJKGlyf-Regular.ttf', 'mORMotTestUnicodeOnly-Regular.ttf',
-    'mORMotTestFormat12-Regular.ttf',
+    'mORMotTestFormat12-Regular.ttf', 'mORMotTestMono-Regular.ttf',
     'mORMotTestCollection.ttc', 'mORMotTestCollection.ttc');
-  FACES: array[0..10] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-  FAMILIES: array[0..10] of RawUtf8 = (
+  FACES: array[0..11] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  FAMILIES: array[0..11] of RawUtf8 = (
     TEST_SANS, TEST_ARABIC, TEST_CJK, TEST_SYMBOL, TEST_SYMBOL_LOW,
     TEST_SYMBOL_F2, TEST_CJK_GLYF, TEST_UNICODE_ONLY, TEST_FORMAT12,
-    TEST_TTC_A, TEST_TTC_B);
+    TEST_MONO, TEST_TTC_A, TEST_TTC_B);
 var
   req: TFontRequest;
   data: RawByteString;
@@ -1312,19 +1317,19 @@ end;
 
 procedure TPdfCrossPlatTests.TestTestFontFiles;
 const
-  FILES: array[0..10] of TFileName = (
+  FILES: array[0..11] of TFileName = (
     'mORMotTestSans-Regular.ttf', 'mORMotTestArabic-Regular.ttf',
     'mORMotTestCJK-Regular.otf', 'mORMotTestSymbol-Regular.ttf',
     'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
     'mORMotTestCJKGlyf-Regular.ttf', 'mORMotTestUnicodeOnly-Regular.ttf',
-    'mORMotTestFormat12-Regular.ttf',
+    'mORMotTestFormat12-Regular.ttf', 'mORMotTestMono-Regular.ttf',
     'mORMotTestCollection.ttc', 'mORMotTestCollection.ttc');
-  FACES: array[0..10] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-  FAMILIES: array[0..10] of RawUtf8 = (
+  FACES: array[0..11] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  FAMILIES: array[0..11] of RawUtf8 = (
     'mORMot Test Sans', 'mORMot Test Arabic', 'mORMot Test CJK',
     'mORMot Test Symbol', 'mORMot Test Symbol Low', 'mORMot Test Symbol F2',
     'mORMot Test CJK Glyf', 'mORMot Test Unicode Only', 'mORMot Test Format12',
-    'mORMot Test TTC A', 'mORMot Test TTC B');
+    'mORMot Test Mono', 'mORMot Test TTC A', 'mORMot Test TTC B');
 var
   data: RawByteString;
   i: PtrInt;

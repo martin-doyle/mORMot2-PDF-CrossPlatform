@@ -339,7 +339,7 @@ CJK and Arabic output:
 | `fDefaultWidth` | `cardinal` | both (the Unicode one copies it) | advance width of space char; used as PDF `/DW` for unregistered glyphs |
 | `fFace` | `IFontFace` | both | the face, shared by both instances (reference counted); `fFace.Handle` is the GDI `HFONT` or the `PFreeTypeFont` |
 | `fShapedGlyph`, `fShapedWidth` | `TSortedWordArray`, `TWordDynArray` | WinAnsi | glyphs used without a code point (shaped glyphs out of the cmap) and their widths, §13 |
-| `fFixedWidth` | `boolean` | WinAnsi | true = monospace; outside PDF/A `/W` is omitted, all glyphs use `/DW` |
+| `fFixedWidth` | `boolean` | WinAnsi (the Unicode instance copies it) | true = the backend reports fixed pitch (`tmPitchAndFamily`); read by the `FixedWidth` property only: no width takes a shortcut from it, since the glyphs of such a face need not all be as wide (`mORMot Test Mono` in `TestFixedPitchWidths`) |
 | `fIsSymbolFont` | `boolean` | Unicode | true = `LoadCmap` selected a (3,0) symbol cmap (glyphs at U+F0xx) |
 
 ### TUsedWide Packed Record
@@ -377,7 +377,8 @@ Reads its tables from the face through `GetTtfData` (`IFontFace.GetFontData`):
      1000), so this is a division, never a shift by `log2(UnitsPerEm)`: a
      shift is right for powers of two only, and for a 1000-unit face makes
      every `/W` width 1.953 times too large
-   - A fixed-width font gives every code point the advance of glyph 0
+   - A fixed-pitch face too gives each glyph its own advance: once every
+     code had the advance of glyph 0 (`.notdef`)
    - A glyph at or past `numOfLongHorMetrics` has the advance of the last
      pair, as in `GlyphHmtxWidth`: past the pairs, `hmtx` holds bearings
      only (a monospaced tail) - not the bearing after the last pair, nor
@@ -674,11 +675,9 @@ PdfUsedCodes(WinAnsiFont)   GetUsedGlyphs: characters (fUsedWide[]) and
                             smallest code point wins (packed as GlyphCode
                             shl 37 + code point shl 16 + width: 16 + 21 +
                             16 bits)
-/W array construction:
-  if WinAnsiFont.fFixedWidth and not PDF/A:
-    omit /W entirely (all glyphs use /DW)
-  else:
-    c [w1 w2 ...] per run of consecutive codes
+/W array construction, for every face (a fixed-pitch one too: a viewer
+draws a code missing from /W at /DW, the space width):
+  c [w1 w2 ...] per run of consecutive codes
 
 ToUnicode CMap codespace = <0000> <FFFF>, bfchar sorted by code (§3)
 ```
