@@ -662,7 +662,7 @@ end;
 - `SetFont` repeats `TPdfCanvas.SetFont`'s resolution order: the base-14 AFM tables (`STANDARDFONTS`) when `aStandardFonts` is set and the name is Helvetica/Times/Courier or an alias, otherwise `FontProvider.CreateFace` on a `Height = -1000` request plus `GetCharAbcWidths(32, 255)` — i.e. 1000-per-em units, like every other width in the engine.
 - Returns `false` when nothing resolves (no backend registered); the caller then falls back to its own measurement.
 - Faces are cached per (name, bold, italic, standard-flag) on the measurer instance; `TPdfFaceMetrics` holds its `IFontFace` until the measurer is freed.
-- Code points above WinAnsi use `DefaultWidth` — the GDI backend's `GetCharAbcWidths` is the ANSI call, so per-code-point Unicode widths are not available through this path.
+- Code points above WinAnsi: the face's cmap (`TPdfTtf.CreateCmap`, read on the first such code point) gives the glyph, `GetGlyphAdvance` its `hmtx` advance - the `/W` width `TextOutW` draws; a symbol face's (3,0) cmap too (`TextOutW` looks up U+F0xx there); `DefaultWidth` (the space, `/DW`) for a code point the face lacks; a base-14 font the width of `?`, which `TextOutW` writes for it; a code point above U+FFFF twice `DefaultWidth` or twice `?`, since `TextOutW` draws each UTF-16 code unit on its own (R-32). The request is `ANSI_CHARSET`, as `TPdfCanvas.SetFont` asks in a 1252 document, so GDI may resolve another face for one without that code page, in both alike. U+00A0 is still measured by its own glyph, though the simple-font writer draws a space: the writer has no single rule for it (a `Type0Only` face, a symbol face, the fallback font and the neighbouring characters each draw the U+00A0 glyph), so a fix must mirror each path.
 
 ---
 

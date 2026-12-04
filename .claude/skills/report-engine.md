@@ -255,7 +255,7 @@ Layout is measured with the font engine that will later place the glyphs, not wi
 
 | Quantity | Source |
 |---|---|
-| Text width | `TPdfFontMeasurer.TextWidth` — base-14 AFM tables when `ExportPdfStandardFonts` is set and the font is Helvetica/Times/Courier or Arial/Times New Roman/Courier New, otherwise `IFontFace.GetCharAbcWidths` of a 1000-per-em face |
+| Text width | `TPdfFontMeasurer.TextWidth` — base-14 AFM tables when `ExportPdfStandardFonts` is set and the font is Helvetica/Times/Courier or Arial/Times New Roman/Courier New, otherwise `IFontFace.GetCharAbcWidths` of a 1000-per-em face, and `GetGlyphAdvance` through the face's cmap outside WinAnsi |
 | Line height | `FontSize * LineHeightFactor`, in PDF points |
 | Fallback | `fMeasureBitmap.Canvas` — only for a face the PDF engine has no metrics for |
 

@@ -8,9 +8,11 @@ it produced in `.claude/skills/` — this file repeats neither.
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 1931 assertions on Windows (FPC, Delphi 7 and
-Delphi 13; Delphi 2010 is not measured on every change), 1979 on macOS and
-1938 on Linux (2026-12-03, pin `5dd86a7ca`). **Delphi:** layer
+`test_runner` is green with 1944 assertions on Windows (FPC 3.3.1 and
+3.2.2 Win64, Delphi 7 and Delphi 13; Delphi 2010 is not measured on every
+change), 1996 on macOS and 1955 on Linux (2026-12-03, pin `5dd86a7ca`).
+FPC 3.2.2 Win32 has 11 failures of 1942, in the fallback and
+registered-font tests, not yet investigated. **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC. Delphi 13
@@ -44,6 +46,13 @@ v0.10.0 (2026-09-30).
   `USE_MY_METRICS` (Verdana's glyph 380: 633 instead of 630). Both read
   the `hmtx` table of the face now, and `/W` rounds its `hmtx` advances
   as `/Widths` does, where it truncated them (#109)
+- **Fixed:** the report's measurement gave a character outside WinAnsi the
+  width of the space, while it is drawn with the advance of its glyph (a
+  combining mark 0, a CJK glyph 1000; in a base-14 font as `?`) - text
+  wrapped where the drawn line did not need it, or ran past the margin.
+  And a fixed space (byte 160)
+  that `ShowText` writes as a space in a WinAnsi string now lists the space
+  among the font's used codes, so `/Widths` holds its width
 - **Fixed:** a fixed-pitch face gave every character the width of its space
   (`/Widths`, the report's measurement) or of its `.notdef` glyph (`/W`),
   and wrote no `/W` outside PDF/A, so a viewer drew every glyph at the
