@@ -1833,10 +1833,8 @@ var
   sub: RawByteString;
   s: RawUtf8;
 begin
-  { segment 0 of 2, U+0100..U+0101, idRangeOffset 2 * ($100 + 2): the index
-    into glyphIndexArray is the code itself, and the writer took the zero
-    sum of its offset for idRangeOffset = 0 and mapped by idDelta (glyphs
-    $100 and $101) }
+  // segment 0 of 2, U+0100..U+0101, idRangeOffset 2 * ($100 + 2): its
+  // index into glyphIndexArray is the code itself, its offset sum 0
   SetLength(ids, $102);
   ids[$100] := 5;
   ids[$101] := 6;

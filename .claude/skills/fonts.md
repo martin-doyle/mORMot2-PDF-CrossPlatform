@@ -432,7 +432,10 @@ is the table's own byte length, `fcmapSize` (`GetTtfData`'s `Size`), which
 may be odd: `fcmap` holds one zero word more, and a glyph word half in it is
 no glyph. Every read of `glyphIndexArray` goes through `TPdfTtf.GlyphIndex`
 (0 before the array or past the table), in `GlyphOf` and in `Create` alike;
-a segment with `startCode > endCode` holds no code.
+a segment with `startCode > endCode` holds no code. Both choose between
+`idDelta` and the glyph array by `idRangeOffset = 0`, never by the index
+offset computed from it, which is 0 for a segment whose codes index the
+array directly (`Format4CmapRangeOffset`).
 
 ### Odd subtable offsets
 
