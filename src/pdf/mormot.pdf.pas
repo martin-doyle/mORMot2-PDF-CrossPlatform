@@ -10285,8 +10285,8 @@ var
   i: PtrInt;
   name: RawUtf8;
 begin // from PDF 1.3 #5.5.2
-  // a copy marked UTF-8, whatever the code page of aFontName: one of 65535
-  // made FPC 3.2.2 on Win32 drop the name when the subset tag is put before it
+  // a copy marked UTF-8, whatever the code page of aFontName: FPC 3.2.2 on
+  // Win32 drops an operand of 65535 from a + of mixed code pages
   FastSetString(name, pointer(aFontName), length(aFontName));
   result := name;
   for i := length(result) downto 1 do

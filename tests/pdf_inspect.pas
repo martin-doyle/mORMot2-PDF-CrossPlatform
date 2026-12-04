@@ -88,8 +88,8 @@ begin
     e := PosEx('endstream', s, body);
     if e = 0 then
       break;
-    // Append copies the bytes: a + converts the code page of s, and FPC
-    // 3.2.2 on Win32 makes that of a string read from a stream (65535) empty
+    // Append copies the bytes: FPC 3.2.2 on Win32 drops s, read from a
+    // stream (code page 65535), from a + of mixed code pages
     Append(result, PAnsiChar(pointer(s)) + p - 1, body - p);
     z := '';
     // only a stream dictionary carries a /Filter, so the text since the
