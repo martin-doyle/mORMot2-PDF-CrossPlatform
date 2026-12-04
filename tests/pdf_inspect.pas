@@ -88,7 +88,9 @@ begin
     e := PosEx('endstream', s, body);
     if e = 0 then
       break;
-    result := result + copy(s, p, body - p);
+    // Append copies the bytes: a + converts the code page of s, and FPC
+    // 3.2.2 on Win32 makes that of a string read from a stream (65535) empty
+    Append(result, PAnsiChar(pointer(s)) + p - 1, body - p);
     z := '';
     // only a stream dictionary carries a /Filter, so the text since the
     // previous stream names this stream's filter
@@ -100,11 +102,11 @@ begin
       end;
     if z = '' then
       z := copy(s, body, e - body);
-    result := result + z;
+    Append(result, z);
     p := e;
     q := PosEx('stream', s, e + 9);
   end;
-  result := result + copy(s, p, maxInt);
+  Append(result, PAnsiChar(pointer(s)) + p - 1, length(s) - p + 1);
 end;
 
 function IsDigit(c: AnsiChar): boolean;

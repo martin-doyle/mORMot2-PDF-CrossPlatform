@@ -10283,8 +10283,12 @@ end;
 function TrueTypeFontName(const aFontName: RawUtf8; AStyle: TPdfFontStyles): PdfString;
 var
   i: PtrInt;
+  name: RawUtf8;
 begin // from PDF 1.3 #5.5.2
-  FastSetRawByteString(result, pointer(aFontName), length(aFontName));
+  // a copy marked UTF-8, whatever the code page of aFontName: one of 65535
+  // made FPC 3.2.2 on Win32 drop the name when the subset tag is put before it
+  FastSetString(name, pointer(aFontName), length(aFontName));
+  result := name;
   for i := length(result) downto 1 do
     if (result[i] <= ' ') or
        (result[i] >= #127) then
