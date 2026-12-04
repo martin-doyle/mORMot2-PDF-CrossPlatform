@@ -61,6 +61,9 @@ type
     /// the format 4 reader on broken cmap tables: the directory, the arrays
     // and the glyph array within the table, a segment ending before it starts
     procedure Format4CmapBounds;
+    /// a format 4 segment whose idRangeOffset points at glyphIndexArray[code]:
+    // mapped through the glyph array, in the writer as in GlyphOf
+    procedure Format4CmapRangeOffset;
     /// the widths of the glyphs past the last (advance, bearing) pair of
     // hmtx: the advance of that pair (OpenType hmtx), in /W and TextWidth;
     // past the end of a hmtx shorter than hhea says: the width of .notdef
@@ -1692,10 +1695,19 @@ end;
 function Format4Subtable(const Segments, Glyphs: array of integer;
   SegCountX2: integer = 0): RawByteString;
 var
-  i, n: PtrInt;
+  i, n, range, selector: PtrInt;
   ends, starts, deltas, ranges, ids: RawByteString;
 begin
   n := length(Segments) div 4;
+  // searchRange, entrySelector and rangeShift as the OpenType cmap states
+  // them: no reader here uses them, the table is valid all the same
+  range := 2;
+  selector := 0;
+  while range * 2 <= n * 2 do
+  begin
+    range := range * 2;
+    inc(selector);
+  end;
   ends := '';
   starts := '';
   deltas := '';
@@ -1713,8 +1725,8 @@ begin
   if SegCountX2 = 0 then
     SegCountX2 := n * 2;
   result := Card16(4) + Card16(16 + n * 8 + length(Glyphs) * 2) + Card16(0) +
-    Card16(SegCountX2) + Card16(0) + Card16(0) + Card16(0) + ends + Card16(0) +
-    starts + deltas + ranges + ids;
+    Card16(SegCountX2) + Card16(range) + Card16(selector) +
+    Card16(n * 2 - range) + ends + Card16(0) + starts + deltas + ranges + ids;
 end;
 
 // a face of FakeFace's tables with Cmap as its 'cmap'
@@ -1809,6 +1821,36 @@ begin
     $ffff, $ffff, 1, 0], []);
   s := FakeFacePdf(FakeFaceOfCmap(CmapTable([3, 1, 0], [sub])), TWO_CHARS);
   Check(PosEx('<00020003>', s) > 0, 'drawn after a broken segment');
+end;
+
+procedure TPdfCffTests.Format4CmapRangeOffset;
+const
+  // U+0100 U+0101: out of WinAnsi, so through the Unicode font of the face
+  TWO_CHARS: RawUtf8 = {$ifdef HASCODEPAGE} #$0100#$0101 {$else} #$C4#$80#$C4#$81 {$endif};
+var
+  ttf: TPdfTtf;
+  ids: array of integer;
+  sub: RawByteString;
+  s: RawUtf8;
+begin
+  { segment 0 of 2, U+0100..U+0101, idRangeOffset 2 * ($100 + 2): the index
+    into glyphIndexArray is the code itself, and the writer took the zero
+    sum of its offset for idRangeOffset = 0 and mapped by idDelta (glyphs
+    $100 and $101) }
+  SetLength(ids, $102);
+  ids[$100] := 5;
+  ids[$101] := 6;
+  sub := Format4Subtable([$100, $101, 0, 2 * ($100 + 2),
+    $ffff, $ffff, 1, 0], ids);
+  ttf := CmapOf(CmapTable([3, 1, 0], [sub]));
+  try
+    CheckEqual(ttf.GlyphOf($100), 5, 'GlyphOf U+0100');
+    CheckEqual(ttf.GlyphOf($101), 6, 'GlyphOf U+0101');
+  finally
+    ttf.Free;
+  end;
+  s := FakeFacePdf(FakeFaceOfCmap(CmapTable([3, 1, 0], [sub])), TWO_CHARS);
+  Check(PosEx('<00050006>', s) > 0, 'drawn through the glyph array');
 end;
 
 // Test Format12 with hmtx cut after glyph 66: glyph 67 ('b') is the first
