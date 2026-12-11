@@ -6842,13 +6842,13 @@ begin
     for i := 0 to n - 1 do
     begin
       delta := idDelta[i];
-      offs := idRangeOffset[i];
-      if offs <> 0 then
-        offs := offs shr 1 + i - n - startCode[i];
+      offs := idRangeOffset[i] shr 1 + i - n - startCode[i];
       for code := startCode[i] to endCode[i] do
       begin
         aUnicodeTtf.fUsedWideChar.Values[ndx] := code;
-        if offs = 0 then
+        // idRangeOffset, not offs: that sum is 0 for a segment whose codes
+        // index glyphIndexArray directly
+        if idRangeOffset[i] = 0 then
           glyph := code + delta
         else
         begin
