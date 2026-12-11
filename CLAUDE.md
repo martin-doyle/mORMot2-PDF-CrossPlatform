@@ -78,7 +78,7 @@ examples/
   (each demo folder carries a short README.md; the source header of its .lpr
    (`layer1_demo`: .dpr) says the same thing in two sentences)
 tests/
-  test_runner.lpr              runs every suite below (green: 1947 assertions on Windows with FPC 3.3.1 and 3.2.2 Win64, Delphi 7 and Delphi 13 - Delphi 2010 is not measured on every change; 1999 on macOS, 1958 on Linux. FPC 3.2.2 Win32 has 11 failures of 1945, in the fallback and registered-font tests, not yet investigated. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
+  test_runner.lpr              runs every suite below (green: 1947 assertions on Windows with FPC 3.3.1, FPC 3.2.2 Win32 and Win64, Delphi 7 and Delphi 13 - Delphi 2010 is not measured on every change; 1999 on macOS, 1958 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
   test_defines.inc             PDF_HASVCLCANVAS: the TCanvas bridge suites (all compilers since R-20)
   build_delphi7.bat            dcc32 build of one project (R-19)
   build_delphi2010.bat         the same with Delphi 2010, warnings on (R-25, Unicode Delphi)
@@ -252,6 +252,11 @@ Details on interfaces and registration: `.claude/skills/platform-backends.md`
     warn W1035 (result undefined) though every path sets it: raise through
     `ESynException.RaiseU`/`RaiseUtf8`, a call, rather than add a
     `result := nil` that Delphi 13 reports as H2077
+  - **FPC 3.2.2 on Win32:** a `+` that joins a string of code page
+    65535 (`FastSetRawByteString`, `TPdfWrite.ToPdfString`, a `copy` of
+    either) with one of another code page drops the 65535 operand: text
+    that is joined later is made with `FastSetString`, bytes
+    are joined with `Append`
 - `RawUtf8` instead of `string` for internal strings
 - **No non-ASCII in string literals** — in `src/`, demos and tests: FPC
   converts such a literal under `{$CODEPAGE UTF8}` (R-21: a default parameter

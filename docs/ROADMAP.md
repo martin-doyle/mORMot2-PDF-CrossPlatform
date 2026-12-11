@@ -8,11 +8,10 @@ it produced in `.claude/skills/` — this file repeats neither.
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 1947 assertions on Windows (FPC 3.3.1 and
-3.2.2 Win64, Delphi 7 and Delphi 13; Delphi 2010 is not measured on every
-change), 1999 on macOS and 1958 on Linux (2026-12-06, pin `5dd86a7ca`).
-FPC 3.2.2 Win32 has 11 failures of 1945, in the fallback and
-registered-font tests, not yet investigated. **Delphi:** layer
+`test_runner` is green with 1947 assertions on Windows (FPC 3.3.1,
+FPC 3.2.2 Win32 and Win64, Delphi 7 and Delphi 13; Delphi 2010 is not
+measured on every change), 1999 on macOS and 1958 on Linux (2026-12-06,
+pin `5dd86a7ca`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC. Delphi 13
@@ -57,6 +56,9 @@ v0.10.0 (2026-09-30).
   directly (its `idRangeOffset` pointing at `glyphIndexArray[code]`) was
   mapped by `idDelta` in the Unicode font: wrong glyphs and widths in the
   PDF, though the measurement read the `cmap` right
+- **Fixed:** built with FPC 3.2.2 for Win32, an embedded TrueType subset
+  lost its name in `/BaseFont` and `/FontName`: only the subset tag was
+  left, or for a bold face the tag followed by `,Bold`
 - **Fixed:** a fixed-pitch face gave every character the width of its space
   (`/Widths`, the report's measurement) or of its `.notdef` glyph (`/W`),
   and wrote no `/W` outside PDF/A, so a viewer drew every glyph at the
