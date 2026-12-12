@@ -243,14 +243,14 @@ type
     // - space between the cell border and its text in 1/100 mm, above and on
     // the left and right; 0 = 200 (2 mm). A table without grid or fill
     // looks loose with the default
-    CellPadding: Integer;
+    CellPadding: integer;
   end;
 
   /// a running header or footer in columns, see TGDIPages.SetHeaderColumns
   TReportPageText = record
     Columns:   TRawUtf8DynArray; // one entry per column, lines split at #10
     FontName:  RawUtf8;          // the font current at the Set*Columns call
-    FontSize:  Integer;
+    FontSize:  integer;
     FontStyle: TFontStyles;
     Color:     TColor;
     Defined:   boolean;          // false = not set, fall back
@@ -444,7 +444,7 @@ type
     procedure DrawTableStyledRow(const Cells: array of RawUtf8;
       ARowKind: integer; const AFontName: RawUtf8; AFontSize: integer;
       AFontStyle: TFontStyles; ABkColor: TColor);
-    function TableCellPadding: Integer;
+    function TableCellPadding: integer;
     procedure InitializeFormatRegistry;
     procedure AddHeadingsToOutline(PDF: TPdfDocumentVcl);
     /// 1/100mm -> render pixels, without the integer rounding of ScaleX/ScaleY
@@ -1180,7 +1180,7 @@ begin
       'inside BeginArtifact..EndArtifact', [self, Caller]);
 end;
 
-procedure TGDIPages.BeginFrame(X, Y, Width: Integer);
+procedure TGDIPages.BeginFrame(X, Y, Width: integer);
 begin
   if fFrameActive then
     EPdfReport.RaiseUtf8('%.BeginFrame: frames do not nest', [self]);
@@ -1453,7 +1453,7 @@ end;
 procedure TGDIPages.SetPageText(var Target: TReportPageText;
   const Columns: array of RawUtf8);
 var
-  i: Integer;
+  i: integer;
 begin
   SetLength(Target.Columns, length(Columns));
   for i := 0 to high(Columns) do
@@ -1483,12 +1483,12 @@ begin
     SetPageText(fFooterCols, Columns);
 end;
 
-function TGDIPages.PaperX(X: Integer): Integer;
+function TGDIPages.PaperX(X: integer): integer;
 begin
   result := X - fMarginLeft;
 end;
 
-function TGDIPages.PaperY(Y: Integer): Integer;
+function TGDIPages.PaperY(Y: integer): integer;
 begin
   result := Y - fMarginTop;
 end;
@@ -2273,7 +2273,7 @@ begin
   AddCommand(BTCmd);
 end;
 
-function TGDIPages.TableCellPadding: Integer;
+function TGDIPages.TableCellPadding: integer;
 begin
   result := fTableLayout.CellPadding;
   if result <= 0 then
@@ -2863,14 +2863,14 @@ var
     artifact like the single-line SetHeader/SetFooter }
   procedure RenderPageText(const T: TReportPageText; AtTop: boolean);
   var
-    c, l, n, MaxLines, LineH, ColW, Top: Integer;
+    c, l, n, MaxLines, LineH, ColW, Top: integer;
     Lines: array of TRawUtf8DynArray;
   begin
     n := length(T.Columns);
     if n = 0 then
       exit;
-    ACanvas.Font.Name  := Utf8ToString(T.FontName);
-    ACanvas.Font.Size  := Round(T.FontSize * FontScale);
+    ACanvas.Font.Name := Utf8ToString(T.FontName);
+    ACanvas.Font.Size := round(T.FontSize * FontScale);
     ACanvas.Font.Style := T.FontStyle;
     ACanvas.Font.Color := T.Color;
     ACanvas.Brush.Style := bsClear;
@@ -3213,14 +3213,14 @@ begin
         if fActivePdfDoc <> nil then
         begin
           fActivePdfDoc.BeginArtifact;
-          ArtifactDoc   := fActivePdfDoc;
+          ArtifactDoc := fActivePdfDoc;
           fActivePdfDoc := nil;
         end;
       dckEndArtifact:
         if ArtifactDoc <> nil then
         begin
           fActivePdfDoc := ArtifactDoc;
-          ArtifactDoc   := nil;
+          ArtifactDoc := nil;
           fActivePdfDoc.EndArtifact;
         end;
     end;
