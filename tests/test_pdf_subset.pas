@@ -19,7 +19,7 @@ uses
   mormot.core.unicode,
   mormot.core.test,
   mormot.lib.core,
-  mormot.pdf.types,
+  test_pdf_crossplatform, // the test fonts
   {$ifdef OSWINDOWS}
   Windows,
   mormot.lib.uniscribe,
@@ -53,6 +53,12 @@ type
     procedure TestSubsetRejectsGarbage;
     procedure TestTtcFaceIndex;
     procedure TestTtcExtractBounds;
+    {$ifdef OSWINDOWS}
+    /// a font ReduceTtf rebuilds keeps the checksum of the whole font
+    procedure TestReducedFontChecksum;
+    /// ReduceTtf reads within the subset and writes within its result
+    procedure TestReducedFontBounds;
+    {$endif OSWINDOWS}
   end;
 
   /// font subsetting through TPdfDocument, on the saved PDF
@@ -89,9 +95,22 @@ type
     procedure TestSubsetTtcFace;
     procedure TestWholeTtcFace;
     procedure TestSubsetSymbolFont;
+    procedure TestSymbolFontGlyphs;
+    procedure TestSubsetCjkGlyf;
     procedure TestFaceNotFoundRaises;
     procedure TestTaggedAlwaysEmbeds;
     procedure TestGlyphAdvanceByIndex;
+    /// the used characters are keyed by code point: one beyond the BMP is
+    // not cut to 16 bits (R-32 step 1)
+    procedure TestCodePointKeys;
+    /// /W and GlyphHmtxWidth round the hmtx advances as the backends do
+    procedure TestUnicodeWidthsRounded;
+    /// a fixed-pitch face whose glyphs are not all as wide as its space:
+    // /Widths, /W and the measurer give each glyph its own hmtx advance
+    procedure TestFixedPitchWidths;
+    /// the widths measured are those drawn: a code point outside WinAnsi as
+    // the hmtx advance of its glyph; byte 160 drawn as a space uses the space
+    procedure TestMeasuredAsDrawn;
     {$ifdef OSWINDOWS}
     procedure TestLogFontWidth;
     {$endif OSWINDOWS}
@@ -190,6 +209,47 @@ begin
                       BE32(Face, lofs + cardinal(Glyph) * 4));
 end;
 
+// true if Glyph is no composite, or every component of it has an outline
+// - flags of the 'glyf' component records: ISO/IEC 14496-22 5.3.3
+function SfntComponentsKept(const Face: RawByteString; Glyph: integer): boolean;
+var
+  hofs, hlen, lofs, llen, gofs, glen, p, flags: cardinal;
+begin
+  result := false;
+  if not SfntFindTable(Face, 'head', hofs, hlen) or
+     not SfntFindTable(Face, 'loca', lofs, llen) or
+     not SfntFindTable(Face, 'glyf', gofs, glen) or
+     (SfntGlyphLength(Face, Glyph) <= 0) then
+    exit;
+  if BE16(Face, hofs + 50) = 0 then
+    p := gofs + BE16(Face, lofs + cardinal(Glyph) * 2) * 2
+  else
+    p := gofs + BE32(Face, lofs + cardinal(Glyph) * 4);
+  result := true;
+  if BE16(Face, p) and $8000 = 0 then
+    exit; // numberOfContours >= 0: a simple glyph
+  inc(p, 10); // the header
+  repeat
+    flags := BE16(Face, p);
+    if SfntGlyphLength(Face, BE16(Face, p + 2)) <= 0 then
+    begin
+      result := false; // a component without outline: blank
+      exit;
+    end;
+    inc(p, 4);
+    if flags and 1 <> 0 then // ARG_1_AND_2_ARE_WORDS
+      inc(p, 4)
+    else
+      inc(p, 2);
+    if flags and 8 <> 0 then // WE_HAVE_A_SCALE
+      inc(p, 2)
+    else if flags and $40 <> 0 then // WE_HAVE_AN_X_AND_Y_SCALE
+      inc(p, 4)
+    else if flags and $80 <> 0 then // WE_HAVE_A_TWO_BY_TWO
+      inc(p, 8);
+  until flags and $20 = 0; // MORE_COMPONENTS
+end;
+
 function SfntCmapLookup(const Face: RawByteString; CodePoint: cardinal): integer;
 var
   cofs, clen, n, i, sub, uni, sym, segX2, s, e, delta, range, p: cardinal;
@@ -215,7 +275,7 @@ begin
           1:
             sub := p;
           0:
-            // a symbol font: its codes are U+F0xx
+            // a symbol font: its codes are bytes at U+F0xx, F1xx, F2xx or 00xx
             sym := p;
         end;
     end;
@@ -318,6 +378,17 @@ begin
 end;
 
 
+// the length of the glyf table of a face, 0 without one: what a subset
+// leaves out - FontSub keeps the layout tables whole, so the file of a small
+// face shrinks far less than its outlines
+function GlyfLength(const Face: RawByteString): cardinal;
+var
+  o: cardinal;
+begin
+  if not SfntFindTable(Face, 'glyf', o, result) then
+    result := 0;
+end;
+
 // the native handle of a face, nil for none
 function FaceHandle(const Face: IFontFace): TFontHandle;
 begin
@@ -337,14 +408,9 @@ end;
 { TPdfSubsetTests }
 
 function TPdfSubsetTests.PrepareFace: boolean;
-const
-  FONTS: array[0..3] of RawUtf8 = (
-    'Liberation Sans', 'Arial', 'DejaVu Sans', 'Verdana');
 var
-  lf: TFontRequest;
   face: IFontFace;
   size: cardinal;
-  f: PtrInt;
 begin
   result := false;
   if FontSubsetter = nil then
@@ -357,15 +423,9 @@ begin
     result := true;
     exit;
   end;
-  for f := 0 to high(FONTS) do
+  face := TestFace(TEST_SANS);
+  if face <> nil then
   begin
-    FillChar(lf, SizeOf(lf), 0);
-    lf.FaceName := SynUnicode(FONTS[f]);
-    lf.Height := -1000;
-    lf.Weight := 400;
-    face := FontProvider.CreateFace(lf);
-    if face = nil then
-      continue;
     size := face.GetFontData(0, 0, nil, 0);
     if size <> FONT_DATA_ERROR then
     begin
@@ -373,61 +433,37 @@ begin
       if face.GetFontData(0, 0, pointer(fFace), size) <> size then
         fFace := '';
     end;
-    if (fFace <> '') and
-       (copy(fFace, 1, 4) = #0#1#0#0) and
-       (SfntCmapLookup(fFace, ord('A')) <> 0) then
-    begin
-      fFaceName := FONTS[f];
-      fFont := face; // kept for the subsetter
-      break;
-    end;
-    fFace := '';
   end;
-  result := fFace <> '';
-  if not result then
-    Check(true, 'SKIP: no glyf-based test font found on this system');
+  result := (fFace <> '') and
+            (copy(fFace, 1, 4) = #0#1#0#0) and
+            (SfntCmapLookup(fFace, ord('A')) <> 0);
+  if Check(result, 'the glyf test font') then
+  begin
+    fFaceName := TEST_SANS;
+    fFont := face; // kept for the subsetter
+  end
+  else
+    fFace := '';
 end;
 
 function TPdfSubsetTests.LoadCffFace(out aFace: RawByteString;
   out aFont: IFontFace): boolean;
-const
-  // CFF system faces: macOS ships its CJK families as OpenType/CFF
-  CFF_FONTS: array[0..2] of RawUtf8 = (
-    'Hiragino Sans GB', 'Hiragino Mincho ProN', 'Source Han Sans');
 var
-  lf: TFontRequest;
-  face: IFontFace;
   size: cardinal;
-  f: PtrInt;
 begin
   aFace := '';
-  aFont := nil;
-  for f := 0 to high(CFF_FONTS) do
+  aFont := TestFace(TEST_CJK);
+  if aFont <> nil then
   begin
-    FillChar(lf, SizeOf(lf), 0);
-    lf.FaceName := SynUnicode(CFF_FONTS[f]);
-    lf.Height := -1000;
-    lf.Weight := 400;
-    face := FontProvider.CreateFace(lf);
-    if face = nil then
-      continue;
-    size := face.GetFontData(0, 0, nil, 0);
+    size := aFont.GetFontData(0, 0, nil, 0);
     if size <> FONT_DATA_ERROR then
     begin
       SetLength(aFace, size);
-      if face.GetFontData(0, 0, pointer(aFace), size) <> size then
+      if aFont.GetFontData(0, 0, pointer(aFace), size) <> size then
         aFace := '';
     end;
-    if copy(aFace, 1, 4) = 'OTTO' then
-    begin
-      aFont := face;
-      break;
-    end;
-    aFace := '';
   end;
-  result := aFace <> '';
-  if not result then
-    Check(true, 'SKIP: no CFF face installed on this system');
+  result := Check(copy(aFace, 1, 4) = 'OTTO', 'the CFF test font');
 end;
 
 function TPdfSubsetTests.SubsetOf(const Unicodes, Glyphs: array of integer;
@@ -512,8 +548,10 @@ begin
     exit;
   Check(SubsetOf([ord('H'), ord('e'), ord('l'), ord('o'), ord(' '),
     ord('W'), ord('r'), ord('d'), ord('!')], [], sub), 'Subset failed');
-  Check(length(sub) * 10 < length(fFace), FormatString('% subset is % of % bytes',
-    [fFaceName, length(sub), length(fFace)]));
+  Check((GlyfLength(sub) > 0) and
+        (GlyfLength(sub) * 10 < GlyfLength(fFace)),
+    FormatString('% subset glyf is % of % bytes',
+      [fFaceName, GlyfLength(sub), GlyfLength(fFace)]));
 end;
 
 procedure TPdfSubsetTests.TestSubsetAcceptsCff;
@@ -703,10 +741,10 @@ end;
 { TPdfSubsetEngineTests }
 
 function TPdfSubsetEngineTests.SansFont: string;
-var
-  serif, mono: string;
 begin
-  GetPdfFonts(true, result, serif, mono);
+  // registered before the document reads its font list
+  Check(EnsureTestFonts, 'the test fonts registered');
+  result := TEST_SANS;
 end;
 
 procedure DrawUtf8Text(PDF: TPdfDocument; X, Y: single; const aText: RawUtf8);
@@ -771,8 +809,10 @@ begin
   end;
   whole := BuildPdf(SansFont, 'Hello World', true, false, false);
   sub := BuildPdf(SansFont, 'Hello World', false, false, false);
-  Check(length(sub) * 4 < length(whole), FormatString('subset PDF % bytes, whole %',
-    [length(sub), length(whole)]));
+  Check((GlyfLength(FirstFontFile(sub)) > 0) and
+        (GlyfLength(FirstFontFile(sub)) * 4 < GlyfLength(FirstFontFile(whole))),
+    FormatString('subset glyf % bytes, whole %',
+      [GlyfLength(FirstFontFile(sub)), GlyfLength(FirstFontFile(whole))]));
   Check(copy(FirstFontFile(sub), 1, 4) = #0#1#0#0, 'embedded subset is an sfnt');
 end;
 
@@ -803,7 +843,7 @@ end;
 
 procedure TPdfSubsetEngineTests.TestSubsetUnionOfStyles;
 const
-  ZHONG: RawUtf8 = {$ifdef HASCODEPAGE} #$4E2D {$else} #$E4#$B8#$AD {$endif};
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
 var
   pdf, ttf: RawByteString;
 begin
@@ -812,17 +852,14 @@ begin
     Check(true, 'SKIP: no IFontSubsetter registered');
     exit;
   end;
-  // Droid Sans Fallback has no bold face: Bold resolves to the same file, so
+  // the Latin test font has no bold face: Bold resolves to the same file, so
   // the Regular and Bold fonts share one face and must share one subset
-  pdf := BuildPdf('Droid Sans Fallback', ZHONG, false, false, true);
-  if Pos(RawByteString('DroidSansFallback'), pdf) = 0 then
-  begin
-    Check(true, 'SKIP: Droid Sans Fallback not installed');
-    exit;
-  end;
+  // Omega through the Type0 instance, the rest through the WinAnsi one
+  pdf := BuildPdf(SansFont, 'Hello ' + OMEGA, false, false, true);
   CheckEqual(CountOccurrences('/Length1 ', pdf), 1, 'Regular and Bold share one file');
   ttf := FirstFontFile(pdf);
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, $4E2D)) > 0, 'CJK glyph kept');
+  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('H'))) > 0, 'H kept');
+  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, $03A9)) > 0, 'Omega kept');
   Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('!'))) > 0,
     '! drawn only in Bold, yet kept in the shared subset');
 end;
@@ -875,7 +912,7 @@ begin
   end;
   // PDF/UA allows subsets, and retained glyph IDs keep the round-trip
   Check(FirstSubsetTag(tagged) <> '', 'tagged output is subset');
-  Check(length(FirstFontFile(tagged)) * 10 < length(FirstFontFile(whole)),
+  Check(GlyfLength(FirstFontFile(tagged)) * 10 < GlyfLength(FirstFontFile(whole)),
     'and much smaller');
   Check(Pos(RawByteString('/ToUnicode'), tagged) > 0,
     'WinAnsi ToUnicode CMap still written (pdffonts: uni=yes)');
@@ -909,7 +946,7 @@ begin
     exit;
   end;
   Check(FirstSubsetTag(pdfa3) <> '', 'PDF/A-3 output is subset');
-  Check(length(FirstFontFile(pdfa3)) * 10 < length(FirstFontFile(whole)),
+  Check(GlyfLength(FirstFontFile(pdfa3)) * 10 < GlyfLength(FirstFontFile(whole)),
     'and much smaller');
 end;
 
@@ -989,11 +1026,15 @@ const
   // on Windows, and the family-name list used before knew none of them
   // right; the last three are face 0 of their file on Linux and macOS, the
   // one face FreeType reaches there - two of them CFF
-  TTC_FONTS: array[0..8] of RawUtf8 = (
+  TTC_FONTS: array[0..10] of RawUtf8 = (
+    TEST_TTC_A, TEST_TTC_B,
     'MS UI Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI',
     'Microsoft JhengHei UI', 'MS Gothic', 'Microsoft YaHei',
     'Noto Sans CJK JP', 'Hiragino Sans GB', 'Helvetica');
   SAMPLE = 'Hello';
+  // 'H' in the two faces of the test collection (tests/fonts/README.md):
+  // face 1 lacks 'A'-'G'
+  TEST_TTC_H: array[0..1] of integer = (41, 34);
 var
   fonts: TRawUtf8DynArray;
   f, i, g, found: integer;
@@ -1002,16 +1043,24 @@ var
   o, l, ho, hl: cardinal;
   same: boolean;
 begin
+  // both faces of the test collection, the installed ones where there are
+  Check(EnsureTestFonts, 'the test fonts registered');
   fonts := nil;
   FontEnumerator.EnumTrueTypeFonts(fonts);
   found := 0;
   for f := 0 to high(TTC_FONTS) do
   begin
-    if FindRawUtf8(fonts, TTC_FONTS[f]) < 0 then
+    if f <= high(TEST_TTC_H) then
+    begin
+      if FindRawUtf8(fonts, TTC_FONTS[f]) < 0 then
+        continue; // counted below: both test faces must be there
+    end
+    else if not SystemFaceExtra(self, TTC_FONTS[f]) then
       continue;
+    if f <= high(TEST_TTC_H) then
+      inc(found);
     cmap := PlatformFontTable(TTC_FONTS[f], 'cmap');
     hhea := PlatformFontTable(TTC_FONTS[f], 'hhea');
-    inc(found);
     name := Utf8ToString(TTC_FONTS[f]) + ', ' + aWhat;
     if (cmap = '') or
        (hhea = '') then
@@ -1041,6 +1090,10 @@ begin
               (SfntCmapLookup(face, ord(SAMPLE[i])) = g);
     end;
     Check(same, name + ': the font file maps the text as the face does');
+    // and it is the face asked for, not another one of the collection
+    if f <= high(TEST_TTC_H) then
+      CheckEqual(SfntCmapLookup(face, ord('H')), TEST_TTC_H[f],
+        name + ': the face of the collection asked for');
     // hhea up to numberOfHMetrics, which a subset may lower
     Check(SfntFindTable(face, 'hhea', o, l) and
           SfntFindTable(hhea, 'hhea', ho, hl) and
@@ -1048,8 +1101,7 @@ begin
           (copy(face, o + 1, 34) = copy(hhea, ho + 1, 34)),
       name + ': the font file has the hhea of the face');
   end;
-  if found = 0 then
-    Check(true, 'SKIP: none of the .ttc faces installed');
+  CheckEqual(found, 2, 'both faces of the test collection');
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetTtcFace;
@@ -1073,7 +1125,7 @@ var
   saved: IFontSubsetter;
 begin
   { a face of a .ttc embedded whole is extracted from its collection
-    (FontProvider.GetFaceFile): Windows used to write the whole collection
+    (IFontFace.GetFaceFile): Windows used to write the whole collection
     to /FontFile2, which is no font program - with EmbeddedWholeTtf, for
     PDF/A-1 and without a subsetter }
   CheckTtcFaces(true, pdfaNone, false, 'EmbeddedWholeTtf');
@@ -1089,11 +1141,9 @@ end;
 
 procedure TPdfSubsetEngineTests.TestSubsetSymbolFont;
 const
-  SYMBOL_FONTS: array[0..2] of RawUtf8 = ('Wingdings', 'Webdings', 'Symbol');
   SAMPLE = 'abc';
 var
-  fonts: TRawUtf8DynArray;
-  f, i, g: integer;
+  i, g: integer;
   name: string;
   whole, sub: RawByteString;
   kept: boolean;
@@ -1111,18 +1161,9 @@ begin
   {$else}
   Check(not FontSubsetter.SupportsSymbolic, 'hb-subset leaves symbol fonts whole');
   {$endif OSWINDOWS}
-  fonts := nil;
-  FontEnumerator.EnumTrueTypeFonts(fonts);
-  f := 0;
-  while (f <= high(SYMBOL_FONTS)) and
-        (FindRawUtf8(fonts, SYMBOL_FONTS[f]) < 0) do
-    inc(f);
-  if f > high(SYMBOL_FONTS) then
-  begin
-    Check(true, 'SKIP: no symbol font installed');
-    exit;
-  end;
-  name := Utf8ToString(SYMBOL_FONTS[f]);
+  // the test symbol font: its cmap at U+F0xx, as Wingdings has it
+  Check(EnsureTestFonts, 'the test fonts registered');
+  name := TEST_SYMBOL;
   // SYMBOL_CHARSET makes the font symbolic (/Flags)
   whole := FirstFontFile(BuildPdf(name, SAMPLE, true, false, false, pdfaNone, 2));
   sub := FirstFontFile(BuildPdf(name, SAMPLE, false, false, false, pdfaNone, 2));
@@ -1132,7 +1173,9 @@ begin
     Check(sub = whole, name + ': embedded whole without SupportsSymbolic');
     exit;
   end;
-  Check(length(sub) * 2 < length(whole), name + ': subset with SupportsSymbolic');
+  Check((GlyfLength(sub) > 0) and
+        (GlyfLength(sub) * 2 < GlyfLength(whole)),
+    name + ': subset with SupportsSymbolic');
   kept := true;
   for i := 1 to length(SAMPLE) do
   begin
@@ -1144,44 +1187,134 @@ begin
   Check(kept, name + ': the glyphs of the text are kept');
 end;
 
+procedure TPdfSubsetEngineTests.TestSymbolFontGlyphs;
+const
+  SAMPLE = 'abc';
+  FAMILIES: array[0..2] of RawUtf8 = (
+    TEST_SYMBOL, TEST_SYMBOL_F2, TEST_SYMBOL_LOW);
+  // where each font's (3,0) cmap holds the bytes
+  RANGES: array[0..2] of cardinal = ($F000, $F200, 0);
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
+var
+  doc: TPdfDocument;
+  Stream: TMemoryStream;
+  s, whole, line: RawByteString;
+  b, at: PtrInt;
+  i, n, g: integer;
+begin
+  { once a symbol font has its Unicode instance - a character out of WinAnsi
+    made it - its WinAnsi text is drawn by glyph, the byte looked up in the
+    (3,0) cmap: in each range of ISO 32000-1 9.6.6.4. A range the engine
+    missed gave glyph 0, so the fallback font drew the text }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  // GDI maps nothing at U+00xx (TestRegisteredSymbol): not on Windows
+  for n := 0 to {$ifdef OSWINDOWS} 1 {$else} high(FAMILIES) {$endif} do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      doc := TPdfDocument.Create;
+      try
+        doc.CompressionMethod := cmNone;
+        doc.EmbeddedTTF := true;
+        doc.EmbeddedWholeTtf := true;
+        doc.AddPage;
+        doc.Canvas.SetFont(FAMILIES[n], 12, [], 2); // SYMBOL_CHARSET
+        DrawUtf8Text(doc, 15, 800, OMEGA);
+        // Omega has no WinAnsi byte: glyph 0, the fallback font drew it
+        doc.Canvas.SetFont(FAMILIES[n], 12, [], 2);
+        DrawUtf8Text(doc, 15, 770, SAMPLE);
+        doc.SaveToStream(Stream);
+      finally
+        doc.Free;
+      end;
+      SetLength(s, Stream.Size);
+      Stream.Position := 0;
+      Stream.Read(pointer(s)^, Stream.Size);
+    finally
+      Stream.Free;
+    end;
+    whole := FirstFontFile(s);
+    // no continue on failure: the checks below fail too, a constant count
+    Check(whole <> '', Utf8ToString(FAMILIES[n]) + ': embedded');
+    // the text object of the second line, not the /ToUnicode CMap
+    b := PosEx('770 Td', s);
+    line := copy(s, b, PosEx('ET', s, b) - b);
+    at := 1;
+    for i := 1 to length(SAMPLE) do
+    begin
+      g := SfntCmapLookup(whole, RANGES[n] + ord(SAMPLE[i]));
+      Check(g > 0, 'the cmap maps the byte');
+      // in order: a fallback face's glyph may have the same number
+      at := PosEx('<' + StringToUtf8(IntToHex(g, 4)) + '>', line, at);
+      Check(at > 0,
+        Utf8ToString(FAMILIES[n]) + ': drawn with the glyph the cmap maps the byte to');
+      if at = 0 then
+        at := length(line) + 1; // the rest fails too: a constant count
+    end;
+  end;
+end;
+
+procedure TPdfSubsetEngineTests.TestSubsetCjkGlyf;
+const
+  // the golden CJK text: glyphs 4201 and up in the test font
+  SAMPLE: RawUtf8 = {$ifdef HASCODEPAGE}
+    #$4F60#$597D#$FF0C#$4E16#$754C#$FF01 {$else}
+    #$E4#$BD#$A0#$E5#$A5#$BD#$EF#$BC#$8C#$E4#$B8#$96#$E7#$95#$8C#$EF#$BC#$81 {$endif};
+  CODES: array[0..5] of cardinal = (
+    $4F60, $597D, $FF0C, $4E16, $754C, $FF01);
+var
+  pdf, whole, sub: RawByteString;
+  i, g: integer;
+  kept, above: boolean;
+begin
+  { a CJK face with TrueType outlines is subset on every platform - FontSub
+    takes glyf only, so the CFF test font is embedded whole on Windows - and
+    keeps its glyph IDs, which the content draws }
+  if FontSubsetter = nil then
+  begin
+    Check(true, 'SKIP: no IFontSubsetter registered');
+    exit;
+  end;
+  Check(EnsureTestFonts, 'the test fonts registered');
+  whole := FirstFontFile(BuildPdf(TEST_CJK_GLYF, SAMPLE, true, false, false));
+  pdf := BuildPdf(TEST_CJK_GLYF, SAMPLE, false, false, false);
+  sub := FirstFontFile(pdf);
+  Check(FirstSubsetTag(pdf) <> '', 'a subset tag');
+  Check((GlyfLength(sub) > 0) and
+        (GlyfLength(sub) * 2 < GlyfLength(whole)), 'the outlines shrink');
+  kept := true;
+  above := true;
+  for i := 0 to high(CODES) do
+  begin
+    g := SfntCmapLookup(whole, CODES[i]);
+    above := above and (g > 4096);
+    kept := kept and
+            (g > 0) and
+            (SfntGlyphLength(sub, g) > 0) and
+            SfntComponentsKept(sub, g) and // Martin, #52: not blank
+            PdfTextShows(pdf, StringToUtf8(IntToHex(g, 4)));
+  end;
+  Check(above, 'the glyphs drawn are above 4096');
+  Check(kept, 'each glyph kept under its ID and drawn with it');
+end;
+
 procedure TPdfSubsetEngineTests.TestGlyphAdvanceByIndex;
 const
-  SANS_FONTS: array[0..3] of RawUtf8 = (
-    'Arial', 'Liberation Sans', 'DejaVu Sans', 'Helvetica');
   SAMPLE = 'MiW .';
 var
-  req: TFontRequest;
   face: IFontFace;
-  fonts: TRawUtf8DynArray;
   abc: TFontCharAbcArray;
   cmap: RawByteString;
-  f, i, g, adv: integer;
+  i, g, adv: integer;
   same: boolean;
 begin
   { IFontProvider.GetGlyphAdvance gives a glyph its width by index - for a
     shaped glyph no character maps to (GetAndMarkGlyphAsUsed, step 3): for a
     glyph a character does map to, it agrees with GetCharAbcWidths }
-  fonts := nil;
-  FontEnumerator.EnumTrueTypeFonts(fonts);
-  f := 0;
-  while (f <= high(SANS_FONTS)) and
-        (FindRawUtf8(fonts, SANS_FONTS[f]) < 0) do
-    inc(f);
-  if f > high(SANS_FONTS) then
-  begin
-    Check(true, 'SKIP: no test font installed');
+  face := TestFace(TEST_SANS);
+  if not Check(face <> nil, 'face created') then
     exit;
-  end;
-  cmap := PlatformFontTable(SANS_FONTS[f], 'cmap');
-  FillChar(req, SizeOf(req), 0);
-  req.FaceName := Utf8ToSynUnicode(SANS_FONTS[f]);
-  req.Height := -1000;
-  req.Weight := 400;
-  req.CharSet := PDF_DEFAULT_CHARSET;
-  face := FontProvider.CreateFace(req);
-  Check(face <> nil, 'face created');
-  if face = nil then
-    exit;
+  cmap := PlatformFontTable(TEST_SANS, 'cmap');
   Check(face.GetCharAbcWidths(32, 255, abc) and
         (length(abc) = 224), 'widths by character');
   same := length(abc) = 224;
@@ -1195,13 +1328,285 @@ begin
                    integer(abc[ord(SAMPLE[i]) - 32].abcB) +
                    abc[ord(SAMPLE[i]) - 32].abcC);
   end;
-  Check(same, Utf8ToString(SANS_FONTS[f]) +
-    ': the advance by glyph index is the one by character');
+  Check(same, 'the advance by glyph index is the one by character');
 end;
 
 type
   // reaches the glyph bookkeeping of a font
   TPdfFontTrueTypeAccess = class(TPdfFontTrueType);
+
+procedure TPdfSubsetEngineTests.TestCodePointKeys;
+var
+  PDF: TPdfDocument;
+  fnt: TPdfFontTrueTypeAccess;
+  i: integer;
+begin
+  PDF := TPdfDocument.Create;
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_SANS, 12, [],
+      PDF_DEFAULT_CHARSET));
+    if not Check(fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
+      exit;
+    fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
+    CheckEqual(fnt.FindOrAddUsedWideChar('A'), fnt.FindOrAddUsedCodePoint(65),
+      'the WideChar method is the code point one');
+    Check(fnt.fUsedWide[fnt.fUsedWideChar.IndexOf(65)].Glyph <> 0, 'A has its glyph');
+    i := fnt.FindOrAddUsedCodePoint($1f600);
+    CheckEqual(fnt.fUsedWideChar.IndexOf($1f600), i, 'U+1F600 under its own key');
+    CheckEqual(fnt.fUsedWideChar.IndexOf($f600), -1, 'not cut to U+F600');
+    CheckEqual(fnt.fUsedWide[i].Glyph, 0, 'no glyph: the cmap is read for the BMP');
+  finally
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSubsetEngineTests.TestUnicodeWidthsRounded;
+var
+  PDF: TPdfDocument;
+  fnt, uni: TPdfFontTrueTypeAccess;
+  f, i, g, w, wrong, first, compared: integer;
+
+  procedure Compare(aGlyph, aWidth: integer);
+  begin
+    inc(compared);
+    if not uni.fFace.GetGlyphAdvance(aGlyph, w) or
+       (w <> aWidth) then
+    begin
+      inc(wrong);
+      if first < 0 then
+        first := aGlyph;
+    end;
+  end;
+
+begin
+  { /W truncated the hmtx advances where the backends, and so /Widths,
+    round them: the space of the 256 units per em face was 1 apart }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    for f := 0 to 1 do
+    begin
+      if f = 0 then
+        fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_CJK_GLYF, 12, [],
+          PDF_DEFAULT_CHARSET))
+      else
+        fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_SANS, 12, [],
+          PDF_DEFAULT_CHARSET));
+      if not Check((fnt <> nil) and
+                   fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
+        exit;
+      fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
+      if fnt.UnicodeFont = nil then
+        fnt.CreateAssociatedUnicodeFont;
+      uni := TPdfFontTrueTypeAccess(fnt.UnicodeFont);
+      wrong := 0;
+      first := -1;
+      compared := 0;
+      for i := 0 to uni.fUsedWideChar.Count - 1 do
+        if uni.fUsedWide[i].Glyph <> 0 then
+        begin
+          g := uni.fUsedWide[i].Glyph;
+          Compare(g, uni.fUsedWide[i].Width); // the /W of a character
+          Compare(g, uni.GlyphHmtxWidth(g));  // the /W of a shaped glyph
+        end;
+      Check(compared > 0, 'glyphs compared');
+      CheckUtf8(wrong = 0, '%: % of % widths differ from the face, first glyph %',
+        [f, wrong, compared, first]);
+      if f = 0 then
+      begin
+        // the space of this face: 67/256 em, 261 truncated, 262 rounded
+        i := uni.fUsedWideChar.IndexOf(32);
+        if Check(i >= 0, 'the space mapped') then
+        begin
+          CheckEqual(uni.fUsedWide[i].Width, 262, 'the /W of the space');
+          CheckEqual(uni.GlyphHmtxWidth(uni.fUsedWide[i].Glyph), 262,
+            'GlyphHmtxWidth of the space');
+        end;
+      end;
+    end;
+  finally
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSubsetEngineTests.TestFixedPitchWidths;
+const
+  // U+2026, in WinAnsi as #133
+  ELLIPSIS: RawUtf8 = {$ifdef HASCODEPAGE} #$2026 {$else} #$E2#$80#$A6 {$endif};
+  // Omega and the combining acute: out of WinAnsi, drawn through /W
+  OMEGA_ACUTE: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9#$0301
+    {$else} #$CE#$A9#$CC#$81 {$endif};
+var
+  PDF: TPdfDocument;
+  face: IFontFace;
+  tm: TFontMetrics;
+  fnt, uni: TPdfFontTrueTypeAccess;
+  measurer: TPdfFontMeasurer;
+  ms: TMemoryStream;
+  pdfdata: RawByteString;
+  w: SynUnicode;
+  c: AnsiChar;
+  i, omega, acute: integer;
+begin
+  { a fixed-pitch face gave every code the width of its space (/Widths and
+    the measurer) or of glyph 0 (/W), and wrote no /W outside PDF/A: Test
+    Mono is fixed pitch with 600 for the space, 700 for .notdef, 1200 for
+    the ellipsis and Omega, 0 for the combining acute }
+  face := TestFace(TEST_MONO);
+  if not Check(face <> nil, TEST_MONO) then
+    exit;
+  Check(face.GetTextMetrics(tm) and
+        (tm.tmPitchAndFamily and 1 = 0), 'the backend reports fixed pitch');
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if Check(measurer.SetFont(TEST_MONO, false, false, false), 'measurer') then
+    begin
+      CheckEqual(measurer.Current.TextWidth('A'), 600, 'measured A');
+      CheckEqual(measurer.Current.TextWidth(ELLIPSIS), 1200, 'measured ellipsis');
+    end;
+  finally
+    measurer.Free;
+  end;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  ms := TMemoryStream.Create;
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_MONO, 12, [],
+      PDF_DEFAULT_CHARSET));
+    if not Check((fnt <> nil) and
+                 fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
+      exit;
+    fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
+    Check(fnt.FixedWidth, 'the font is fixed pitch');
+    // indexed through a variable, as the engine does
+    c := 'A';
+    CheckEqual(fnt.fWinAnsiWidth[c], 600, '/Widths of A');
+    c := AnsiChar(133);
+    CheckEqual(fnt.fWinAnsiWidth[c], 1200, '/Widths of the ellipsis');
+    w := Utf8ToSynUnicode('A' + OMEGA_ACUTE);
+    PDF.Canvas.TextOutW(20, 800, pointer(w));
+    uni := TPdfFontTrueTypeAccess(fnt.UnicodeFont);
+    if not Check(uni <> nil, 'the Unicode font') then
+      exit;
+    omega := uni.fUsedWideChar.IndexOf($03A9);
+    acute := uni.fUsedWideChar.IndexOf($0301);
+    if not Check((omega >= 0) and
+                 (acute >= 0), 'Omega and the acute used') then
+      exit;
+    CheckEqual(uni.fUsedWide[omega].Width, 1200, 'the width of Omega');
+    CheckEqual(uni.fUsedWide[acute].Width, 0, 'the width of the acute');
+    omega := uni.fUsedWide[omega].Glyph;
+    acute := uni.fUsedWide[acute].Glyph;
+    // the used characters are kept on the WinAnsi instance
+    i := fnt.FindOrAddUsedWideChar('A');
+    CheckEqual(fnt.fUsedWide[i].Width, 600, 'the width of A, not of .notdef');
+    // a character the face lacks: no width, so the fallback font measures it
+    i := fnt.FindOrAddUsedWideChar(WideChar($4E00));
+    CheckEqual(fnt.fUsedWide[i].Width, 0, 'no width for a missing character');
+    PDF.SaveToStream(ms);
+    SetString(pdfdata, PAnsiChar(ms.Memory), ms.Size);
+    CheckEqual(PdfWidthOf(pdfdata, omega), 1200, '/W of Omega');
+    CheckEqual(PdfWidthOf(pdfdata, acute), 0, '/W of the acute');
+  finally
+    ms.Free;
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSubsetEngineTests.TestMeasuredAsDrawn;
+const
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
+  ACUTE: RawUtf8 = {$ifdef HASCODEPAGE} #$0301 {$else} #$CC#$81 {$endif};
+  CJK: RawUtf8 = {$ifdef HASCODEPAGE} #$4E00 {$else} #$E4#$B8#$80 {$endif};
+  // a C1 control, not the ellipsis of byte 133
+  NEL: RawUtf8 = {$ifdef HASCODEPAGE} #$0085 {$else} #$C2#$85 {$endif};
+  // 'A' in the (3,0) cmap of a symbol font
+  SYMBOL_A: RawUtf8 = {$ifdef HASCODEPAGE} #$F041 {$else} #$EF#$81#$81 {$endif};
+var
+  PDF: TPdfDocument;
+  measurer: TPdfFontMeasurer;
+  fnt: TPdfFontTrueTypeAccess;
+  w: SynUnicode;
+  s: PdfString;
+  smile: RawUtf8;
+  c: AnsiChar;
+begin
+  // U+1F600, above U+FFFF: built from its code point, no literal can hold it
+  SetLength(smile, 4);
+  SetLength(smile, Ucs4ToUtf8($1F600, pointer(smile)));
+  { Test Mono: Omega is 1200 and the combining acute 0 in /W, but the
+    measurer gave both the width of the space, 600 }
+  if not Check(EnsureTestFonts, 'the test fonts registered') then
+    exit;
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if Check(measurer.SetFont(TEST_MONO, false, false, false), 'measurer') then
+    begin
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 1200, 'measured Omega');
+      CheckEqual(measurer.Current.TextWidth(ACUTE), 0, 'measured acute');
+      // a code point the face lacks: /DW, the width of the space
+      CheckEqual(measurer.Current.TextWidth(CJK), 600, 'measured missing');
+      CheckEqual(measurer.Current.TextWidth(NEL), 600, 'measured U+0085');
+      // above U+FFFF: each surrogate drawn as glyph 0, at /DW (R-32)
+      CheckEqual(measurer.Current.TextWidth(smile), 2 * 600,
+        'measured U+1F600');
+    end;
+    {$ifndef OSWINDOWS}
+    { on GDI the measurer's request (ANSI_CHARSET, as TPdfCanvas.SetFont
+      in a 1252 document) does not reach these two test faces }
+    // a format 12 cmap only: Omega 782
+    if Check(measurer.SetFont(TEST_FORMAT12, false, false, false),
+         TEST_FORMAT12) then
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 782,
+        'measured Omega, format 12');
+    // a symbol font: U+F041 639
+    if Check(measurer.SetFont(TEST_SYMBOL, false, false, false),
+         TEST_SYMBOL) then
+      CheckEqual(measurer.Current.TextWidth(SYMBOL_A), 639,
+        'measured U+F041');
+    {$endif OSWINDOWS}
+    // a base-14 font draws '?' for it: 556 in Helvetica, its space 278 - and
+    // two for a code point above U+FFFF, one per UTF-16 code unit
+    if Check(measurer.SetFont('Helvetica', false, false, true), 'Helvetica') then
+    begin
+      CheckEqual(measurer.Current.TextWidth(OMEGA), 556,
+        'measured Omega, base-14');
+      CheckEqual(measurer.Current.TextWidth(smile), 2 * 556,
+        'measured U+1F600, base-14');
+    end;
+  finally
+    measurer.Free;
+  end;
+  // code page 1252: ShowText writes byte 160 through AddEscapeText
+  PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    fnt := TPdfFontTrueTypeAccess(PDF.Canvas.SetFont(TEST_MONO, 10, [],
+      PDF_DEFAULT_CHARSET));
+    if not Check((fnt <> nil) and
+                 fnt.InheritsFrom(TPdfFontTrueType), TEST_MONO) then
+      exit;
+    w := Utf8ToSynUnicode(OMEGA);
+    CheckSame(PDF.Canvas.UnicodeTextWidth(pointer(w)), 12, 1E-4,
+      'UnicodeTextWidth of Omega');
+    // byte 160 is written as a space: the space is the code used, so
+    // /Widths holds its width
+    c := AnsiChar(160);
+    s := 'A';
+    s := s + c + 'A';
+    PDF.Canvas.TextOut(20, 800, s);
+    fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
+    Check(' ' in fnt.fWinAnsiUsed, 'byte 160 uses the space');
+  finally
+    PDF.Free;
+  end;
+end;
 
 {$ifdef OSWINDOWS}
 
@@ -1219,19 +1624,17 @@ begin
   { the TLogFontW constructor creates the font from the whole LOGFONT, as
     before W3: lfWidth widens the widths the engine reads from GDI
     (TFontRequest has no width) }
+  Check(EnsureTestFonts, 'the test fonts registered');
   PDF := TPdfDocument.Create(false, 0, pdfaNone);
   try
-    ndx := TPdfDocumentAccess(PDF).GetTrueTypeFontIndex('Arial');
-    if ndx < 0 then
-    begin
-      Check(true, 'SKIP: Arial not installed');
+    ndx := TPdfDocumentAccess(PDF).GetTrueTypeFontIndex(TEST_SANS);
+    if not Check(ndx >= 0, TEST_SANS) then
       exit;
-    end;
     FillChar(lf, SizeOf(lf), 0);
     lf.lfHeight := -1000;
     lf.lfWeight := 400;
     lf.lfCharSet := PDF_DEFAULT_CHARSET;
-    Utf8ToWideChar(@lf.lfFaceName, 'Arial');
+    Utf8ToWideChar(@lf.lfFaceName, TEST_SANS);
     normal := TPdfFontTrueTypeAccess(TPdfFontTrueType.Create(PDF, ndx, [], lf, nil));
     lf.lfWidth := 1000;
     wide := TPdfFontTrueTypeAccess(TPdfFontTrueType.Create(PDF, ndx, [], lf, nil));
@@ -1247,9 +1650,10 @@ end;
 procedure TPdfSubsetEngineTests.TestShapedGlyphKeys;
 const
   // faces with more than 4096 glyphs, enough of them out of the cmap (CJK
-  // faces map almost all of theirs: Microsoft YaHei has no such pair)
-  BIG_FONTS: array[0..8] of RawUtf8 = (
-    'Segoe UI', 'Yu Gothic', 'Arial', 'DejaVu Sans', 'Noto Sans',
+  // faces map almost all of theirs: Microsoft YaHei has no such pair) - the
+  // CJK glyf test font first: 4200 empty glyphs before the ones drawn
+  BIG_FONTS: array[0..9] of RawUtf8 = (
+    TEST_CJK_GLYF, 'Segoe UI', 'Yu Gothic', 'Arial', 'DejaVu Sans', 'Noto Sans',
     'Noto Sans CJK JP', 'Hiragino Sans', 'Hiragino Sans GB',
     'Arial Unicode MS');
 var
@@ -1293,6 +1697,7 @@ begin
     under the key $E000 + its index mod 4096, among the characters: two such
     glyphs 4096 apart, or such a glyph and a real character of that key,
     overwrote each other in /W, /ToUnicode and the subset keep list }
+  Check(EnsureTestFonts, 'the test fonts registered');
   Stream := TMemoryStream.Create;
   try
     PDF := TPdfDocument.Create(false, 0, pdfaNone);
@@ -1621,5 +2026,138 @@ begin
   Check(FirstFontFile(TaggedPdf(false)) <> '', 'EmbeddedTTF off after Tagged');
   Check(FirstFontFile(TaggedPdf(true)) <> '', 'EmbeddedTtfIgnore after Tagged');
 end;
+
+{$ifdef OSWINDOWS}
+
+// the checksum of a font table: its big-endian words, padded with zeros
+function TableSum(const Data: RawByteString): cardinal;
+var
+  t: RawByteString;
+  i: integer;
+begin
+  t := Data;
+  while length(t) and 3 <> 0 do
+    t := t + #0;
+  result := 0;
+  for i := 0 to length(t) shr 2 - 1 do
+    inc(result, bswap32(PCardinalArray(t)[i]));
+end;
+
+procedure TPdfSubsetTests.TestReducedFontChecksum;
+const
+  // the ten tables ReduceTtf keeps, so that it rebuilds the directory
+  TAGS: array[0..9] of cardinal = ($68656164, $63767420, $6670676D,
+    $70726570, $68686561, $6D617870, $686D7478, $636D6170, $6C6F6361,
+    $676C7966); // head cvt fpgm prep hhea maxp hmtx cmap loca glyf
+var
+  tables: array[0..9] of RawByteString;
+  font, dir, data, reduced: RawByteString;
+  i: integer;
+begin
+  { head.checkSumAdjustment makes the whole font sum to $B1B0AFBA; ReduceTtf
+    added the words of its new directory in the CPU's byte order }
+  for i := 0 to high(tables) do
+    tables[i] := BE32Bytes(cardinal(i) * $01020304 + $11) + BE32Bytes($A5A5A5A5 - cardinal(i));
+  // head: version, revision, checkSumAdjustment 0 at offset 8, magic
+  tables[0] := BE32Bytes($00010000) + BE32Bytes($00010000) + BE32Bytes(0) + BE32Bytes($5F0F3CF5);
+  dir := BE32Bytes($00010000) + BE32Bytes($000A0080) + BE32Bytes($00030020);
+  data := '';
+  for i := 0 to high(tables) do
+  begin
+    dir := dir + BE32Bytes(TAGS[i]) + BE32Bytes(TableSum(tables[i])) +
+      BE32Bytes(12 + 16 * 10 + length(data)) + BE32Bytes(length(tables[i]));
+    data := data + tables[i];
+    while length(data) and 3 <> 0 do
+      data := data + #0;
+  end;
+  font := dir + data;
+  ReduceTtf(reduced, pointer(font), length(font));
+  Check(length(reduced) and 3 = 0, 'whole words');
+  CheckEqual(TableSum(reduced), $B1B0AFBA, 'the whole font sums to $B1B0AFBA');
+end;
+
+procedure TPdfSubsetTests.TestReducedFontBounds;
+const
+  // ten tables ReduceTtf keeps: head cvt fpgm prep hhea maxp hmtx cmap loca glyf
+  TAGS: array[0..9] of cardinal = ($68656164, $63767420, $6670676D,
+    $70726570, $68686561, $6D617870, $686D7478, $636D6170, $6C6F6361,
+    $676C7966);
+
+  // a font of Count directory entries: Tags[i] at Offsets[i] for
+  // Lengths[i], followed by Data
+  function Font(const Tags, Offsets, Lengths: array of cardinal;
+    const Data: RawByteString; Count: integer = 10): RawByteString;
+  var
+    i: integer;
+  begin
+    result := BE32Bytes($00010000) + BE32Bytes(cardinal(Count) shl 16) +
+      BE32Bytes(0);
+    for i := 0 to Count - 1 do
+      result := result + BE32Bytes(Tags[i]) + BE32Bytes(0) +
+        BE32Bytes(Offsets[i]) + BE32Bytes(Lengths[i]);
+    result := result + Data;
+  end;
+
+  // ReduceTtf of Ttf gives it back as it is
+  procedure Kept(const Ttf: RawByteString; const Msg: string);
+  var
+    reduced: RawByteString;
+  begin
+    ReduceTtf(reduced, pointer(Ttf), length(Ttf));
+    Check(reduced = Ttf, Msg);
+  end;
+
+var
+  glyf, nine: array[0..9] of cardinal;
+  offs, lens: array[0..9] of cardinal;
+  data, reduced: RawByteString;
+  i: integer;
+
+  procedure ResetEntries(At, Len: cardinal);
+  var
+    j: integer;
+  begin
+    for j := 0 to 9 do
+    begin
+      offs[j] := At;
+      lens[j] := Len;
+    end;
+  end;
+
+begin
+  { ReduceTtf checked SubsetSize against SizeOf(PTtfTableDirectory), the
+    pointer, not its 12 bytes, and none of the directory entries: a table
+    past the subset was read past it, and entries sharing one table wrote past
+    the result, which is as long as the subset (synopse/mORMot2#673, row 22) }
+  SetLength(data, 1000);
+  FillCharFast(pointer(data)^, 1000, $78);
+  for i := 0 to 9 do
+    glyf[i] := TAGS[9];
+  ResetEntries(12 + 16 * 10, 100);
+  Kept(copy(Font(TAGS, offs, lens, data), 1, 9), 'nine bytes: no header');
+  Kept(copy(Font(TAGS, offs, lens, data), 1, 12 + 16), 'a directory past the subset');
+  lens[9] := $7ffffff0;
+  Kept(Font(TAGS, offs, lens, data), 'a table past the subset');
+  ResetEntries(12 + 16 * 10, 100);
+  offs[9] := $7ffffff0;
+  Kept(Font(TAGS, offs, lens, data), 'a table beyond the subset');
+  ResetEntries(12 + 16 * 10, 1000);
+  Kept(Font(glyf, offs, lens, data), 'ten entries of one table: more than the subset');
+  ResetEntries(12 + 16 * 10, 100);
+  lens[0] := 8;
+  Kept(Font(TAGS, offs, lens, data), 'a head too short for checkSumAdjustment');
+  // nine tables: the binary search fields of nine, not those of ten
+  nine[0] := TAGS[0]; // head, then fpgm..glyf: no cvt
+  for i := 1 to 8 do
+    nine[i] := TAGS[i + 1];
+  nine[9] := 0;
+  ResetEntries(12 + 16 * 9, 100);
+  data := Font(nine, offs, lens, data, 9);
+  ReduceTtf(reduced, pointer(data), length(data));
+  CheckEqual(BinToHex(copy(reduced, 5, 8)), '0009008000030010',
+    'nine tables: searchRange 128, entrySelector 3, rangeShift 16');
+end;
+
+{$endif OSWINDOWS}
 
 end.

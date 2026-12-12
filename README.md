@@ -2,9 +2,18 @@
 
 Cross-platform PDF generation for Windows, Linux and macOS, based on the [mORMot2](https://github.com/synopse/mORMot2) PDF engine (`mormot.ui.pdf.pas`). The original implementation is Windows/GDI-only; this project abstracts all platform calls behind interfaces and provides a FreeType2 backend for Unix/macOS.
 
-**Current release: [v0.10.0](CHANGELOG.md)** — PDF/A-3 and ZUGFeRD /
-Factur-X e-invoices, Delphi 7 to Delphi 13; tagged PDF output verified by
-veraPDF and PAC 2024 on all three platforms.
+**Status: in transition to the mORMot2 trunk.** The engine moves into
+mORMot2 as `src/pdf` once mORMot2 2.5 is released
+([docs/REFACTORING.md](docs/REFACTORING.md), "Into the trunk after
+mORMot 2.5"). Until then:
+
+- **To use it:** [v0.10.0](CHANGELOG.md), the last release, builds with
+  mORMot2 2.4-stable - PDF/A-3 and ZUGFeRD / Factur-X e-invoices, Delphi 7
+  to Delphi 13, tagged output verified by veraPDF and PAC 2024
+- **`main`** builds only against the `pdf-font-layer` branch of
+  `landrix/mORMot2` (the trunk plus the `mormot.lib.*` units); it is the
+  integration in progress, under a feature freeze, with the unit names of
+  the trunk to come - [docs/MIGRATION.md](docs/MIGRATION.md) maps them
 
 ## Platforms
 
@@ -37,7 +46,7 @@ layer's API takes from below, that layer re-exports:
 | 1 — `TPdfDocument` | `mormot.pdf` | — |
 
 The structure roles (`psrH1`, `psrP`, …) and `GetPdfFonts` come with
-`mormot.pdf` (declared in `mormot.pdf.types`, re-exported).
+`mormot.pdf`.
 
 **The platform units need no `uses` of yours.** `mormot.pdf` pulls in GDI
 and Uniscribe on Windows, and FreeType2, the HarfBuzz shaper and the hb-subset
@@ -58,6 +67,12 @@ LCL's — so the order of the `uses` clause decides which one a name means.
 With `mormot.pdf` last, `Report.PaperSize := psA4` does not compile. What a
 report needs from below is re-exported by `mormot.pdf.report`; if something is
 missing, it belongs there, not in your `uses` clause.
+
+**Coming from the trunk's `mormot.ui.pdf` or `mormot.ui.report`?**
+[docs/MIGRATION.md](docs/MIGRATION.md) maps the units and calls; the report
+is a port, not a rename. **From v0.10.0 of this project**, whose units had
+the same names: the `uses` and a few calls change, listed in
+docs/ROADMAP.md, "To Announce".
 
 ---
 
@@ -158,7 +173,8 @@ Two rules:
   so tagging turns `EmbeddedTTF` on and `StandardFontsReplace` off. Ask for the
   font names *after* that, with `GetExportFonts` / `GetPdfFonts`.
 - **Switch it on before the first page.** The font flags decide which metrics
-  the layout is measured with; setting them later raises an exception.
+  the layout is measured with; setting them later raises `ESynException`
+  (`EPdfReport` from the report).
 
 ```pascal
 // Report engine
@@ -278,11 +294,11 @@ Full guide: [docs/DEMOS.md](docs/DEMOS.md)
 
 ## Build
 
-Requirements: FreePascal 3.2+ with Lazarus and the mORMot2 sources of the
-**trunk** (the Lazarus package `mormot2`, with `static/` from
-`mormot2static`), or Delphi 7 / Delphi 2010 for Win32, or Delphi 13 — see
-below. The release mORMot2 2.4-stable lacks functions this project uses;
-v0.10.0 is the last version that builds with it.
+Requirements: FreePascal 3.2+ with Lazarus and the mORMot2 sources named
+under Status at the top - for `main` the `pdf-font-layer` branch of
+`landrix/mORMot2` (the Lazarus package `mormot2`, with `static/` from
+`mormot2static`), for v0.10.0 2.4-stable - or Delphi 7 / Delphi 2010 for
+Win32, or Delphi 13 — see below.
 
 ```bash
 # Windows
@@ -336,10 +352,11 @@ Android starts no console program: `build.cmd` packages the APK,
 as exit code. The app needs an NDK build of `libfreetype.so`, see
 [BUILD-FREETYPE.md](tests/delphi13/android/BUILD-FREETYPE.md).
 
-Do not put `mORMot2\src\ui` on a Delphi search path: its `mormot.ui.core`
-and `mormot.ui.gdiplus` have the names of this project's copies in `src\core`,
-which the compiler could take instead, depending on the search order; it
-also holds the original `mormot.ui.pdf` and `mormot.ui.report`.
+`mormot.ui.core` and `mormot.ui.gdiplus` (Windows) come from mORMot2's
+`src\ui`, which is on the search path of every project that builds the
+TCanvas bridge (not of Android's, nor of `pdfcheck`); its
+`mormot.ui.pdf` and `mormot.ui.report` are the trunk's originals, which no
+unit of this project uses.
 
 The two GUI demos also export without their window, which is what the
 automated checks use:
@@ -392,7 +409,7 @@ Serif, Droid Sans Mono). HarfBuzz is not packaged: no shaping, no subsetting.
 - **GDI+/Gradient fills:** available only via EMF on Windows
 - **Table pagination:** no row wrap within a cell
 - **Delphi:** Delphi 7 and Delphi 2010 (Win32) build layer 1, the TCanvas bridge and the `TGDIPages` core, all six console demos and the batch export of the two GUI demos, not yet the preview or the demo windows (roadmap R-20). Delphi 7's `TCanvas` drawing methods are static: draw through a `TPdfVclCanvas` reference (`Doc.VclCanvas` has that type), never through a plain `TCanvas`, or nothing reaches the PDF. Delphi 13 builds layer 1, the TCanvas bridge and the `TGDIPages` core on Win32 and Win64 (tested through `test_runner`, the demos not yet; both depend on the community, the maintainers have no Delphi 13); on Linux64 and Android64 only layer 1 and the backends — no VCL, so no TCanvas bridge, no `TGDIPages` and no `TBitmap` images (JPEG through `CreateJpegDirect`) (roadmap R-27)
-- **Links in tagged output:** `CreateHyperLink` in a tagged document fails PDF/UA — there is no `Link` structure element for annotations. `TGDIPages.DrawLink` stays conformant by drawing styled text only; its URL is not clickable (roadmap R-18)
+- **Links in tagged output:** `CreateHyperLink` in a tagged document fails PDF/UA — there is no `Link` structure element for annotations. `TGDIPages.DrawLink` stays conformant by drawing styled text only; its URL is not clickable (roadmap R-29)
 
 Details and the current verification status: [docs/ROADMAP.md](docs/ROADMAP.md)
 

@@ -58,6 +58,22 @@ type
     procedure TestDrawBitmap;
     procedure TestDrawLink;
     procedure TestExportPdfFile;
+    /// a row font of TTableLayout: its name, size and style, each inherited alone
+    procedure TestTableRowFonts;
+    /// the legacy table API tags its rows: Table > THead/TBody > TR > TH/TD
+    procedure TestLegacyTableTagged;
+    /// the legacy BeginTable saves the layout its EndTable restores
+    procedure TestLegacyTableLayoutStack;
+    /// an export closes a list left open, as EndDoc does
+    procedure TestExportClosesOpenList;
+    /// a table header row that does not fit moves to the next page
+    procedure TestTableHeaderPageBreak;
+    /// an outline destination uses the bottom margin of its own page
+    procedure TestOutlinePerPageMargin;
+    /// a call out of order or with a wrong argument raises EPdfReport
+    procedure TestMisuseRaises;
+  private
+    procedure RunMisuse(const Params: array of const);
   end;
 
 implementation
@@ -376,7 +392,7 @@ begin
   Check(REPORT_FONT_SANS  <> '', 'REPORT_FONT_SANS not empty');
   Check(REPORT_FONT_SERIF <> '', 'REPORT_FONT_SERIF not empty');
   Check(REPORT_FONT_MONO  <> '', 'REPORT_FONT_MONO not empty');
-  { the three branches must match PDF_FONT_TTF_* in mormot.pdf.types one for
+  { the three branches must match PDF_FONT_TTF_* in mormot.pdf one for
     one (REPORT_FONT_* only aliases them) -
     this test expected Arial/Times New Roman/Courier New long after the
     constants moved to the ClearType families, and had no OSDARWIN branch at
@@ -522,13 +538,13 @@ begin
   end;
 end;
 
-
 procedure TReportTests.TestTableFooterRow;
 var
   Report: TGDIPages;
   Layout: TTableLayout;
   MS: TMemoryStream;
   i, p, Footers, HeaderBk, FooterBk, LastTR: Integer;
+  Cmd: TDrawCommand;
 begin
   Report := TGDIPages.Create(nil);
   MS := TMemoryStream.Create;
@@ -560,20 +576,22 @@ begin
     FooterBk := -1;
     for p := 0 to Report.PageCount - 1 do
       for i := 0 to High(Report.Pages[p].Commands) do
-        with Report.Pages[p].Commands[i] do
-          if Kind = dckBeginTR then
-          begin
-            LastTR := Color;
-            if Color = 3 then
-              inc(Footers);
-          end
-          else if Kind = dckFillRect then
-          begin
-            if (LastTR = 1) and (HeaderBk = 0) then
-              HeaderBk := Color;
-            if (LastTR = 3) and (FooterBk < 0) then
-              FooterBk := Color;
-          end;
+      begin
+        Cmd := Report.Pages[p].Commands[i];
+        if Cmd.Kind = dckBeginTR then
+        begin
+          LastTR := Cmd.Color;
+          if Cmd.Color = 3 then
+            inc(Footers);
+        end
+        else if Cmd.Kind = dckFillRect then
+        begin
+          if (LastTR = 1) and (HeaderBk = 0) then
+            HeaderBk := Cmd.Color;
+          if (LastTR = 3) and (FooterBk < 0) then
+            FooterBk := Cmd.Color;
+        end;
+      end;
     CheckEqual(1, Footers, 'one footer row');
     CheckEqual(3, LastTR, 'the footer is the last row of the table');
     CheckEqual(HeaderBk, FooterBk, 'an unset footer style follows the header');
@@ -594,6 +612,7 @@ procedure TReportTests.TestTableGridColor;
     Report: TGDIPages;
     Layout: TTableLayout;
     i: Integer;
+    Cmd: TDrawCommand;
   begin
     result := -1;
     Report := TGDIPages.Create(nil);
@@ -612,12 +631,14 @@ procedure TReportTests.TestTableGridColor;
       Report.EndTable;
       Report.EndDoc;
       for i := 0 to High(Report.Pages[0].Commands) do
-        with Report.Pages[0].Commands[i] do
-          if Kind = dckDrawRect then
-            if result = -1 then
-              result := Color
-            else if result <> Color then
-              result := -2;
+      begin
+        Cmd := Report.Pages[0].Commands[i];
+        if Cmd.Kind = dckDrawRect then
+          if result = -1 then
+            result := Cmd.Color
+          else if result <> Cmd.Color then
+            result := -2;
+      end;
     finally
       Report.Free;
     end;
@@ -629,7 +650,6 @@ begin
   CheckEqual($C0C0C0, GridColorOf($C0C0C0),
     'GridColor on the header, data and footer borders');
 end;
-
 
 procedure TReportTests.TestTableGroupsAcrossPages;
 var
@@ -858,7 +878,8 @@ end;
 
 procedure TReportTests.TestExportPdfPageMode;
 
-  function MakePdf(Mode: TPdfPageMode; Level: TPdfALevel): RawUtf8;
+  function MakePdf(Mode: TPdfPageMode; Level: TPdfALevel;
+    Tagged: boolean = true): RawUtf8;
   var
     Report: TGDIPages;
     MS: TMemoryStream;
@@ -868,7 +889,8 @@ procedure TReportTests.TestExportPdfPageMode;
     MS := TMemoryStream.Create;
     try
       Report.ExportPdfLevel := Level;
-      Report.ExportPdfTagged := Level <> pdfaNone;
+      Report.ExportPdfTagged := Tagged and
+                                (Level <> pdfaNone);
       Report.NewPage;
       Report.DrawHeading(1, 'Invoice');
       Report.EndDoc;
@@ -898,6 +920,10 @@ begin
   s := MakePdf(pmUseAttachments, pdfa3U);
   Check(PosEx('/PageMode/UseAttachments', s) > 0, 'with PDF/A-3U as well');
   Check(PosEx('%PDF-1.7', s) = 1, 'PDF/A-3 stays at 1.7');
+  // without Tagged, which raised it again: the default ExportPdfFileFormat
+  // pdf13 was set after the PDF/A-3 document was created
+  s := MakePdf(pmUseNone, pdfa3U, false);
+  Check(PosEx('%PDF-1.7', s) = 1, 'PDF/A-3 untagged stays at 1.7');
   { PDF/A-1 is PDF 1.4: the mode is refused, even without any attachment }
   Report := TGDIPages.Create(nil);
   MS := TMemoryStream.Create;
@@ -1449,6 +1475,372 @@ begin
     FileSetHidden(ro, false); // writable again, so that it can be deleted
     DeleteFile(ro);
   end;
+end;
+
+// Params[0]: the case - one misuse each, on a report of its own
+procedure TReportTests.RunMisuse(const Params: array of const);
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+  MS: TMemoryStream;
+begin
+  SetLength(Layout.ColumnWidths, 1);
+  SetLength(Layout.ColumnAligns, 1);
+  Layout.ColumnWidths[0] := 17000;
+  Layout.ColumnAligns[0] := tcaLeft;
+  Layout.HeaderFontName := 'Arial';
+  Layout.HeaderFontSize := 12;
+  Layout.BodyFontName := 'Arial';
+  Layout.BodyFontSize := 10;
+  MS := nil;
+  Report := TGDIPages.Create(nil);
+  try
+    if not (Params[0].VInteger in [0, 13, 15]) then
+      Report.NewPage;
+    case Params[0].VInteger of
+      0:
+        Report.DrawText('before NewPage');
+      1:
+        begin
+          Report.EndDoc;
+          Report.DrawText('after EndDoc');
+        end;
+      2:
+        Report.DrawHeading(0, 'Title');
+      3:
+        Report.DrawHeading(7, 'Title');
+      4:
+        Report.DrawHeading(1, '');
+      5:
+        Report.EndTable;
+      6:
+        Report.DrawTableHeader(['Head']);
+      7:
+        Report.DrawTableRow(['Cell']);
+      8:
+        Report.DrawTableFooter(['Total']);
+      9:
+        Report.AddTableRow(['Cell']);
+      10:
+        begin
+          Report.BeginTable(Layout);
+          Report.BeginTable(Layout);
+        end;
+      11:
+        begin
+          Report.BeginTable([17000], [tcaLeft]);
+          Report.BeginTable([17000], [tcaLeft]);
+        end;
+      12:
+        Report.ExportPdfTagged := true;
+      13:
+        begin
+          MS := TMemoryStream.Create;
+          Report.ExportPdfStream(MS, {aRaiseException=}true);
+        end;
+      14:
+        begin
+          Report.EndDoc;
+          Report.ExportPDF(WorkDir + 'report_misuse.pdf', {Protect=}true,
+            {Encrypt=}false, 'Title', 'Company');
+        end;
+      15:
+        Report.ExportPDF(WorkDir + 'report_misuse.pdf', false, false,
+          'Title', 'Company');
+    end;
+  finally
+    MS.Free;
+    Report.Free;
+  end;
+end;
+
+// the height of the background of a body row whose layout sets BodySize,
+// under an 11 pt page font
+function BodyRowHeight(BodySize: integer): integer;
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+  i: Integer;
+begin
+  result := 0;
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.SetFont('Arial', 11);
+    FillChar(Layout, SizeOf(Layout), 0);
+    SetLength(Layout.ColumnWidths, 1);
+    SetLength(Layout.ColumnAligns, 1);
+    Layout.ColumnWidths[0] := 10000;
+    Layout.BodyFontSize := BodySize;
+    Layout.BodyBkColor := clWhite;
+    Report.BeginTable(Layout);
+    Report.DrawTableRow(['Body']);
+    Report.EndTable;
+    Report.EndDoc;
+    for i := 0 to High(Report.Pages[0].Commands) do
+      if Report.Pages[0].Commands[i].Kind = dckFillRect then
+      begin
+        result := Report.Pages[0].Commands[i].Y2 - Report.Pages[0].Commands[i].Y;
+        exit;
+      end;
+  finally
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestTableRowFonts;
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+  i: Integer;
+  head, body: TDrawCommand;
+  found: Integer;
+begin
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.SetFont('Arial', 11);
+    FillChar(Layout, SizeOf(Layout), 0);
+    SetLength(Layout.ColumnWidths, 1);
+    SetLength(Layout.ColumnAligns, 1);
+    Layout.ColumnWidths[0] := 10000;
+    Layout.HeaderFontName := 'Courier New';
+    Layout.HeaderFontSize := 0;          // a name alone: the size of the page
+    Layout.HeaderFontStyle := [fsBold];
+    Layout.BodyFontName := '';
+    Layout.BodyFontSize := 8;            // a size alone: the font of the page
+    Layout.BodyFontStyle := [fsItalic];
+    Report.BeginTable(Layout);
+    Report.DrawTableHeader(['Head']);
+    Report.DrawTableRow(['Body']);
+    Report.EndTable;
+    Report.EndDoc;
+    found := 0;
+    for i := 0 to High(Report.Pages[0].Commands) do
+      if Report.Pages[0].Commands[i].Kind = dckDrawText then
+        if Report.Pages[0].Commands[i].Text = 'Head' then
+        begin
+          head := Report.Pages[0].Commands[i];
+          inc(found);
+        end
+        else if Report.Pages[0].Commands[i].Text = 'Body' then
+        begin
+          body := Report.Pages[0].Commands[i];
+          inc(found, 2);
+        end;
+    CheckEqual(found, 3, 'both cells recorded');
+    CheckEqual(head.FontName, 'Courier New', 'header: its name');
+    CheckEqual(head.FontSize, 11, 'header: size 0 inherits the page font size');
+    Check(head.FontStyle = [fsBold], 'header: its style beside a name');
+    CheckEqual(body.FontName, 'Arial', 'body: an empty name inherits');
+    CheckEqual(body.FontSize, 8, 'body: its size beside an empty name');
+    Check(body.FontStyle = [fsItalic], 'body: its style');
+  finally
+    Report.Free;
+  end;
+  // the row is as high as its own font, not the page's
+  Check(BodyRowHeight(20) * 2 > BodyRowHeight(0) * 3,
+    'a 20 pt body row is higher than an 11 pt one');
+end;
+
+procedure TReportTests.TestLegacyTableTagged;
+var
+  Report: TGDIPages;
+  MS: TMemoryStream;
+  pdf: RawByteString;
+  roles: RawUtf8;
+begin
+  Report := TGDIPages.Create(nil);
+  MS := TMemoryStream.Create;
+  try
+    Report.ExportPdfTagged := true;
+    Report.NewPage;
+    Report.BeginTable([5000, 5000], [tcaLeft, tcaRight]);
+    Report.AddTableRow(['Item', 'Value'], true);
+    Report.AddTableRow(['One', '1']);
+    Report.AddTableRow(['Two', '2']);
+    Report.EndTable;
+    Report.EndDoc;
+    Check(Report.ExportPdfStream(MS, true), 'the export');
+    FastSetRawByteString(pdf, MS.Memory, MS.Size);
+    roles := PdfStructRoles(pdf);
+    Check(PosEx('TR 3', roles) > 0, 'a TR per row: ' + Utf8ToString(roles));
+    Check(PosEx('TH 2', roles) > 0, 'the header cells are TH');
+    Check(PosEx('TD 4', roles) > 0, 'the data cells are TD');
+    Check(PosEx('THead 1', roles) > 0, 'the header row in THead');
+    Check(PosEx('TBody 1', roles) > 0, 'the data rows in TBody');
+  finally
+    MS.Free;
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestLegacyTableLayoutStack;
+var
+  Report: TGDIPages;
+  Cmd: TDrawCommand;
+begin
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.SetFont('Arial', 14);
+    Report.SaveLayout;                   // the caller's own level
+    Report.SetFont('Arial', 9);
+    Report.BeginTable([10000], [tcaLeft]);
+    Report.SetFont('Courier New', 7);
+    Report.AddTableRow(['Cell']);
+    Report.EndTable;                     // back to Arial 9, the caller's level kept
+    Report.DrawText(0, Report.CurrentY, 'After');
+    Report.RestoreLayout;                // the caller's Arial 14
+    Report.DrawText(0, Report.CurrentY, 'Restored');
+    Report.EndDoc;
+    Cmd := Report.Pages[0].Commands[High(Report.Pages[0].Commands) - 1];
+    CheckEqual(Cmd.Text, 'After', 'the text after the table');
+    CheckEqual(Cmd.FontSize, 9, 'EndTable restores what BeginTable saved');
+    Cmd := Report.Pages[0].Commands[High(Report.Pages[0].Commands)];
+    CheckEqual(Cmd.FontSize, 14, 'the caller''s saved layout is still there');
+  finally
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestExportClosesOpenList;
+var
+  Report: TGDIPages;
+  MS: TMemoryStream;
+begin
+  Report := TGDIPages.Create(nil);
+  MS := TMemoryStream.Create;
+  try
+    Report.ExportPdfTagged := true;
+    Report.NewPage;
+    Report.DrawListItem(800, Report.CurrentY, 'Item');
+    // no EndDoc: the list is still open
+    Check(Report.ExportPdfStream(MS), 'the export closes the list');
+    Check(MS.Size > 0, 'a PDF written');
+  finally
+    MS.Free;
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestMisuseRaises;
+const
+  MISUSE: array[0..15] of RawUtf8 = (
+    'drawing before NewPage', 'drawing after EndDoc', 'heading level 0',
+    'heading level 7', 'empty heading', 'EndTable without BeginTable',
+    'DrawTableHeader without BeginTable', 'DrawTableRow without BeginTable',
+    'DrawTableFooter without BeginTable', 'AddTableRow without BeginTable',
+    'BeginTable(Layout) twice', 'BeginTable(widths) twice',
+    'ExportPdfTagged after the first page', 'ExportPdfStream without a page',
+    'ExportPDF with Protect', 'ExportPDF without a page');
+var
+  i: integer;
+begin
+  for i := 0 to high(MISUSE) do
+    CheckRaised(RunMisuse, [i], EPdfReport, MISUSE[i]);
+end;
+
+{ the index of the first page holding a text command of AText, -1 if none }
+function PageOfText(Report: TGDIPages; const AText: RawUtf8): integer;
+var
+  p, i: integer;
+begin
+  for p := 0 to Report.PageCount - 1 do
+    for i := 0 to high(Report.Pages[p].Commands) do
+      if (Report.Pages[p].Commands[i].Kind = dckDrawText) and
+         (Report.Pages[p].Commands[i].Text = AText) then
+      begin
+        result := p;
+        exit;
+      end;
+  result := -1;
+end;
+
+procedure TReportTests.TestTableHeaderPageBreak;
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+begin
+  { DrawTableRow and DrawTableFooter break before a row that does not fit;
+    the header row was drawn past the bottom margin }
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.AddVerticalSpace((Report.PageHeight - 100) div 100);
+    FillChar(Layout, SizeOf(Layout), 0);
+    SetLength(Layout.ColumnWidths, 1);
+    SetLength(Layout.ColumnAligns, 1);
+    Layout.ColumnWidths[0] := 17000;
+    Layout.ColumnAligns[0] := tcaLeft;
+    Layout.HeaderFontSize := 12;
+    Report.BeginTable(Layout);
+    Report.DrawTableHeader(['HEAD']);
+    Report.DrawTableRow(['ROW']);
+    Report.EndTable;
+    Report.EndDoc;
+    CheckEqual(PageOfText(Report, 'HEAD'), 1, 'the header on the next page');
+    CheckEqual(PageOfText(Report, 'ROW'), 1, 'its row below it');
+  finally
+    Report.Free;
+  end;
+end;
+
+{ the Y values of the /XYZ destinations of an outlined two-heading report }
+function OutlineYs(ChangeMargin: boolean): RawUtf8;
+var
+  Report: TGDIPages;
+  MS: TMemoryStream;
+  s: RawUtf8;
+  p, q: integer;
+begin
+  result := '';
+  Report := TGDIPages.Create(nil);
+  MS := TMemoryStream.Create;
+  try
+    Report.UseOutlines := true;
+    Report.NewPage;
+    Report.DrawHeading(1, 'First');
+    if ChangeMargin then
+      Report.MarginBottom := 4000;
+    Report.NewPage;
+    Report.DrawHeading(1, 'Second');
+    Report.EndDoc;
+    Report.ExportPdfStream(MS);
+    SetString(s, PAnsiChar(MS.Memory), MS.Size);
+    s := InflatePdf(s);
+    p := PosEx('/XYZ 0 ', s);
+    while p > 0 do
+    begin
+      inc(p, 7);
+      q := p;
+      while (q <= length(s)) and
+            (s[q] in ['0'..'9', '.', '-']) do
+        inc(q);
+      result := result + copy(s, p, q - p) + ' ';
+      p := PosEx('/XYZ 0 ', s, q);
+    end;
+  finally
+    MS.Free;
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestOutlinePerPageMargin;
+var
+  same, changed: RawUtf8;
+  sp, cp: integer;
+begin
+  { a heading's destination used the bottom margin current at export, not
+    the one of its page: a margin changed later moved the earlier ones }
+  same := OutlineYs(false);
+  changed := OutlineYs(true);
+  sp := PosEx(' ', same);
+  cp := PosEx(' ', changed);
+  Check((sp > 1) and
+        (PosEx(' ', same, sp + 1) > sp + 1), 'two destinations written');
+  CheckEqual(copy(changed, 1, cp - 1), copy(same, 1, sp - 1),
+    'the first heading keeps its destination');
 end;
 
 end.

@@ -17,7 +17,6 @@ uses
   mormot.core.text,
   mormot.core.test,
   mormot.lib.core,
-  mormot.pdf.types,
   {$ifndef OSWINDOWS}
   mormot.lib.freetype,  // FreeType face validation
   {$endif OSWINDOWS}
@@ -29,11 +28,19 @@ type
   published
     procedure TestPlatformRegistration;
     procedure TestScreenLogPixels;
+    /// the integer coordinate methods map 1:1 before any metafile
+    procedure TestIntegerCoordinates;
     procedure TestFontEnumeration;
     procedure TestFontMetrics;
     procedure TestWinAnsiHighRangeWidths;
+    /// the advances are hmtx, not hinted at the size of the face (#109)
+    procedure TestUnhintedAdvances;
     procedure TestTextShaperAdvances;
     procedure TestTextShaperYOffsets;
+    {$ifdef OSWINDOWS}
+    /// embedded and overridden runs come out in their visual order
+    procedure TestBidiEmbeddingOrder;
+    {$endif OSWINDOWS}
     {$ifndef OSWINDOWS}
     procedure TestShapedGlyphWidthFromHmtx;
     {$endif OSWINDOWS}
@@ -45,9 +52,282 @@ type
     procedure TestFacesKeepTheirState;
     procedure TestPdfDocumentCreate;
     procedure TestPdfMultiPage;
+    procedure TestRegisteredFont;
+    procedure TestRegisteredArabic;
+    procedure TestTestFontFiles;
+    procedure TestRegisteredSymbol;
   end;
 
+/// the full name of a font of tests/fonts, '' if it is not found
+// - searched upwards from the executable: tests/bin/<cpu-os>, bin/d7/<project>
+// and the copies of the remote runs reach it
+function TestFontFile(const Name: TFileName): TFileName;
+
+/// the /W entry a PDF states for aGlyph, -1 if it is not found
+// - reads the first /W array of the file
+function PdfWidthOf(const aPdf: RawByteString; aGlyph: word): integer;
+
+const
+  /// the families of tests/fonts (README.md there)
+  TEST_SANS = 'mORMot Test Sans';
+  TEST_ARABIC = 'mORMot Test Arabic';
+  TEST_CJK = 'mORMot Test CJK';
+  TEST_SYMBOL = 'mORMot Test Symbol';
+  TEST_SYMBOL_LOW = 'mORMot Test Symbol Low';
+  TEST_SYMBOL_F2 = 'mORMot Test Symbol F2';
+  TEST_UNICODE_ONLY = 'mORMot Test Unicode Only';
+  TEST_FORMAT12 = 'mORMot Test Format12';
+  TEST_CJK_GLYF = 'mORMot Test CJK Glyf';
+  TEST_TTC_A = 'mORMot Test TTC A';
+  TEST_TTC_B = 'mORMot Test TTC B';
+  TEST_MONO = 'mORMot Test Mono';
+  /// DEFAULT_CHARSET: GDI takes another font for a registered one that lacks
+  // the code page asked for (platform-backends skill)
+  TEST_FONT_CHARSET = 1;
+
+/// register every font of tests/fonts that is not registered yet
+// - false if a file is missing or refused
+// - call it before the document a test draws with them is created: the
+// document reads the font list once; a test calling UnregisterFontData drops
+// them all, the next call registers them again
+function EnsureTestFonts: boolean;
+
+/// a face of a test font at 1000 units per em, nil if it cannot be created
+function TestFace(const Family: RawUtf8;
+  CharSet: byte = TEST_FONT_CHARSET): IFontFace;
+
+/// is Code one of the 4-digit codes of the hex strings of the first text
+// object of an uncompressed PDF? A shaped run is one Tj when the shaper's
+// advances equal /W and it gives no offsets, a TJ otherwise
+// - the first 'BT' of the file: no stream may come before the page contents,
+// e.g. the XMP of a tagged or PDF/A document
+function PdfTextShows(const Pdf: RawByteString; const Code: RawUtf8): boolean;
+
+const
+  /// the system faces this OS is expected to have: the extras that run here
+  // - with --require-fonts a missing one fails (SystemFaceExtra)
+  {$ifdef OSWINDOWS}
+  REQUIRED_SYSTEM_FACES: array[0..3] of RawUtf8 = (
+    'Microsoft YaHei', 'Tahoma', 'MS Gothic', 'Nirmala UI');
+  {$else}
+  {$ifdef OSDARWIN}
+  REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (
+    'Hiragino Sans GB', 'Geeza Pro', 'Helvetica');
+  {$else}
+  REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (
+    'Droid Sans Fallback', 'Noto Naskh Arabic', 'Noto Sans CJK JP');
+  {$endif OSDARWIN}
+  {$endif OSWINDOWS}
+
+var
+  /// test_runner --require-fonts: a missing face of REQUIRED_SYSTEM_FACES fails
+  RequireSystemFaces: boolean;
+
+/// is a system face installed, for a test that runs only where it is?
+// - one assertion either way: it passes, or it is skipped - reported on the
+// console for a face of REQUIRED_SYSTEM_FACES, a failure for one with
+// --require-fonts
+function SystemFaceExtra(Test: TSynTestCase; const Name: RawUtf8): boolean;
+
 implementation
+
+function SystemFaceExtra(Test: TSynTestCase; const Name: RawUtf8): boolean;
+var
+  fonts: TRawUtf8DynArray;
+  required: boolean;
+  i: PtrInt;
+begin
+  // the backend substitutes a missing face: the installed list decides
+  fonts := nil;
+  FontEnumerator.EnumTrueTypeFonts(fonts);
+  result := FindRawUtf8(fonts, Name) >= 0;
+  required := false;
+  for i := 0 to high(REQUIRED_SYSTEM_FACES) do
+    if REQUIRED_SYSTEM_FACES[i] = Name then
+      required := true;
+  if result then
+    Test.Check(true)
+  else if RequireSystemFaces and
+          required then
+    Test.Check(false, Utf8ToString(FormatUtf8(
+      'the system face % is missing (--require-fonts)', [Name])))
+  else
+  begin
+    // reported for a face of this OS's list; another OS's face is expected
+    // to be missing, so it is skipped silently
+    Test.Check(true, 'SKIP: a system face is not installed');
+    if required then
+      Test.AddConsole('extra skipped: % is not installed', [Name]);
+  end;
+end;
+
+function TestFontFile(const Name: TFileName): TFileName;
+var
+  dir: TFileName;
+  i: integer;
+begin
+  dir := Executable.ProgramFilePath;
+  for i := 0 to 5 do
+  begin
+    result := dir + 'tests' + PathDelim + 'fonts' + PathDelim + Name;
+    if FileExists(result) then
+      exit;
+    result := dir + 'fonts' + PathDelim + Name;
+    if FileExists(result) then
+      exit;
+    dir := dir + '..' + PathDelim;
+  end;
+  result := '';
+end;
+
+function EnsureTestFonts: boolean;
+const
+  FILES: array[0..11] of TFileName = (
+    'mORMotTestSans-Regular.ttf', 'mORMotTestArabic-Regular.ttf',
+    'mORMotTestCJK-Regular.otf', 'mORMotTestSymbol-Regular.ttf',
+    'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
+    'mORMotTestCJKGlyf-Regular.ttf', 'mORMotTestUnicodeOnly-Regular.ttf',
+    'mORMotTestFormat12-Regular.ttf', 'mORMotTestMono-Regular.ttf',
+    'mORMotTestCollection.ttc', 'mORMotTestCollection.ttc');
+  FACES: array[0..11] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  FAMILIES: array[0..11] of RawUtf8 = (
+    TEST_SANS, TEST_ARABIC, TEST_CJK, TEST_SYMBOL, TEST_SYMBOL_LOW,
+    TEST_SYMBOL_F2, TEST_CJK_GLYF, TEST_UNICODE_ONLY, TEST_FORMAT12,
+    TEST_MONO, TEST_TTC_A, TEST_TTC_B);
+var
+  req: TFontRequest;
+  data: RawByteString;
+  index: integer;
+  i: PtrInt;
+begin
+  result := true;
+  FillChar(req, SizeOf(req), 0);
+  req.Weight := 400;
+  for i := 0 to high(FILES) do
+  begin
+    req.FaceName := Utf8ToSynUnicode(FAMILIES[i]);
+    if FindRegisteredFont(req, data, index) then
+      continue; // GDI would install a second copy
+    data := StringFromFile(TestFontFile(FILES[i]));
+    if RegisterFontData(data, FACES[i]) <> FAMILIES[i] then
+      result := false;
+  end;
+end;
+
+function TestFace(const Family: RawUtf8; CharSet: byte): IFontFace;
+var
+  req: TFontRequest;
+begin
+  result := nil;
+  if not EnsureTestFonts then
+    exit;
+  FillChar(req, SizeOf(req), 0);
+  req.FaceName := Utf8ToSynUnicode(Family);
+  req.Height := -1000;
+  req.Weight := 400;
+  req.CharSet := CharSet;
+  result := FontProvider.CreateFace(req);
+end;
+
+function PdfTextShows(const Pdf: RawByteString; const Code: RawUtf8): boolean;
+var
+  b, e, last, k: PtrInt;
+begin
+  result := false;
+  b := PosEx('BT', Pdf);
+  last := PosEx('ET', Pdf, b);
+  if (b = 0) or
+     (last = 0) then
+    exit;
+  repeat
+    b := PosEx('<', Pdf, b);
+    if (b = 0) or
+       (b > last) then
+      exit;
+    e := PosEx('>', Pdf, b);
+    if (e = 0) or
+       (e > last) then
+      exit; // no hex string closed inside the text object
+    k := b + 1;
+    while k + 4 <= e do
+    begin
+      if CompareMem(@Pdf[k], pointer(Code), 4) then
+      begin
+        result := true;
+        exit;
+      end;
+      inc(k, 4);
+    end;
+    b := e;
+  until false;
+end;
+
+// the /W entry this PDF states for aGlyph, or -1 if it is not found.
+// /W is written as "<cid>[<w1> <w2> ...]" runs, so a glyph's width is the
+// n-th number of the run whose first cid is <= aGlyph
+function PdfWidthOf(const aPdf: RawByteString; aGlyph: word): integer;
+var
+  p, e, runStart, cid, n: PtrInt;
+  v: integer;
+begin
+  result := -1;
+  p := PosEx('/W [', aPdf);
+  if p = 0 then
+    exit;
+  inc(p, 4);
+  e := PosEx(']/', aPdf, p); // the /W array ends before the next key
+  if e = 0 then
+    e := length(aPdf);
+  while p < e do
+  begin
+    while (p < e) and
+          (aPdf[p] = ' ') do
+      inc(p);
+    cid := 0;
+    runStart := p;
+    while (p < e) and
+          (aPdf[p] >= '0') and
+          (aPdf[p] <= '9') do
+    begin
+      cid := cid * 10 + ord(aPdf[p]) - 48;
+      inc(p);
+    end;
+    if p = runStart then
+      break; // not a number: end of the array
+    if (p >= e) or
+       (aPdf[p] <> '[') then
+      continue;
+    inc(p);
+    n := cid;
+    while (p < e) and
+          (aPdf[p] <> ']') do
+    begin
+      while (p < e) and
+            (aPdf[p] = ' ') do
+        inc(p);
+      v := 0;
+      runStart := p;
+      while (p < e) and
+            (aPdf[p] >= '0') and
+            (aPdf[p] <= '9') do
+      begin
+        v := v * 10 + ord(aPdf[p]) - 48;
+        inc(p);
+      end;
+      if p = runStart then
+        break;
+      if n = aGlyph then
+      begin
+        result := v;
+        exit;
+      end;
+      inc(n);
+    end;
+    if (p < e) and
+       (aPdf[p] = ']') then
+      inc(p);
+  end;
+end;
 
 // a text of one script comes back as one shaped run, from HarfBuzz as from
 // Uniscribe: give its arrays to the checks
@@ -107,38 +387,53 @@ begin
   end;
 end;
 
+procedure TPdfCrossPlatTests.TestIntegerCoordinates;
+var
+  doc: TPdfDocument;
+  ms: TMemoryStream;
+  pdf: RawByteString;
+begin
+  { the window, viewport and world factors were 0 until a metafile set
+    them: MoveToI and LineToI of a descendant wrote NaN (synopse/mORMot2#712) }
+  doc := TPdfDocument.Create;
+  ms := TMemoryStream.Create;
+  try
+    doc.CompressionMethod := cmNone;
+    doc.AddPage;
+    TPdfCanvasPeek(doc.Canvas).MoveToI(100, 100);
+    TPdfCanvasPeek(doc.Canvas).LineToI(200, 300);
+    doc.Canvas.Stroke;
+    doc.SaveToStream(ms);
+    FastSetRawByteString(pdf, ms.Memory, ms.Size);
+  finally
+    ms.Free;
+    doc.Free;
+  end;
+  Check(PosEx(#10'100 742 m'#10, pdf) > 0, 'MoveToI as MM_TEXT');
+  Check(PosEx(#10'200 542 l'#10, pdf) > 0, 'LineToI as MM_TEXT');
+  Check(PosEx('Nan', pdf) = 0, 'no NaN');
+end;
+
 procedure TPdfCrossPlatTests.TestFontEnumeration;
 var
   list: TRawUtf8DynArray;
 begin
+  Check(EnsureTestFonts, 'the test fonts registered');
   FontEnumerator.EnumTrueTypeFonts(list);
   Check(Length(list) > 0, 'EnumTrueTypeFonts must return at least one font');
+  Check(FindRawUtf8(list, TEST_SANS) >= 0, 'a registered family is listed');
 end;
 
 procedure TPdfCrossPlatTests.TestFontMetrics;
 var
-  lf: TFontRequest;
   face: IFontFace;
   tm: TFontMetrics;
   otm: TFontOutlineMetrics;
   abc: TFontCharAbcArray;
 begin
-  FillChar(lf, SizeOf(lf), 0);
-  lf.FaceName := 'Arial';
-  lf.Height := -1000;
-  lf.Weight := 400; // FW_NORMAL
-  face := FontProvider.CreateFace(lf);
-  if face = nil then
-  begin
-    // Arial not available - try DejaVu Sans (Linux) or system default
-    lf.FaceName := 'DejaVu Sans';
-    face := FontProvider.CreateFace(lf);
-  end;
-  if face = nil then
-  begin
-    Check(true, 'SKIP: no test font found on this system');
+  face := TestFace(TEST_SANS);
+  if not Check(face <> nil, TEST_SANS) then
     exit;
-  end;
   // Text metrics
   Check(face.GetTextMetrics(tm), 'GetTextMetrics must succeed');
   Check(tm.tmAscent > 0, 'tmAscent must be > 0');
@@ -160,15 +455,14 @@ end;
 
 procedure TPdfCrossPlatTests.TestWinAnsiHighRangeWidths;
 var
-  lf: TFontRequest;
   face: IFontFace;
   abc: TFontCharAbcArray;
   notdef, bullet, emdash, letter: integer;
 
   function Advance(aCode: cardinal): integer;
   begin
-    with abc[aCode - 32] do
-      result := abcA + integer(abcB) + abcC;
+    result := abc[aCode - 32].abcA + integer(abc[aCode - 32].abcB) +
+      abc[aCode - 32].abcC;
   end;
 
 begin
@@ -178,21 +472,9 @@ begin
   // U+2014 - so a backend that hands the byte to a Unicode lookup unchanged
   // lands on an unassigned C1 control, misses the CMAP and returns .notdef.
   // That wrote a wrong /Widths entry and broke ISO 14289-1 7.21.5 on POSIX.
-  FillChar(lf, SizeOf(lf), 0);
-  lf.FaceName := 'Arial';
-  lf.Height := -1000;
-  lf.Weight := 400; // FW_NORMAL
-  face := FontProvider.CreateFace(lf);
-  if face = nil then
-  begin
-    lf.FaceName := 'DejaVu Sans';
-    face := FontProvider.CreateFace(lf);
-  end;
-  if face = nil then
-  begin
-    Check(true, 'SKIP: no test font found on this system');
+  face := TestFace(TEST_SANS);
+  if not Check(face <> nil, TEST_SANS) then
     exit;
-  end;
   Check(face.GetCharAbcWidths(32, 255, abc),
     'GetCharAbcWidths must succeed');
   Check(Length(abc) = 224, 'ABC widths: expected 224 entries (32..255)');
@@ -235,107 +517,115 @@ end;
 {$ifndef OSWINDOWS}
 procedure TPdfCrossPlatTests.TestShapedGlyphWidthFromHmtx;
 const
-  // 'marhaba': with a font that attaches cursively (Geeza Pro) one glyph of
-  // this word carries a GPOS x_offset, which is what U-2 was about
-  MARHABA: array[0..4] of WideChar = (
-    #$0645, #$0631, #$062D, #$0628, #$0627);
-  ARABIC_FONTS: array[0..3] of RawUtf8 = (
-    'Geeza Pro', 'Noto Naskh Arabic', 'Tahoma', 'DejaVu Sans');
-var
-  lf: TFontRequest;
-  face: IFontFace;
-  glyphs: TWordDynArray;
-  advances, offsets, clusters: TIntegerDynArray;
-  tbl: TWordDynArray;
-  doc: TPdfDocument;
-  ms: TMemoryStream;
-  pdf: RawByteString;
-  i, f, g, shifted, upm, nlhm, hmtxWords, hmtxAdv, wEntry: integer;
+  // 'marhaba', terminated for TextOutW: the test font attaches meem and beh
+  // cursively (a GPOS x_offset of -40), as Geeza Pro does one of its glyphs
+  MARHABA: array[0..5] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, #0);
 
-  function Swap16(w: word): word;
-  begin
-    result := (w shr 8) or (w shl 8);
-  end;
-
-  // the /W entry this PDF states for aGlyph, or -1 if it is not found.
-  // /W is written as "<cid>[<w1> <w2> ...]" runs, so a glyph's width is the
-  // n-th number of the run whose first cid is <= aGlyph
-  function WFor(const aPdf: RawByteString; aGlyph: word): integer;
+  procedure Run(const aFont: RawUtf8; aRequired: boolean);
   var
-    p, e, runStart, cid, n: PtrInt;
-    v: integer;
-  begin
-    result := -1;
-    p := PosEx('/W [', aPdf);
-    if p = 0 then
-      exit;
-    inc(p, 4);
-    e := PosEx(']/', aPdf, p); // the /W array ends before the next key
-    if e = 0 then
-      e := length(aPdf);
-    while p < e do
+    face: IFontFace;
+    glyphs: TWordDynArray;
+    advances, offsets, clusters: TIntegerDynArray;
+    tbl: TWordDynArray;
+    doc: TPdfDocument;
+    ms: TMemoryStream;
+    pdf: RawByteString;
+    i, g, shifted, upm, nlhm, hmtxWords, hmtxAdv: integer;
+
+    function Swap16(w: word): word;
     begin
-      while (p < e) and
-            (aPdf[p] = ' ') do
-        inc(p);
-      cid := 0;
-      runStart := p;
-      while (p < e) and
-            (aPdf[p] >= '0') and
-            (aPdf[p] <= '9') do
-      begin
-        cid := cid * 10 + ord(aPdf[p]) - 48;
-        inc(p);
-      end;
-      if p = runStart then
-        break; // not a number: end of the array
-      if (p >= e) or
-         (aPdf[p] <> '[') then
-        continue;
-      inc(p);
-      n := cid;
-      while (p < e) and
-            (aPdf[p] <> ']') do
-      begin
-        while (p < e) and
-              (aPdf[p] = ' ') do
-          inc(p);
-        v := 0;
-        runStart := p;
-        while (p < e) and
-              (aPdf[p] >= '0') and
-              (aPdf[p] <= '9') do
-        begin
-          v := v * 10 + ord(aPdf[p]) - 48;
-          inc(p);
-        end;
-        if p = runStart then
-          break;
-        if n = aGlyph then
-        begin
-          result := v;
-          exit;
-        end;
-        inc(n);
-      end;
-      if (p < e) and
-         (aPdf[p] = ']') then
-        inc(p);
+      result := (w shr 8) or (w shl 8);
     end;
-  end;
 
-  function ReadTable(const aTag: RawUtf8; out aWords: TWordDynArray): boolean;
-  var
-    n: cardinal;
+    function ReadTable(const aTag: RawUtf8; out aWords: TWordDynArray): boolean;
+    var
+      n: cardinal;
+    begin
+      result := false;
+      n := face.GetFontData(PCardinal(pointer(aTag))^, 0, nil, 0);
+      if (n = FONT_DATA_ERROR) or
+         (n < 4) then
+        exit;
+      SetLength(aWords, n shr 1);
+      result := face.GetFontData(PCardinal(pointer(aTag))^, 0,
+        pointer(aWords), n) <> FONT_DATA_ERROR;
+    end;
+
   begin
-    result := false;
-    n := face.GetFontData(PCardinal(pointer(aTag))^, 0, nil, 0);
-    if (n = FONT_DATA_ERROR) or
-       (n < 4) then
+    if not aRequired and
+       not SystemFaceExtra(self, aFont) then
+      exit; // an extra runs where its face is installed
+    face := TestFace(aFont);
+    if not Check(face <> nil, Utf8ToString(aFont)) then
       exit;
-    SetLength(aWords, n shr 1);
-    result := face.GetFontData(PCardinal(pointer(aTag))^, 0,
-      pointer(aWords), n) <> FONT_DATA_ERROR;
+    Check(ShapeSingleRun(@MARHABA[0], 5, face.Handle, glyphs, advances,
+      offsets, clusters), 'Shape must succeed');
+    shifted := 0;
+    for i := 0 to high(glyphs) do
+      if offsets[i] <> 0 then
+        inc(shifted);
+    // a face without a cursive attachment of this word cannot exercise the
+    // defect - Noto Naskh Arabic is one, which is why U-2 was invisible on
+    // Linux; the test font has one on purpose
+    if not aRequired and
+       (shifted = 0) then
+      exit;
+    Check(shifted > 0, 'a GPOS x_offset on this word');
+    // the face's own metrics: 'head' for unitsPerEm (offset 18 bytes),
+    // 'hhea' for numOfLongHorMetrics (offset 34), 'hmtx' for the advances
+    if not Check(ReadTable('head', tbl), 'the head table') then
+      exit;
+    upm := Swap16(tbl[9]);
+    Check(upm > 0, 'unitsPerEm must be > 0');
+    if not Check(ReadTable('hhea', tbl), 'the hhea table') then
+      exit;
+    nlhm := Swap16(tbl[17]);
+    Check(nlhm > 0, 'numOfLongHorMetrics must be > 0');
+    if not Check(ReadTable('hmtx', tbl), 'the hmtx table') then
+      exit;
+    hmtxWords := length(tbl);
+    // a PDF with this very text, and what its /W states for the shifted
+    // glyphs: the engine used to write advances[i] there, it has to write
+    // the hmtx advance
+    doc := TPdfDocument.Create;
+    ms := TMemoryStream.Create;
+    try
+      doc.EmbeddedTTF := true;
+      doc.CompressionMethod := cmNone;
+      doc.UseUniscribe := true;
+      doc.AddPage;
+      doc.Canvas.SetFont(aFont, 24, []);
+      doc.Canvas.RightToLeftText := true;
+      doc.Canvas.TextOutW(40, 700, @MARHABA[0]);
+      doc.SaveToStream(ms);
+      FastSetRawByteString(pdf, ms.Memory, ms.Size);
+    finally
+      ms.Free;
+      doc.Free;
+    end;
+    for i := 0 to high(glyphs) do
+      if offsets[i] <> 0 then
+      begin
+        g := glyphs[i];
+        if g >= nlhm then
+          g := nlhm - 1;
+        if g * 2 >= hmtxWords then
+          continue;
+        hmtxAdv := (int64(Swap16(tbl[g * 2])) * 1000 + upm shr 1) div upm;
+        Check(hmtxAdv > 0, 'hmtx advance must be > 0');
+        // the two really are different for a cursively attached glyph, which
+        // is the precondition that makes the rest of this test meaningful
+        Check(hmtxAdv <> advances[i],
+          'a cursively shifted glyph must not have shaper advance = hmtx advance');
+        Check(Abs((hmtxAdv - advances[i]) - Abs(offsets[i])) <= 2,
+          'the advance difference must match the GPOS offset');
+        // the regression itself: /W states the hmtx value
+        CheckEqual(PdfWidthOf(pdf, glyphs[i]), hmtxAdv,
+          'the /W entry must be the hmtx advance');
+        Check(Abs(PdfWidthOf(pdf, glyphs[i]) - advances[i]) > 2,
+          'the /W entry must not be the shaper advance');
+      end;
   end;
 
 begin
@@ -351,110 +641,9 @@ begin
     Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)');
     exit;
   end;
-  face := nil;
-  for f := 0 to high(ARABIC_FONTS) do
-  begin
-    FillChar(lf, SizeOf(lf), 0);
-    lf.FaceName := Utf8ToSynUnicode(ARABIC_FONTS[f]);
-    lf.Height := -1000;
-    lf.Weight := 400;
-    face := FontProvider.CreateFace(lf);
-    if face <> nil then
-      break;
-  end;
-  if face = nil then
-  begin
-    Check(true, 'SKIP: no Arabic-capable font found on this system');
-    exit;
-  end;
-  Check(ShapeSingleRun(@MARHABA[0], length(MARHABA), face.Handle,
-    glyphs, advances, offsets, clusters), 'Shape must succeed');
-  shifted := 0;
-  for i := 0 to high(glyphs) do
-    if offsets[i] <> 0 then
-      inc(shifted);
-  if shifted = 0 then
-  begin
-    // this face shapes the word without cursive attachment and so cannot
-    // exercise the defect - Noto Naskh Arabic behaves this way, which is
-    // why U-2 was invisible on Linux
-    Check(true, 'SKIP: font applies no GPOS x_offset to this word');
-    exit;
-  end;
-  // read the face's own metrics: 'head' for unitsPerEm (offset 18 bytes),
-  // 'hhea' for numOfLongHorMetrics (offset 34), 'hmtx' for the advances
-  if not ReadTable('head', tbl) then
-  begin
-    Check(true, 'SKIP: cannot read the head table');
-    exit;
-  end;
-  upm := Swap16(tbl[9]);
-  Check(upm > 0, 'unitsPerEm must be > 0');
-  if not ReadTable('hhea', tbl) then
-  begin
-    Check(true, 'SKIP: cannot read the hhea table');
-    exit;
-  end;
-  nlhm := Swap16(tbl[17]);
-  Check(nlhm > 0, 'numOfLongHorMetrics must be > 0');
-  if not ReadTable('hmtx', tbl) then
-  begin
-    Check(true, 'SKIP: cannot read the hmtx table');
-    exit;
-  end;
-  hmtxWords := length(tbl);
-  // build a PDF with this very text, and read back what /W states for the
-  // shifted glyphs. That is the assertion that bites: the engine used to
-  // write advances[i] there, and it has to write the hmtx advance.
-  doc := TPdfDocument.Create;
-  try
-    doc.EmbeddedTTF := true;
-    doc.AddPage;
-    doc.Canvas.SetFont(ARABIC_FONTS[f], 24, []);
-    doc.Canvas.RightToLeftText := true;
-    doc.Canvas.TextOutW(40, 700, @MARHABA[0]);
-    ms := TMemoryStream.Create;
-    try
-      doc.SaveToStream(ms);
-      SetLength(pdf, ms.Size);
-      ms.Position := 0;
-      ms.Read(pointer(pdf)^, ms.Size);
-    finally
-      ms.Free;
-    end;
-  finally
-    doc.Free;
-  end;
-  Check(length(pdf) > 100, 'the test PDF must have been written');
-  for i := 0 to high(glyphs) do
-    if offsets[i] <> 0 then
-    begin
-      g := glyphs[i];
-      if g >= nlhm then
-        g := nlhm - 1;
-      if g * 2 >= hmtxWords then
-        continue;
-      hmtxAdv := (int64(Swap16(tbl[g * 2])) * 1000) div upm;
-      Check(hmtxAdv > 0, 'hmtx advance must be > 0');
-      // the two really are different for a cursively attached glyph, which
-      // is the precondition that makes the rest of this test meaningful
-      Check(hmtxAdv <> advances[i],
-        'a cursively shifted glyph must not have shaper advance = hmtx advance');
-      Check(Abs((hmtxAdv - advances[i]) - Abs(offsets[i])) <= 2,
-        'the advance difference must match the GPOS offset');
-      // and this is the regression itself: /W must state the hmtx value.
-      // WFor(g) finds "<glyph>[<width>]" in the /W array of the CID font.
-      wEntry := WFor(pdf, glyphs[i]);
-      if wEntry < 0 then
-        Check(true, 'SKIP: /W entry not found (deflated object stream)')
-      else
-      begin
-        Check(Abs(wEntry - hmtxAdv) <= 1,
-          'the /W entry must be the hmtx advance');
-        Check(Abs(wEntry - advances[i]) > 2,
-          'the /W entry must not be the shaper advance');
-      end;
-    end;
+  Run(TEST_ARABIC, true);
+  // the face U-2 was found with, where installed
+  Run('Geeza Pro', false);
 end;
 {$endif OSWINDOWS}
 
@@ -481,43 +670,179 @@ begin
   end;
 end;
 
+procedure TPdfCrossPlatTests.TestUnhintedAdvances;
+var
+  face: IFontFace;
+  wrong: integer;
+  abc: TFontCharAbcArray;
+  doc: TPdfDocument;
+
+  function ReadTable(const aTag: RawUtf8; aMinSize: integer;
+    out aData: RawByteString): boolean;
+  var
+    n: cardinal;
+  begin
+    result := false;
+    n := face.GetFontData(PCardinal(pointer(aTag))^, 0, nil, 0);
+    if (n = FONT_DATA_ERROR) or
+       (integer(n) < aMinSize) then
+      exit;
+    FastSetRawByteString(aData, nil, n);
+    result := face.GetFontData(PCardinal(pointer(aTag))^, 0,
+      pointer(aData), n) = n;
+  end;
+
+  function BigWord(const aData: RawByteString; aOffset: integer): integer;
+  begin
+    result := (ord(aData[aOffset + 1]) shl 8) or ord(aData[aOffset + 2]);
+  end;
+
+  // every glyph by index, as a shaped run asks for it, against the hmtx of
+  // the face - those after the last long metric share its advance, one past
+  // the face is .notdef, or no advance (FreeType), the engine then taking its
+  // default width
+  procedure CheckEveryGlyph(const Family: RawUtf8);
+  var
+    head, hhea, maxp, hmtx: RawByteString;
+    upm, nlhm, glyphs, g, w, expected, first, firstw, firstexp: integer;
+  begin
+    face := TestFace(Family);
+    if not Check(face <> nil, Utf8ToString(Family)) or
+       not Check(ReadTable('head', 20, head) and
+                 ReadTable('hhea', 36, hhea) and
+                 ReadTable('maxp', 6, maxp) and
+                 ReadTable('hmtx', 4, hmtx), 'the head, hhea, maxp and hmtx tables') then
+      exit;
+    upm := BigWord(head, 18);
+    nlhm := BigWord(hhea, 34);
+    glyphs := BigWord(maxp, 4);
+    if not Check((upm > 0) and
+                 (nlhm > 0) and
+                 (glyphs >= nlhm) and
+                 (length(hmtx) >= nlhm * 4), 'unitsPerEm and numOfLongHorMetrics') then
+      exit;
+    wrong := 0;
+    first := -1;
+    firstw := 0;
+    firstexp := 0;
+    for g := 0 to glyphs do
+    begin
+      if g = glyphs then
+        expected := BigWord(hmtx, 0)
+      else if g >= nlhm then
+        expected := BigWord(hmtx, (nlhm - 1) * 4)
+      else
+        expected := BigWord(hmtx, g * 4);
+      expected := (expected * 1000 + upm shr 1) div upm;
+      if not face.GetGlyphAdvance(g, w) then
+        if g = glyphs then
+          continue
+        else
+          w := -1;
+      if w <> expected then
+      begin
+        inc(wrong);
+        if first < 0 then
+        begin
+          first := g;
+          firstw := w;
+          firstexp := expected;
+        end;
+      end;
+    end;
+    CheckUtf8(wrong = 0, '%: % of % glyph advances differ from hmtx, first glyph %: % instead of %',
+      [Family, wrong, glyphs + 1, first, firstw, firstexp]);
+  end;
+
+  // how many of the WinAnsi advances of Family differ between 400 and 700
+  function SameWidths(const Family: RawUtf8): integer;
+  var
+    req: TFontRequest;
+    regular, bold: TFontCharAbcArray;
+    f: IFontFace;
+    i: PtrInt;
+  begin
+    result := -1;
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(Family);
+    req.Height := -1000;
+    req.CharSet := TEST_FONT_CHARSET;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    if (f = nil) or
+       not f.GetCharAbcWidths(32, 255, regular) then
+      exit;
+    req.Weight := 700;
+    f := FontProvider.CreateFace(req);
+    if (f = nil) or
+       not f.GetCharAbcWidths(32, 255, bold) or
+       (length(bold) <> length(regular)) then
+      exit;
+    result := 0;
+    for i := 0 to high(regular) do
+      if regular[i].abcA + integer(regular[i].abcB) + regular[i].abcC <>
+         bold[i].abcA + integer(bold[i].abcB) + bold[i].abcC then
+        inc(result);
+  end;
+
+begin
+  { /Widths and /W have to be the hmtx of the embedded program (PDF/A
+    6.2.11.5): GDI hinted at the -1000 the engine asks for (Verdana's i and l
+    272, hmtx 274) and added a synthesized bold, FreeType took the advance of
+    a component marked USE_MY_METRICS (Verdana's glyph 380: 633, hmtx 630) }
+  // the test faces - with glyphs after the last long metric (Arabic, CJK
+  // Glyf) and 256 units per em (CJK Glyf)
+  CheckEveryGlyph(TEST_SANS);
+  CheckEveryGlyph(TEST_ARABIC);
+  CheckEveryGlyph(TEST_CJK_GLYF);
+  if SystemFaceExtra(self, 'Verdana') then
+  begin
+    CheckEveryGlyph('Verdana');
+    // the WinAnsi widths, as /Widths and TextWidth take them
+    if (face <> nil) and
+       Check(face.GetCharAbcWidths(32, 255, abc) and
+             (length(abc) = 224), 'GetCharAbcWidths') then
+      Check(abc[ord('i') - 32].abcA + integer(abc[ord('i') - 32].abcB) +
+            abc[ord('i') - 32].abcC = 274, 'Verdana i from GetCharAbcWidths');
+    doc := TPdfDocument.Create;
+    try
+      doc.AddPage;
+      doc.Canvas.SetFont('Verdana', 1000, []);
+      CheckSame(doc.Canvas.TextWidth('i'), 274, 1E-3, 'Verdana i');
+      CheckSame(doc.Canvas.TextWidth('l'), 274, 1E-3, 'Verdana l');
+    finally
+      doc.Free;
+    end;
+  end;
+  // a synthesized bold embeds the regular program: its widths, not wider
+  if SystemFaceExtra(self, 'Gabriola') then
+  begin
+    wrong := SameWidths('Gabriola');
+    CheckUtf8(wrong = 0, '% Gabriola bold widths differ from regular', [wrong]);
+  end;
+end;
+
 procedure TPdfCrossPlatTests.TestTextShaperAdvances;
 const
   // 'marhaba' = U+0645 U+0631 U+062D U+0628 U+0627, all spacing glyphs: none of
   // them may shape to a zero advance
   MARHABA: array[0..4] of WideChar = (
     #$0645, #$0631, #$062D, #$0628, #$0627);
-  // fonts with Arabic contextual forms, in platform preference order
-  ARABIC_FONTS: array[0..3] of RawUtf8 = (
-    'Noto Naskh Arabic', 'Geeza Pro', 'Tahoma', 'DejaVu Sans');
 var
-  lf: TFontRequest;
   face: IFontFace;
   glyphs: TWordDynArray;
   advances, offsets, clusters: TIntegerDynArray;
-  i, f: integer;
+  i: integer;
 begin
   if FontShaper = nil then
   begin
     Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)');
     exit;
   end;
-  face := nil;
-  for f := 0 to high(ARABIC_FONTS) do
-  begin
-    FillChar(lf, SizeOf(lf), 0);
-    lf.FaceName := Utf8ToSynUnicode(ARABIC_FONTS[f]);
-    lf.Height := -1000;
-    lf.Weight := 400;
-    face := FontProvider.CreateFace(lf);
-    if face <> nil then
-      break;
-  end;
-  if face = nil then
-  begin
-    Check(true, 'SKIP: no Arabic-capable font found on this system');
+  // no presentation forms in its cmap: the joined forms come from GSUB only
+  face := TestFace(TEST_ARABIC);
+  if not Check(face <> nil, TEST_ARABIC) then
     exit;
-  end;
   Check(ShapeSingleRun(@MARHABA[0], length(MARHABA), face.Handle,
       glyphs, advances, offsets, clusters), 'Shape must succeed');
   Check(length(glyphs) > 0, 'Shape must return glyphs');
@@ -541,15 +866,10 @@ const
   // a sukun above - marks the font's GPOS places vertically
   BISMI: array[0..5] of WideChar = (
     #$0628, #$0650, #$0633, #$0652, #$0645, #$0650);
-  // known to place these marks with a vertical GPOS offset (Linux, macOS)
-  MARK_FONTS: array[0..1] of RawUtf8 = (
-    'Noto Naskh Arabic', 'Geeza Pro');
 var
-  lf: TFontRequest;
   face: IFontFace;
   runs: TFontShapedRuns;
-  fonts: TRawUtf8DynArray;
-  i, f, moved: integer;
+  i, moved: integer;
 begin
   { the contract carries vertical offsets as HarfBuzz gives them, so that it
     is complete before it goes into the trunk; the PDF writer does not draw
@@ -559,43 +879,33 @@ begin
     Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)');
     exit;
   end;
-  // CreateFont substitutes a missing face: take one which is installed
-  fonts := nil;
-  FontEnumerator.EnumTrueTypeFonts(fonts);
-  f := 0;
-  while (f <= high(MARK_FONTS)) and
-        (FindRawUtf8(fonts, MARK_FONTS[f]) < 0) do
-    inc(f);
-  if f > high(MARK_FONTS) then
-  begin
-    Check(true, 'SKIP: neither Noto Naskh Arabic nor Geeza Pro installed');
+  // the test font places these marks with its 'mark' lookups: HarfBuzz
+  // 14.6.0 gives -126 and -191
+  face := TestFace(TEST_ARABIC);
+  if not Check(face <> nil, TEST_ARABIC) then
     exit;
-  end;
-  FillChar(lf, SizeOf(lf), 0);
-  lf.FaceName := Utf8ToSynUnicode(MARK_FONTS[f]);
-  lf.Height := -1000;
-  lf.Weight := 400;
-  face := FontProvider.CreateFace(lf);
-  if face = nil then
-  begin
-    Check(true, 'SKIP: ' + Utf8ToString(MARK_FONTS[f]) + ' could not be created');
-    exit;
-  end;
   runs := nil;
   Check(FontShaper.Shape(@BISMI[0], length(BISMI), face.Handle, true, runs) and
     (length(runs) = 1), 'one run');
   if length(runs) = 1 then
-    with runs[0] do
+  begin
+    Check((runs[0].Kind = fskShaped) and
+          (runs[0].Outcome = fsoDone), 'shaped, done');
+    CheckEqual(runs[0].TextLen, length(BISMI), 'the run covers the whole text');
+    if runs[0].Advances = nil then
     begin
-      Check((Kind = fskShaped) and (Outcome = fsoDone), 'shaped, done');
-      CheckEqual(TextLen, length(BISMI), 'the run covers the whole text');
-      CheckEqual(length(YOffsets), length(Glyphs), 'one y offset per glyph');
-      moved := 0;
-      for i := 0 to high(YOffsets) do
-        if YOffsets[i] <> 0 then
-          inc(moved);
-      Check(moved > 0, 'a mark is placed vertically');
+      // a shaper of glyphs only (Uniscribe): the font places them
+      Check(runs[0].YOffsets = nil, 'no positions, no y offsets');
+      exit;
     end;
+    CheckEqual(length(runs[0].YOffsets), length(runs[0].Glyphs),
+      'one y offset per glyph');
+    moved := 0;
+    for i := 0 to high(runs[0].YOffsets) do
+      if runs[0].YOffsets[i] <> 0 then
+        inc(moved);
+    Check(moved > 0, 'a mark is placed vertically');
+  end;
 end;
 
 {$ifndef OSWINDOWS}
@@ -628,11 +938,59 @@ const
   DIRS: array[0..3] of string = (
     '/System/Library/Fonts', '/Library/Fonts', '/usr/share/fonts', '');
 var
-  ttcName, tmp: TFileName;
-  ttc, sfnt: RawByteString;
-  i, numTables: integer;
-  face: FT_Face;
+  ttcName: TFileName;
+  ttc: RawByteString;
+  i: integer;
+
+  procedure CheckFace(const ttc: RawByteString; index, glyphs: integer);
+  var
+    sfnt: RawByteString;
+    numTables: integer;
+    face: FT_Face;
+  begin
+    Check(length(ttc) > 16, 'the .ttc must be readable');
+    Check(PCardinal(ttc)^ = $66637474, 'the test file must really be a ttcf');
+    sfnt := ExtractSfntFromTtc(ttc, index);
+    if not Check(sfnt <> '', 'ExtractSfntFromTtc must succeed on a collection') then
+      exit;
+    // a raw 'ttcf' container is not a valid /FontFile2: this is the regression
+    Check(PCardinal(sfnt)^ <> $66637474, 'the result must not be a collection');
+    Check((PCardinal(sfnt)^ = $00000100) or  // 00 01 00 00, the usual TrueType
+          (PCardinal(sfnt)^ = $65757274) or  // 'true'
+          (PCardinal(sfnt)^ = $4F54544F),    // 'OTTO'
+      'the result must start with a valid sfnt version');
+    numTables := swap(PWord(@PByteArray(sfnt)[4])^);
+    Check(numTables > 0, 'the extracted face must declare tables');
+    Check(length(sfnt) >= 12 + numTables * 16, 'directory must fit in the result');
+    Check(length(sfnt) <= length(ttc), 'one face cannot exceed the whole collection');
+    Check(ExtractSfntFromTtc(sfnt, 0) = '', 'the result is no longer a collection');
+    // strongest check: FreeType must accept the bytes as a standalone font
+    if not LoadFreeType then
+      exit;
+    face := nil;
+    Check(FreeType.NewMemoryFace(FreeType.FTLibrary, pointer(sfnt), length(sfnt),
+      0, face) = 0, 'FreeType must load the extracted face');
+    if face <> nil then
+    begin
+      Check(PFT_FaceRec(face)^.units_per_EM > 0, 'the loaded face must have a UPM');
+      Check(PFT_FaceRec(face)^.num_glyphs > 0, 'the loaded face must have glyphs');
+      if glyphs > 0 then
+        CheckEqual(PFT_FaceRec(face)^.num_glyphs, glyphs, 'the face asked for');
+      FreeType.DoneFace(face);
+    end;
+  end;
+
 begin
+  // both faces of the test collection
+  ttcName := TestFontFile('mORMotTestCollection.ttc');
+  if Check(ttcName <> '', 'tests/fonts/mORMotTestCollection.ttc found') then
+  begin
+    // 233 and 226 glyphs (tests/fonts/README.md): face 1 lacks 'A'-'G'
+    ttc := StringFromFile(ttcName);
+    CheckFace(ttc, 0, 233);
+    CheckFace(ttc, 1, 226);
+  end;
+  // and face 0 of an installed collection, where there is one
   ttcName := '';
   for i := 0 to high(DIRS) do
   begin
@@ -643,69 +1001,21 @@ begin
     if ttcName <> '' then
       break;
   end;
-  if ttcName = '' then
-  begin
-    Check(true, 'SKIP: no .ttc collection installed on this system');
-    exit;
-  end;
-  ttc := StringFromFile(ttcName);
-  Check(length(ttc) > 16, 'the .ttc must be readable');
-  Check(PCardinal(ttc)^ = $66637474, 'the test file must really be a ttcf');
-  sfnt := ExtractSfntFromTtc(ttc, 0);
-  Check(sfnt <> '', 'ExtractSfntFromTtc must succeed on a collection');
-  // a raw 'ttcf' container is not a valid /FontFile2: this is the regression
-  Check(PCardinal(sfnt)^ <> $66637474, 'the result must not be a collection');
-  Check((PCardinal(sfnt)^ = $00000100) or  // 00 01 00 00, the usual TrueType
-        (PCardinal(sfnt)^ = $65757274) or  // 'true'
-        (PCardinal(sfnt)^ = $4F54544F),    // 'OTTO'
-    'the result must start with a valid sfnt version');
-  numTables := swap(PWord(@PByteArray(sfnt)[4])^);
-  Check(numTables > 0, 'the extracted face must declare tables');
-  Check(length(sfnt) >= 12 + numTables * 16, 'directory must fit in the result');
-  Check(length(sfnt) <= length(ttc), 'one face cannot exceed the whole collection');
-  // strongest check: FreeType must accept the bytes as a standalone font
-  Check(ExtractSfntFromTtc(sfnt, 0) = '', 'the result is no longer a collection');
-  if LoadFreeType then
-  begin
-    tmp := GetSystemPath(spTemp) + 'claude_ttc_extract.ttf';
-    Check(FileFromString(sfnt, tmp), 'temp file written');
-    face := nil;
-    Check(FreeType.NewFace(FreeType.FTLibrary, PAnsiChar(AnsiString(tmp)), 0, face) = 0,
-      'FreeType must load the extracted face');
-    if face <> nil then
-    begin
-      Check(PFT_FaceRec(face)^.units_per_EM > 0, 'the loaded face must have a UPM');
-      Check(PFT_FaceRec(face)^.num_glyphs > 0, 'the loaded face must have glyphs');
-      FreeType.DoneFace(face);
-    end;
-    DeleteFile(tmp);
-  end;
+  if ttcName <> '' then
+    CheckFace(StringFromFile(ttcName), 0, 0);
 end;
 {$endif OSWINDOWS}
 
 procedure TPdfCrossPlatTests.TestFontData;
 var
-  lf: TFontRequest;
   face: IFontFace;
   buf: array[0..3] of byte;
   len: cardinal;
   tag: cardinal;
 begin
-  FillChar(lf, SizeOf(lf), 0);
-  lf.FaceName := 'Arial';
-  lf.Height := -1000;
-  lf.Weight := 400;
-  face := FontProvider.CreateFace(lf);
-  if face = nil then
-  begin
-    lf.FaceName := 'DejaVu Sans';
-    face := FontProvider.CreateFace(lf);
-  end;
-  if face = nil then
-  begin
-    Check(true, 'SKIP: no test font found');
+  face := TestFace(TEST_SANS);
+  if not Check(face <> nil, TEST_SANS) then
     exit;
-  end;
   // Read the 'head' table - every TrueType font has it
   // the tag is the four characters read as a little-endian cardinal, as
   // Windows GetFontData takes it: 'head' = $64616568 (the test used the
@@ -723,28 +1033,6 @@ begin
     'head version 1.0');
 end;
 
-// the face of the first installed family of Names, or nil
-function FirstFace(const Names: array of RawUtf8): IFontFace;
-var
-  lf: TFontRequest;
-  fonts: TRawUtf8DynArray;
-  i: PtrInt;
-begin
-  result := nil;
-  fonts := nil;
-  FontEnumerator.EnumTrueTypeFonts(fonts);
-  for i := 0 to high(Names) do
-    if FindRawUtf8(fonts, Names[i]) >= 0 then
-    begin
-      FillChar(lf, SizeOf(lf), 0);
-      lf.FaceName := Utf8ToSynUnicode(Names[i]);
-      lf.Height := -1000;
-      lf.Weight := 400;
-      result := FontProvider.CreateFace(lf);
-      exit;
-    end;
-end;
-
 procedure TPdfCrossPlatTests.TestFacesKeepTheirState;
 const
   OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
@@ -760,15 +1048,12 @@ var
 begin
   { Phase 1b: each face reads its own font - with one document DC, a read
     got whatever font was selected last, and TPdfTtf.Create relied on its
-    caller having selected the right one }
-  a := FirstFace(['Arial', 'Liberation Sans', 'DejaVu Sans', 'Helvetica']);
-  b := FirstFace(['Courier New', 'Liberation Mono', 'DejaVu Sans Mono', 'Courier']);
-  if (a = nil) or
-     (b = nil) then
-  begin
-    Check(true, 'SKIP: no sans and mono pair installed');
+    caller having selected the right one - two faces of other files }
+  a := TestFace(TEST_SANS);
+  b := TestFace(TEST_CJK);
+  if not Check((a <> nil) and
+               (b <> nil), 'the two test faces') then
     exit;
-  end;
   Check(a.GetCharAbcWidths(32, 126, wa1), 'widths of a');
   ha1 := a.GetFontData(0, 0, nil, 0);
   Check(b.GetCharAbcWidths(32, 126, wb), 'widths of b');
@@ -793,7 +1078,7 @@ begin
   try
     pdf.EmbeddedTTF := true;
     pdf.AddPage;
-    pdf.Canvas.SetFont('Arial', 12, []);
+    pdf.Canvas.SetFont(TEST_SANS, 12, []);
     w := Utf8ToSynUnicode('Hello ' + OMEGA);
     pdf.Canvas.TextOutW(20, 800, pointer(w));
     pdf.SaveToStream(ms);
@@ -863,5 +1148,291 @@ begin
     doc.Free;
   end;
 end;
+
+procedure TPdfCrossPlatTests.TestRegisteredFont;
+const
+  FAMILY = 'mORMot Test Sans';
+var
+  data, face, pdf, broken: RawByteString;
+  list: TRawUtf8DynArray;
+  req: TFontRequest;
+  f: IFontFace;
+  m: TFontMetrics;
+  i, index: integer;
+  found: boolean;
+  doc: TPdfDocument;
+  ms: TMemoryStream;
+begin
+  UnregisterFontData; // the copy EnsureTestFonts registered
+  data := StringFromFile(TestFontFile('mORMotTestSans-Regular.ttf'));
+  Check(data <> '', 'tests/fonts/mORMotTestSans-Regular.ttf found');
+  if data = '' then
+    exit;
+  CheckEqual(RegisterFontData('not a font'), '', 'no font, no family');
+  CheckEqual(RegisterFontData(data, 1), '', 'no collection, no face 1');
+  // truncated or broken data: refused, read within its bounds
+  CheckEqual(RegisterFontData(copy(data, 1, 12)), '', 'the header only');
+  CheckEqual(RegisterFontData(copy(data, 1, 300)), '', 'the table directory only');
+  broken := data;
+  broken[5] := AnsiChar($ff); // numTables far beyond the data
+  broken[6] := AnsiChar($ff);
+  CheckEqual(RegisterFontData(broken), '', 'a table count past the end');
+  try
+    CheckEqual(RegisterFontData(data), FAMILY, 'the family of the name table');
+    // the enumerators list it: a document reads that list once
+    FontEnumerator.EnumTrueTypeFonts(list);
+    found := false;
+    for i := 0 to high(list) do
+      if list[i] = FAMILY then
+        found := true;
+    Check(found, 'enumerated');
+    // the provider creates the face from the registered bytes
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := FAMILY;
+    req.Height := -1000;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    Check(f <> nil, 'face created');
+    if f = nil then
+      exit;
+    Check(f.GetFaceFile(face), 'GetFaceFile');
+    Check(face = data, 'the face is the registered font, not a substitute');
+    Check(f.GetTextMetrics(m) and (m.tmAscent > 0), 'metrics');
+    f := nil;
+    req.Weight := 700;
+    Check(FindRegisteredFont(req, face, index), 'bold asks for the regular face');
+    // a document draws and embeds it
+    doc := TPdfDocument.Create;
+    ms := TMemoryStream.Create;
+    try
+      doc.EmbeddedTTF := true;
+      doc.CompressionMethod := cmNone;
+      doc.AddPage;
+      doc.Canvas.SetFont(FAMILY, 12, []);
+      doc.Canvas.TextOut(40, 700, 'Registered font');
+      doc.SaveToStream(ms);
+      FastSetRawByteString(pdf, ms.Memory, ms.Size);
+      Check(PosEx('/FontName/', pdf) > 0, 'a font descriptor');
+      Check(PosEx('mORMotTestSans', pdf) > 0, 'named after the registered face');
+      Check(PosEx('/FontFile2', pdf) > 0, 'embedded');
+    finally
+      ms.Free;
+      doc.Free;
+    end;
+  finally
+    UnregisterFontData;
+  end;
+  req.Weight := 400;
+  Check(not FindRegisteredFont(req, face, index), 'forgotten');
+end;
+
+procedure TPdfCrossPlatTests.TestRegisteredArabic;
+const
+  FAMILY = 'mORMot Test Arabic';
+  // 'marhaba', terminated for TextOutW
+  MARHABA: array[0..5] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, #0);
+  // the glyphs of the word in the test font, read with fontTools: the joined
+  // forms GSUB gives, their hmtx advances (unitsPerEm is 1000) and their
+  // codes, and the codes of the isolated forms of the cmap
+  JOINED: array[0..4] of word = (316, 404, 163, 48, 23);
+  JOINED_ADVANCE: array[0..4] of integer = (525, 396, 589, 343, 291);
+  JOINED_HEX: array[0..4] of RawUtf8 = ('013C', '0194', '00A3', '0030', '0017');
+  NOMINAL_HEX: array[0..4] of RawUtf8 = ('013A', '0193', '00A1', '002D', '0016');
+var
+  data, face, pdf: RawByteString;
+  req: TFontRequest;
+  f: IFontFace;
+  glyphs: TWordDynArray;
+  advances, offsets, clusters: TIntegerDynArray;
+  i, j: PtrInt;
+  found: boolean;
+  doc: TPdfDocument;
+  ms: TMemoryStream;
+begin
+  { the font has no presentation forms in its cmap, as fonts.md asks for RTL
+    work: only a shaper reaches the joined forms, and their widths come from
+    nowhere but the font's hmtx }
+  data := StringFromFile(TestFontFile('mORMotTestArabic-Regular.ttf'));
+  Check(data <> '', 'tests/fonts/mORMotTestArabic-Regular.ttf found');
+  if data = '' then
+    exit;
+  try
+    CheckEqual(RegisterFontData(data), FAMILY, 'the family of the name table');
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := FAMILY;
+    req.Height := -1000;
+    req.Weight := 400;
+    req.CharSet := TEST_FONT_CHARSET;
+    f := FontProvider.CreateFace(req);
+    Check(f <> nil, 'face created');
+    if f = nil then
+      exit;
+    Check(f.GetFaceFile(face) and (face = data), 'the registered font');
+    if FontShaper = nil then
+    begin
+      Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)');
+      exit;
+    end;
+    Check(ShapeSingleRun(@MARHABA[0], 5, f.Handle, glyphs, advances, offsets,
+      clusters), 'shaped');
+    CheckEqual(length(glyphs), 5, 'one glyph per letter');
+    for i := 0 to high(JOINED) do
+    begin
+      found := false;
+      for j := 0 to high(glyphs) do
+        if glyphs[j] = JOINED[i] then
+          found := true;
+      Check(found, 'the joined form from GSUB');
+    end;
+    f := nil;
+    // the document draws the joined forms with their own widths
+    doc := TPdfDocument.Create;
+    ms := TMemoryStream.Create;
+    try
+      doc.EmbeddedTTF := true;
+      doc.CompressionMethod := cmNone;
+      doc.UseUniscribe := true;
+      doc.AddPage;
+      doc.Canvas.RightToLeftText := true;
+      doc.Canvas.SetFont(FAMILY, 24, [], TEST_FONT_CHARSET);
+      doc.Canvas.TextOutW(40, 700, @MARHABA[0]);
+      doc.SaveToStream(ms);
+      FastSetRawByteString(pdf, ms.Memory, ms.Size);
+    finally
+      ms.Free;
+      doc.Free;
+    end;
+    for i := 0 to high(JOINED) do
+    begin
+      Check(PdfTextShows(pdf, JOINED_HEX[i]), 'the joined form drawn');
+      Check(not PdfTextShows(pdf, NOMINAL_HEX[i]), 'not the isolated form');
+      CheckEqual(PdfWidthOf(pdf, JOINED[i]), JOINED_ADVANCE[i],
+        'the /W of a joined form is its hmtx advance');
+    end;
+  finally
+    UnregisterFontData;
+  end;
+end;
+
+procedure TPdfCrossPlatTests.TestTestFontFiles;
+const
+  FILES: array[0..11] of TFileName = (
+    'mORMotTestSans-Regular.ttf', 'mORMotTestArabic-Regular.ttf',
+    'mORMotTestCJK-Regular.otf', 'mORMotTestSymbol-Regular.ttf',
+    'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
+    'mORMotTestCJKGlyf-Regular.ttf', 'mORMotTestUnicodeOnly-Regular.ttf',
+    'mORMotTestFormat12-Regular.ttf', 'mORMotTestMono-Regular.ttf',
+    'mORMotTestCollection.ttc', 'mORMotTestCollection.ttc');
+  FACES: array[0..11] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  FAMILIES: array[0..11] of RawUtf8 = (
+    'mORMot Test Sans', 'mORMot Test Arabic', 'mORMot Test CJK',
+    'mORMot Test Symbol', 'mORMot Test Symbol Low', 'mORMot Test Symbol F2',
+    'mORMot Test CJK Glyf', 'mORMot Test Unicode Only', 'mORMot Test Format12',
+    'mORMot Test Mono', 'mORMot Test TTC A', 'mORMot Test TTC B');
+var
+  data: RawByteString;
+  i: PtrInt;
+begin
+  // every file of tests/fonts registers under its family: the name table
+  // the tests rely on, the face of a collection, the symbol encoding
+  try
+    for i := 0 to high(FILES) do
+    begin
+      data := StringFromFile(TestFontFile(FILES[i]));
+      Check(data <> '', FILES[i]);
+      CheckEqual(RegisterFontData(data, FACES[i]), FAMILIES[i]);
+    end;
+    CheckEqual(RegisterFontData(data, 2), '', 'a collection of two faces');
+  finally
+    UnregisterFontData;
+  end;
+end;
+
+procedure TPdfCrossPlatTests.TestRegisteredSymbol;
+const
+  // the advances of the test fonts' glyphs of ' ', 'A', 'a' (fontTools); as
+  // glyph indexes 32, 65, 97 the codes would give 434, 281 and 350
+  SAMPLE: array[0..2] of AnsiChar = (' ', 'A', 'a');
+  ADVANCE: array[0..2] of integer = (260, 639, 561);
+  // the cmap at U+F020-F07E, as Wingdings has it, at U+F220-F27E, and at
+  // U+0020-007E - where GDI finds nothing: it gives the .notdef advance
+  // (measured)
+  FILES: array[0..2] of TFileName = (
+    'mORMotTestSymbol-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
+    'mORMotTestSymbolLow-Regular.ttf');
+  FAMILIES: array[0..2] of RawUtf8 = (
+    'mORMot Test Symbol', 'mORMot Test Symbol F2', 'mORMot Test Symbol Low');
+var
+  data: RawByteString;
+  req: TFontRequest;
+  f: IFontFace;
+  abc: TFontCharAbcArray;
+  i, n: PtrInt;
+begin
+  // a symbol font maps the bytes in its (3,0) cmap; FreeType selects no
+  // charmap for such a face by itself
+  FillChar(req, SizeOf(req), 0);
+  req.Height := -1000;
+  req.Weight := 400;
+  req.CharSet := 2; // SYMBOL_CHARSET
+  try
+    for n := 0 to {$ifdef OSWINDOWS} 1 {$else} high(FILES) {$endif} do
+    begin
+      data := StringFromFile(TestFontFile(FILES[n]));
+      Check(data <> '', FILES[n]);
+      CheckEqual(RegisterFontData(data), FAMILIES[n]);
+      req.FaceName := Utf8ToSynUnicode(FAMILIES[n]);
+      f := FontProvider.CreateFace(req);
+      if not Check(f <> nil, 'face created') then
+        continue;
+      for i := 0 to high(SAMPLE) do
+        if Check(f.GetCharAbcWidths(ord(SAMPLE[i]), ord(SAMPLE[i]), abc) and
+                 (length(abc) = 1), 'GetCharAbcWidths') then
+          CheckEqual(abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC,
+            ADVANCE[i], Utf8ToString(FAMILIES[n]) + ': the glyph the cmap maps the byte to');
+      f := nil;
+    end;
+  finally
+    UnregisterFontData;
+  end;
+end;
+
+{$ifdef OSWINDOWS}
+procedure TPdfCrossPlatTests.TestBidiEmbeddingOrder;
+const
+  // a RLO ab LRE cd PDF ef PDF z: the embedding levels 0 1 2 1 0, where
+  // Uniscribe also sets the override bit of the state above the level bits
+  TXT: array[0..12] of WideChar = ('a', WideChar($202E), 'a', 'b',
+    WideChar($202A), 'c', 'd', WideChar($202C), 'e', 'f', WideChar($202C),
+    ' ', 'z');
+var
+  face: IFontFace;
+  runs: TFontShapedRuns;
+
+  function RunOf(Pos: integer): integer;
+  begin
+    for result := 0 to high(runs) do
+      if (Pos >= runs[result].TextStart) and
+         (Pos < runs[result].TextStart + runs[result].TextLen) then
+        exit;
+    result := -1;
+  end;
+
+begin
+  { ScriptLayout was given the whole state byte as the level: 33 for the
+    overridden runs, which reordered them against the embedded one }
+  face := TestFace(TEST_SANS);
+  if not Check(face <> nil, TEST_SANS) then
+    exit;
+  runs := nil;
+  if not Check(FontShaper.Shape(@TXT[0], length(TXT), face.Handle, false, runs),
+       'shaped: the text has right-to-left runs') then
+    exit;
+  Check((RunOf(8) >= 0) and
+        (RunOf(8) < RunOf(5)) and
+        (RunOf(5) < RunOf(2)), 'visual order ef, cd, ab');
+end;
+{$endif OSWINDOWS}
 
 end.

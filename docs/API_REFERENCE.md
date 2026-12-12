@@ -84,7 +84,7 @@ Doc.SetStrokeAlpha(0.8);  // stroke opacity 0..1
 | `EmbeddedTtf` | boolean | Embed TrueType fonts |
 | `StandardFontsReplace` | boolean | Use Type1 fonts instead of TTF |
 | `PdfA` | `TPdfALevel` | pdfaNone, pdfa1A, pdfa1B, pdfa2A, pdfa2B, pdfa3A, pdfa3B, pdfa3U — pass it to the constructor: the setter calls `NewDoc` |
-| `FileFormat` | `TPdfFileFormat` | pdf13 (default) … pdf17; auto-raised by PdfA / Tagged |
+| `FileFormat` | `TPdfFileFormat` | pdf13 (default) … pdf17; auto-raised by PdfA / Tagged / encryption / optional content, and never set below what they need |
 | `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); auto-raises `FileFormat` to pdf17 |
 | `DefaultLanguage` | string | BCP-47 language tag for `/Lang` (default `'en'`) |
 | `Info.Title` | string | PDF metadata |
@@ -103,7 +103,7 @@ uses mormot.pdf;
 
 var Enc: TPdfEncryption;
 Enc := TPdfEncryption.New(
-  elAES_128,              // elRC4_40 / elRC4_128 / elAES_128
+  elAES_128,              // elRC4_40 / elRC4_128 / elAES_128 / elAES_256
   '',                     // user password ('' = no open-doc password)
   'owner-secret',         // owner password (must be non-empty)
   PDF_PERMISSION_NOMODIF  // permissions set
@@ -118,6 +118,12 @@ Doc := TPdfDocumentVcl.Create(false, 0, pdfaNone, Enc);
 | `elRC4_40` | 1.3+ | RC4-40 + MD5 |
 | `elRC4_128` | 1.4+ | RC4-128 + MD5 |
 | `elAES_128` | 1.6+ | AES-128-CBC + MD5; 16-byte random IV per object |
+| `elAES_256` | 1.7 + Adobe extension level 8 | AES-256-CBC, ISO 32000-2 revision 6; UTF-8 passwords up to 127 bytes, not SASLprep-prepared: beyond ASCII, give a password already prepared by SASLprep (RFC 4013) for readers that apply it |
+
+A tagged document (PDF/UA) needs `/P` bit 10, `epContentExtraction`:
+`Tagged := true` raises `EPdfInvalidOperation` without it (`elRC4_40`
+always sets the bit). `PDF_PERMISSION_NOCOPY + [epContentExtraction]` keeps
+copying refused.
 
 Predefined permission sets:
 
@@ -133,7 +139,7 @@ Predefined permission sets:
 
 ## Tagged PDF (ISO 32000-1 §14 — Accessibility)
 
-Structure roles defined in `mormot.pdf.types.pas`:
+Structure roles defined in `mormot.pdf.pas`:
 
 ```pascal
 TPdfStructRole = (
@@ -195,17 +201,16 @@ FPC a `string` holds UTF-8 and passes as it is; under Delphi convert it with
 
 ```pascal
 TReportFormat = record
-  FontName:         RawUtf8;    // '' = inherit current document font
-  FontSize:         Integer;   // 0 = proportional to current font
+  FontName:         RawUtf8;    // face name, used as given
+  FontSize:         Integer;   // points, used as given (Code: 0 = 90% of the current size)
   FontStyle:        TFontStyles;
   Color:            TColor;
   SpaceBefore:      Integer;   // space before element (1/100mm)
   SpaceAfter:       Integer;   // space after element (1/100mm)
-  HeaderBkColor:    TColor;    // table header background
-  BodyBkColor:      TColor;    // table body background
-  AlternateRowColor: TColor;   // alternating row colour (0 = off)
 end;
 ```
+
+Table colours are fields of `TTableLayout`, not of a format.
 
 ### Predefined Format Names
 
@@ -223,7 +228,11 @@ end;
 | `Code` | Monospace inline | 90% mono font, dark red | 0 before/after |
 | `Quote` | Block quote | body font, italic, grey | 200 before, 300 after |
 | `LI` | List item | body font | 0 before, 100 after |
-| `Caption` | Image caption | 80% body font | 200 before, 0 after |
+| `Caption` | Image caption | 80% body font | 100 before, 200 after |
+
+**Not applied yet (ROADMAP R-29, item 4):** `DrawHeading` ignores the
+`SpaceBefore` and `SpaceAfter` of the `Hx` formats, and the `SpaceBefore` of
+`P`, `Quote`, `Caption` and `LI` does not move the text.
 
 ---
 
@@ -344,7 +353,7 @@ procedure TGDIPages.GetExportFonts(out SansFont, SerifFont, MonoFont: RawUtf8);
 
 Reads `ExportPdfEmbeddedTTF` internally and delegates to `GetReportFonts`. No parameter needed.
 
-### GetPdfFonts (`mormot.pdf.types`)
+### GetPdfFonts (`mormot.pdf`)
 
 The same names as `string`, for code that draws through `TPdfDocumentVcl` or
 `TPdfDocument` and does not use `TGDIPages`:
@@ -358,7 +367,7 @@ procedure GetPdfFonts(Embedded: boolean;
 
 ## Standard Font Constants
 
-Defined in `mormot.pdf.types.pas`:
+Defined in `mormot.pdf.pas`:
 
 ```pascal
 PDF_FONT_STD_SANS  = 'Helvetica';

@@ -1,40 +1,42 @@
 # PDF Engine — TPdfDocument / TPdfDocumentVcl
 
 Source: `src/pdf/mormot.pdf.pas`, canvas bridge: `src/pdf/mormot.pdf.canvas.pas`
-FPImage adapter: `src/pdf/mormot.pdf.fpimage.pas`
 
 ## Two Entry Points
 
 | Class | Coordinates | Dependency | When to use |
 |---|---|---|---|
-| `TPdfDocument` | PDF points (72 DPI), Y=0 bottom | mORMot2-Core and the font backend - no VCL/LCL (R-28 Phase 2; `TBitmap`/EMF: `mormot.pdf.canvas`) | Server/CLI, no TCanvas |
-| `TPdfDocumentVcl` | pixels (96 DPI), Y=0 top | + TCanvas bridge; LCL, and the VCL on Delphi 7 (R-20) | TCanvas-compatible code, GUI apps |
+| `TPdfDocument` | PDF points (72 DPI), Y=0 bottom | mORMot2-Core and the font backend - no VCL/LCL (`TBitmap`/EMF: `mormot.pdf.canvas`) | Server/CLI, no TCanvas |
+| `TPdfDocumentVcl` | pixels (96 DPI), Y=0 top | + TCanvas bridge; the LCL, or the VCL on Delphi | TCanvas-compatible code, GUI apps |
 
-`TPdfDocumentGdi` (Windows-only) uses EMF/GDI — not ported; since R-28 Phase 2 it lives
-in `mormot.pdf.canvas` with `RenderMetaFile`, the `GdiComment*` procedures, the printer
-helpers and the `TBitmap`/`TGraphic` image functions. The adapter reaches the engine's
-protected state through implementation-local access classes (`TPdfCanvasAccess` ...).
+`TPdfDocumentGdi` (Windows-only) uses EMF/GDI — not ported; it lives in
+`mormot.pdf.canvas` with `RenderMetaFile`, the `GdiComment*` procedures, the
+printer helpers and the `TBitmap`/`TGraphic` image functions. The adapter
+reaches the engine's protected state through implementation-local access
+classes (`TPdfCanvasAccess` ...).
 
 **Compilers.** `TPdfDocument`/`TPdfCanvas` build with FPC everywhere and with
-Delphi 7 for Win32 (R-19, `tests\build_delphi7.bat`), and so does
-`TPdfDocumentVcl` since R-20 — but the `TCanvas` drawing methods are virtual
-in the LCL and static in Delphi 7's VCL. `TPdfVclCanvas` overrides them under
-FPC and reintroduces them under Delphi (`PDF_CANVASVIRTUAL`), so on Delphi
-only a `TPdfVclCanvas` reference reaches the PDF: a call through `TCanvas`
-draws on the measuring DC. `VclCanvas` therefore has the type
-`TPdfVclCanvas`; keep it. Code for both compilers follows the rule
-in `CLAUDE.md` (Coding Conventions): mORMot2 functions first — `PosEx`, not the
-three-argument `Pos`; `MinPtrInt`, not `Min` — and no `Default()`, `for..in`,
-`inline` or records with methods.
+Delphi 7, Delphi 2010 and Delphi 13 (`tests\build_delphi7.bat`,
+`tests\build_delphi2010.bat`, `tests\delphi13\`), and so does
+`TPdfDocumentVcl` on Windows — Delphi 13 on Linux64/Android64 has no VCL and
+builds layer 1 only. The `TCanvas` drawing methods are virtual in the LCL and
+static in Delphi's VCL. `TPdfVclCanvas` overrides them under FPC and
+reintroduces them under Delphi (`PDF_CANVASVIRTUAL`, defined for FPC only),
+so on Delphi only a `TPdfVclCanvas` reference reaches the PDF: a call through
+`TCanvas` draws on the measuring DC. `VclCanvas` therefore has the type
+`TPdfVclCanvas`; keep it. Code for every compiler follows the rule in
+`CLAUDE.md` (Coding Conventions): mORMot2 functions first — `PosEx`, not the
+three-argument `Pos`; `MinPtrInt`, not `Min` — and no `Default()`, `for..in`
+or records with methods; `inline` only behind `{$ifdef HASINLINE}`.
 
 **Numbers in the output differ by compiler.** FPC formats `double` with
 Grisu (`DOUBLETOSHORT_USEGRISU` in `mormot.defines.inc`), Delphi 7 with
 `Str(Value:0:2)`. Both give `'3.40'`, but Grisu writes an exact 0 as `'0'`,
-not `'0.00'`. Code that post-processes the text — `TPdfWrite.Add(double)`
-cuts trailing zeros — must not assume two decimals; it once emptied every
-`TPdfReal` of 0 under FPC (`/XYZ 0 802 ]`, R-23, `TestZeroRealIsWritten`).
-Comparing the FPC and Delphi 7 output of one page is how such a difference
-shows up.
+not `'0.00'`. Code that post-processes the text must not assume two
+decimals: `TPdfWrite.Add(double)` cuts trailing zeros only after a `'.'`, so
+a `'0'` stays (`TestZeroRealIsWritten`; trimming it empties every
+`TPdfReal` of 0, e.g. `/XYZ 0 802 ]`). Comparing the FPC and Delphi 7 output
+of one page is how such a difference shows up.
 
 ---
 
@@ -45,22 +47,25 @@ shows up.
 // pdfa3U is appended last, so the older members keep their ordinal values
 TPdfALevel = (pdfaNone, pdfa1A, pdfa1B, pdfa2A, pdfa2B, pdfa3A, pdfa3B, pdfa3U);
 
-// PDF file format version (defined in mormot.pdf.types — available to all units)
+// PDF file format version (mormot.pdf; mormot.pdf.report re-exports it)
 TPdfFileFormat = (pdf13, pdf14, pdf15, pdf16, pdf17);
 
 // How the document appears when opened in a viewer
 TPdfPageMode = (pmUseNone, pmUseOutlines, pmUseThumbs, pmFullScreen,
                 pmUseAttachments);  // PDF 1.6: SaveToStreamDirectBegin raises
-                                    // FileFormat to pdf16; not allowed (and
-                                    // dropped) for NonFullScreenPageMode
+                                    // FileFormat to pdf16, or raises
+                                    // EPdfInvalidOperation under PDF/A-1;
+                                    // not allowed (and dropped) for
+                                    // NonFullScreenPageMode
 
 // Page layout used when document is opened
 TPdfPageLayout = (plSinglePage, plOneColumn, plTwoColumnLeft, plTwoColumnRight);
 
 // Viewer UI preferences
 TPdfViewerPreference = (vpHideToolbar, vpHideMenubar, vpHideWindowUI,
-                        vpFitWindow, vpCenterWindow, vpEnforcePrintScaling,
-                        vpDisplayDocTitle);  // set by Tagged (PDF/UA-1 7.1)
+                        vpFitWindow, vpCenterWindow,
+                        vpEnforcePrintScaling, // needs pdf16 (NeedFileFormat)
+                        vpDisplayDocTitle);    // set by Tagged (PDF/UA-1 7.1)
 TPdfViewerPreferences = set of TPdfViewerPreference;
 
 // Available paper sizes
@@ -93,7 +98,8 @@ TLineJoinStyle = (ljMiterJoin, ljRoundJoin, ljBevelJoin);
 
 // Encryption level (compile-time flag USE_PDFSECURITY required)
 // elAES_128: AES-128-CBC, PDF 1.6, Standard Security Handler R=4
-// elAES_256: defined but not yet implemented (returns nil from TPdfEncryption.New)
+// elAES_256: AES-256-CBC, ISO 32000-2 Standard Security Handler R=6, written
+//            as PDF 1.7 with the Adobe extension level 8
 TPdfEncryptionLevel = (elNone, elRC4_40, elRC4_128, elAES_128, elAES_256);
 
 // Encryption permission bits
@@ -108,7 +114,7 @@ Predefined permission sets (compile-time `USE_PDFSECURITY`):
 ```pascal
 PDF_PERMISSION_ALL            // all permissions granted
 PDF_PERMISSION_NOMODIF        // no modification or annotation
-PDF_PERSMISSION_NOPRINT       // no printing
+PDF_PERSMISSION_NOPRINT       // no printing (the misspelling is the declared name)
 PDF_PERMISSION_NOCOPY         // no content copy
 PDF_PERMISSION_NOCOPYNORPRINT // no copy and no print
 ```
@@ -120,13 +126,12 @@ PDF_PERMISSION_NOCOPYNORPRINT // no copy and no print
 ```pascal
 uses mormot.pdf;
 
-Doc := TPdfDocument.Create;
-Doc.DefaultPaperSize := psA4;     // psA4, psLetter, psA3, psA5, ...
-Doc.EmbeddedTtf := False;          // True = embed full TTF
+Doc := TPdfDocument.Create;        // (AUseOutlines, ACodePage, APdfA, AEncryption)
+Doc.DefaultPaperSize := psA4;      // psA4, psLetter, psA3, psA5, ...
+Doc.EmbeddedTtf := False;          // True = embed (a subset by default)
 Doc.StandardFontsReplace := True;  // True = Helvetica/Times/Courier as Type1
-Doc.PdfA := pdfA1B;               // pdfNone, pdfA1A, pdfA1B, pdfA2A, pdfA2B, pdfA3A, pdfA3B, pdfa3U
+Doc.PdfA := pdfa1B;                // pdfaNone, pdfa1A, pdfa1B, pdfa2A, pdfa2B, pdfa3A, pdfa3B, pdfa3U
                                    // setting PdfA calls NewDoc: prefer the constructor's APdfA
-Doc.NewDoc;
 Page := Doc.AddPage;               // returns TPdfPage
 C := Doc.Canvas;                   // TPdfCanvas (same per page)
 C.SetFont('Helvetica', 12, []);
@@ -135,58 +140,72 @@ Doc.SaveToFile('out.pdf');
 Doc.Free;
 ```
 
+The constructor calls `NewDoc`; call it again only to reset the whole
+document.
+
 ### Key Properties
 
 | Property | Type | Description |
 |---|---|---|
 | `Canvas` | `TPdfCanvas` | Draw on current page |
 | `Info` | `TPdfInfo` | Document metadata |
-| `EmbeddedTtf` | boolean | True = embed TrueType fonts (full TTF) |
+| `Root` | `TPdfCatalog` | The catalog: `PageLayout`, `PageMode`, `NonFullScreenPageMode`, `ViewerPreference`, `OpenAction` (below) |
+| `EmbeddedTtf` | boolean | True = embed TrueType fonts (a subset unless `EmbeddedWholeTtf`); default false |
+| `EmbeddedWholeTtf` | boolean | True = embed the whole face instead of a subset; default false |
 | `EmbeddedTtfIgnore` | `TRawUtf8List` | Font names excluded from optional embedding; ignored for PDF/A and tagged output |
-| `StandardFontsReplace` | boolean | True = Type1 fallback for Helvetica/Times/Courier |
-| `DefaultPaperSize` | `TPdfPaperSize` | psA4, psLetter, etc. |
+| `StandardFontsReplace` | boolean | True = Arial/Times New Roman/Courier New (and Helvetica/Times/Courier) drawn as the base-14 Type1 fonts, WinAnsi text only; default false |
+| `DefaultPaperSize` | `TPdfPaperSize` | psA4 (default), psLetter, etc.; resets the orientation to portrait |
 | `DefaultPageWidth` | cardinal | Page width in PDF points (overrides PaperSize) |
 | `DefaultPageHeight` | cardinal | Page height in PDF points |
-| `DefaultPageLandscape` | boolean | Landscape orientation |
-| `PdfA` | `TPdfALevel` | PDF/A conformance level |
-| `CompressionMethod` | `TPdfCompressionMethod` | cmNone or cmFlateDecode |
+| `DefaultPageLandscape` | boolean | Landscape orientation (swaps width and height) |
+| `PdfA` | `TPdfALevel` | PDF/A conformance level; the setter calls `NewDoc` |
+| `PdfAMetadaExtension` | `RawUtf8` | Raw XMP appended to the packet (below) |
+| `CompressionMethod` | `TPdfCompressionMethod` | cmNone or cmFlateDecode (default) |
+| `UseOutlines` | boolean | Must be true (or `AUseOutlines` of the constructor) before `OutlineRoot` or `CreateOutline` is used |
 | `OutlineRoot` | `TPdfOutlineRoot` | Bookmarks root |
-| `PageLayout` | `TPdfPageLayout` | Initial page layout in viewer |
-| `PageMode` | `TPdfPageMode` | Initial display mode (outline panel, etc.) |
-| `NonFullScreenPageMode` | `TPdfPageMode` | Mode after leaving full-screen |
-| `ViewerPreference` | `TPdfViewerPreferences` | Viewer UI flags |
-| `UseOptionalContent` | boolean | Enable PDF optional content (layers) |
-| `FontFallBackName` | string | Font used when requested font not found |
-| `FileFormat` | `TPdfFileFormat` | PDF version header: `pdf13`..`pdf17` (default `pdf13`); PDF/A and Tagged auto-raise this |
-| `GeneratePdf15File` | boolean | Compatibility alias: `true` = `pdf15`, `false` leaves `FileFormat` unchanged |
-| `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); setting `true` auto-raises `FileFormat` to `pdf17` |
+| `UseOptionalContent` | boolean | Enable PDF optional content (layers); forces PDF 1.5; the setter calls `NewDoc` |
+| `UseFontFallBack` | boolean | Draw glyphs missing from the current face with `FontFallBackName`; default true |
+| `FontFallBackName` | string | Face used for glyphs missing from the current one |
+| `ForceJPEGCompression` | integer | 0 (default) = bitmaps as they are; a quality (e.g. 60, 80) = the `TBitmap`/`TGraphic` images of `mormot.pdf.canvas` stored as JPEG, except a bitmap with `TransparentMode = tmFixed` (lossless, its `/Mask` kept); no effect on raw pixels |
+| `ForceNoBitmapReuse` | boolean | True = no lookup of identical images (faster, larger) |
+| `ScreenLogPixels` | integer | DPI the pixel coordinates are mapped with: 96, the screen's on Windows for `TPdfDocumentVcl`/`TPdfDocumentGdi`; 0 or less raises `EPdfInvalidValue` |
+| `FileFormat` | `TPdfFileFormat` | PDF version header: `pdf13`..`pdf17` (default `pdf13`); PDF/A raises it (A-1 to `pdf14`, A-2/A-3 to `pdf17`), as do `Tagged` (`pdf17`), encryption (RC4 `pdf14`, AES-128 `pdf16`, AES-256 `pdf17`) and optional content (`pdf15`). These go through `NeedFileFormat`, which also raises a floor: a value assigned below it is raised to it, so the property reads what is written. `NewDoc` rebuilds the floor from what the document keeps (PDF/A, optional content, encryption, `Tagged`). Once the header is streamed (`HeaderFileFormat`), a feature that needs more (`vpEnforcePrintScaling`, a name-keyed CFF face) sets the catalog's `/Version` instead, which is written last (7.5.2), and the cross-reference follows the header: a table below 1.5, and always under PDF/A-1 (6.1.4 forbids an xref stream, and with it object streams; the header may still be 1.7, as `Tagged` asks, which veraPDF accepts) |
+| `HeaderFileFormat` | `TPdfFileFormat` | Read-only: the version actually streamed in the header |
+| `GeneratePdf15File` | boolean | Compatibility alias, as in the trunk: below `pdf16`, `true` = `pdf15` and `false` = `pdf14` - not below the floor of `FileFormat` (optional content keeps `pdf15`); from `pdf16` on it changes nothing; under PDF/A-1 only the header, the cross-reference stays a table |
+| `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); set before the first `AddPage` (raises `ESynException` later; `EPdfInvalidOperation` with an encryption without `/P` bit 10, see PDF Encryption); `true` raises `FileFormat` to `pdf17` and selects the fonts (Font Strategy); `false` afterwards keeps the `pdf17` floor until `NewDoc` |
+| `DefaultLanguage` | `RawUtf8` | BCP-47 tag for `/Lang` when tagged; default `'en'` |
 | `UseUniscribe` | boolean | The one shaping switch: Uniscribe on Windows, HarfBuzz on Linux/macOS; `Canvas.RightToLeftText` is the direction only (`platform-backends.md`, Registration) |
+
+The viewer settings are properties of the catalog, not of the document:
+`Doc.Root.PageLayout`, `Doc.Root.PageMode`, `Doc.Root.NonFullScreenPageMode`
+(the mode after leaving full-screen), `Doc.Root.ViewerPreference`.
 
 ### Methods
 
 ```pascal
-Doc.NewDoc                                 // initialise (call before AddPage)
+Doc.NewDoc                                 // reset the document (the constructor calls it)
 Doc.AddPage                                // new page; Canvas switches automatically
 Doc.SaveToFile('out.pdf')                  // save to file; returns false on error
 Doc.SaveToStream(Stream)                   // save to stream
 Doc.SaveToStream(Stream, ForceModDate)     // save with explicit modification date
 
 // Bookmarks
-Doc.CreateBookMark(TopY, 'name')           // Y in PDF points from top
-Doc.CreateOutline(Title, Level, YTop)      // Level 1=H1, 2=H2 etc.
+Doc.CreateBookMark(TopY, 'name')           // /XYZ destination, TopY in PDF points from the page bottom;
+                                           // the name must be unique and not empty
+Doc.CreateOutline(Title, Level, TopY)      // Level 1=H1, 2=H2 etc. (0 = root); nil without UseOutlines
 
 // Links & annotations
-Doc.CreateLink(Rect, 'bookmark')           // internal link
+Doc.CreateLink(Rect, 'bookmark')           // internal link; the bookmark may be created later
 Doc.CreateHyperLink(Rect, 'http://', ...)  // external link
 Doc.CreateAnnotation(Type, Rect, Border)   // free annotation
 
 // Images
 Doc.CreateOrGetImage(Pixels, ...)          // raw pixels (TPdfImagePixels), deduplicated; returns XObject name
-CreateOrGetBitmapImage(Doc, Bitmap, ...)   // a VCL/LCL TBitmap, the same way (was Doc.CreateOrGetImage(Bitmap))
-Doc.AddTrueTypeFont('Calibri')             // pre-register font explicitly; returns true on success
+CreateOrGetBitmapImage(Doc, Bitmap, ...)   // a VCL/LCL TBitmap, the same way (mormot.pdf.canvas)
+Doc.AddTrueTypeFont('Calibri')             // register a face not enumerated by the system, right after Create; true on success
 
 // Optional content (layers)
-Doc.CreateOptionalContentGroup(Parent, Name)
+Doc.CreateOptionalContentGroup(Parent, Title, Visible)
 Doc.CreateOptionalContentRadioGroup(Groups)
 
 // File attachments (associated files, /AF in the catalog from PDF/A-2 up)
@@ -199,7 +218,7 @@ Doc.CreateFileAttachmentFrom(Buffer, Title, Description, MimeType,
 Doc.PdfAMetadaExtension := PdfMetadataFacturX('EN 16931');  // ZUGFeRD/Factur-X fx: + schema
 // Tagged + PdfA: the engine adds the pdfuaid schema description itself, into
 // the caller's <pdfaExtension:schemas><rdf:Bag> when there is one
-// Verified (R-17): A-3U + PDF/UA-1, A-3A, A-3B; A levels need Tagged := True
+// Verified: A-3U + PDF/UA-1, A-3A, A-3B; A levels need Tagged := True
 // (the structure tree); A-1/A-2 implemented, unverified
 
 // Streaming — page-by-page output to large streams without full buffering
@@ -207,6 +226,9 @@ Doc.SaveToStreamDirectBegin(Stream, ForceModDate)
 Doc.SaveToStreamDirectPageFlush(FlushCurrentPageNow)
 Doc.SaveToStreamDirectEnd
 ```
+
+Callers of the trunk's `Doc.CreateOrGetImage(Bitmap)` and
+`TPdfImage.Create(Graphic)`: `docs/MIGRATION.md`.
 
 ---
 
@@ -222,7 +244,7 @@ Page.PageLandscape := True;
 
 // Measure text using current font:
 W := Page.TextWidth('Hello');       // returns single (PDF points)
-N := Page.MeasureText('Long text', MaxWidth); // number of chars fitting in MaxWidth
+N := Page.MeasureText('Long text', MaxWidth); // index in the text of what fits in MaxWidth
 ```
 
 | Property | Type | Description |
@@ -246,7 +268,9 @@ Doc.Info.CreationDate := Now;
 Doc.Info.ModDate      := Now;
 ```
 
-All properties are `string` (read/write). `Producer` is set automatically by the engine.
+`Title`, `Author`, `Subject`, `Keywords` and `Creator` are `string`,
+`CreationDate` and `ModDate` are `TDateTime`, and `CustomMetadata` is
+`RawUtf8` (custom XMP). `Producer` is set by the engine (`PDF_PRODUCER`).
 
 ---
 
@@ -260,8 +284,8 @@ Coordinates: PDF points, X=0 left, Y=0 bottom.
 C.SetFont('Times', 14, [pfsBold]);   // set font; returns TPdfFont
 C.TextOut(X, Y, 'Text');             // output text at position
 C.TextOutW(X, Y, PW);                // Unicode (PWideChar)
-C.TextRect(Rect, 'Text', Align, ...); // text within a rectangle
-C.MultilineTextRect(Rect, 'Text', Align, ...); // multiline word-wrap in rect
+C.TextRect(Rect, 'Text', Alignment, Clipping); // text within a rectangle
+C.MultilineTextRect(Rect, 'Text', WordWrap);   // CR+LF lines, optional word wrap
 
 // Advanced text positioning:
 C.BeginText;
@@ -292,14 +316,19 @@ C.SetCMYKFillColor(C, M, Y, K);     // CMYK fill (0–100 each)
 C.SetCMYKStrokeColor(C, M, Y, K);   // CMYK stroke
 ```
 
-### Transparency (R-7)
+### Transparency
 
 ```pascal
-C.SetFillAlpha(0.5);    // fill opacity: 0.0=transparent, 1.0=opaque
+C.SetFillAlpha(0.5);    // fill opacity: 0.0=transparent, 1.0=opaque (clamped)
 C.SetStrokeAlpha(0.8);  // stroke opacity
 ```
 
-Both methods lazily create a named `ExtGState` entry in the page's `/Resources` dictionary and emit a `/gsNNN gs` operator. Minimum PDF version for transparency is PDF 1.4 (`pdf14`). Names are deduplicated per page (same value → same name, no duplicate dict entries).
+Both methods lazily create a named `ExtGState` entry in the page's
+`/Resources` dictionary and emit a `/<name> gs` operator: `/Fca<n>` (`/ca`)
+and `/SCA<n>` (`/CA`), `<n>` the opacity in percent, so the same value gives
+the same name on a page and no duplicate entry. Transparency needs PDF 1.4;
+the methods do not raise `FileFormat` - set `pdf14` or higher yourself.
+`TPdfDocumentVcl` has both methods too.
 
 ### Paths & Shapes
 
@@ -320,6 +349,7 @@ C.NewPath;                            // discard current path without drawing
 
 ```pascal
 C.Stroke;                    // stroke only
+C.ClosePathStroke;
 C.Fill;                      // fill only (nonzero winding)
 C.Eofill;                    // fill only (even-odd rule)
 C.FillStroke;
@@ -337,7 +367,7 @@ C.SetLineWidth(w: single);
 C.SetLineCap(lcButt_End);     // TLineCapStyle
 C.SetLineJoin(ljMiterJoin);   // TLineJoinStyle
 C.SetMiterLimit(m: single);
-C.SetDash([4, 2], phase: integer); // dash pattern (empty array = solid)
+C.SetDash([4, 2], phase);     // dash pattern of integers, phase default 0 (empty array = solid)
 C.SetFlat(flatness: byte);    // curve flatness tolerance
 ```
 
@@ -354,11 +384,11 @@ C.ConcatToCTM(a, b, c, d, e, f: single); // multiply current transform matrix
 ```pascal
 // Draw an image registered with Doc.CreateOrGetImage / CreateOrGetBitmapImage:
 C.DrawXObject(X, Y, Width, Height, 'ImageName');
-C.DrawXObjectEx(X, Y, Width, Height, 'ImageName', ClipRect, Angle);
+C.DrawXObjectEx(X, Y, Width, Height, ClipX, ClipY, ClipWidth, ClipHeight, 'ImageName');
 C.ExecuteXObject('ImageName');  // raw Do operator
 ```
 
-**Raw pixels, no VCL/LCL** (R-28 Phase 2) - what a framework adapter feeds:
+**Raw pixels, no VCL/LCL** - what a framework adapter feeds:
 
 ```pascal
 var px: TPdfImagePixels;
@@ -370,7 +400,8 @@ px.Size := BufferBytes;           // >= (H - 1) * Abs(Stride) + one row
 px.Palette := Rgb768;             // ipfIndexed8 only: 256 x R, G, B
 px.HasColorKey := true; px.ColorKey := $BBGGRR; // /Mask, RGB formats only
 Name := Doc.CreateOrGetImage(px, @DrawAt, @ClipRc); // reuse by row bytes + palette
-// JPEG bytes as they are (/DeviceRGB; grayscale: CreateJpegDirect):
+// JPEG bytes as they are, the colour space from their components (gray or
+// RGB; CMYK raises EPdfInvalidValue, as CreateJpegDirect does for no JPEG):
 Img := TPdfImage.CreateJpeg(Doc, Data, Len, W, H, {DontAddToFXref=}false);
 Name := Doc.RegisterImage(Img);   // 'SynImg<n>'; AddXObject or RegisterXObject by xref state
 Doc.DrawImage(Name, @DrawAt);
@@ -382,68 +413,61 @@ RGB format, a color key with `ipfIndexed8`. `ForceJPEGCompression` does not
 apply to raw pixels (no encoder in the engine). The reuse key of raw pixels
 (CRC32C lanes over the row bytes, after the palette, the format and the
 color key, one lane seeded apart) does not equal the key of
-a `TBitmap` (padded DIB rows, after its `TPaletteEntry` array) - the same
-picture added both ways gives two images. `CreateGraphicImage(Doc, Graphic,
-..)` and `CreateOrGetBitmapImage(Doc, Bitmap, ..)` - functions since Phase 2,
-the former `TPdfImage.Create(TGraphic)` and `TPdfDocument.CreateOrGetImage
-(TBitmap)` - fill a `TPdfImagePixels` from `ScanLine[]` and call the same
-code.
+a `TBitmap` (`BitmapHash`) - the same picture added both ways gives two
+images. `CreateGraphicImage(Doc, Graphic, ..)` and
+`CreateOrGetBitmapImage(Doc, Bitmap, ..)` (`mormot.pdf.canvas`) fill a
+`TPdfImagePixels` from `ScanLine[]` and call the same code.
 
-How the image paths behave today (measured by `tests/test_pdf_images.pas`,
-before Phase 2 moves the `TBitmap` conversion out of the engine):
+How the image paths behave (covered by `tests/test_pdf_images.pas`):
 
 - `CreateOrGetBitmapImage`: pf24bit and pf32bit become `/DeviceRGB` (alpha
-  dropped); a fixed transparent color writes `/Mask`. The same pixels give the
-  same image (a hash over the padded rows and the palette), across pages too
-- pf1bit/pf4bit/pf8bit: indexed (`/Indexed /DeviceRGB 255`) with the VCL,
-  from the bitmap's palette. The LCL keeps no palette (`GetPaletteEntries`
-  returns 0 on win32, GTK2 and Cocoa): such a bitmap is 8-bit gray (pf4bit,
-  pf8bit) or 1-bit mono, and the adapter writes it indexed with a gray ramp
-  (`<000000 010101 ...>`) - until Phase 2's bug-fix PR it raised
-  `EPdfInvalidValue('TPdfImage')`
-- **The LCL's layouts** (`LclPixels`, from `RawImage.Description`, measured by
-  Fable): pf24bit is 24-bit B,G,R on win32 but 32 bits B,G,R,x on GTK2 and
-  A,R,G,B on Cocoa; pf32bit is B,G,R,A on win32, R,G,B,A on GTK2, A,R,G,B on
-  Cocoa. A Windows DIB layout (B,G,R or B,G,R,x little-endian) goes through
-  as `ipfBgr24`/`ipfBgrx32`, gray 8-bit as `ipfIndexed8`; every other layout
-  is repacked to `ipfRgb24` through `TLazIntfImage.Colors`. Before the
-  bug-fix PR the adapter read every layout as B,G,R: the pixels of a Linux or
-  macOS PDF were misread. The tests compare with `TLazIntfImage.Colors`, not
-  with an assumed layout
-- `CreateGraphicImage(Doc, Graphic, false)`, `CreateJpeg(.., false)` and
+  dropped); a pf24bit bitmap with `TransparentMode = tmFixed` writes `/Mask`,
+  and stays lossless under `ForceJPEGCompression` (a JPEG has no colour key).
+  `EMR_TRANSPARENTBLT` comes this way: `TPdfEnum.DrawBitmap` sets the key
+  The same pixels give the same image, across pages too. An empty bitmap (no
+  width or no height) gives no image: it returns ''
+- `BitmapHash` (public) is that reuse key: CRC32C lanes over the rows - the
+  DIB row on the VCL, `RawImage.Description.BytesPerLine` on the LCL, which
+  may align rows less than a DIB (a pf1bit row of 10 pixels: 2 bytes on LCL
+  win32), so a DIB row length would read past the last row - after the
+  palette entries and the color key of a pf24bit bitmap
+- pf1bit/pf4bit/pf8bit with the VCL: converted to pf8bit and written indexed
+  (`/Indexed /DeviceRGB 255`) from the bitmap's 256-entry palette;
+  `EPdfInvalidValue` without one. The LCL keeps no palette
+  (`GetPaletteEntries` returns 0 on win32, GTK2 and Cocoa): such a bitmap is
+  8-bit gray (pf4bit, pf8bit) or 1-bit mono, and `LclPixels` writes it
+  indexed with a gray ramp (`<000000 010101 ...>`)
+- **The LCL's layouts** (`LclPixels`, from `RawImage.Description`): pf24bit is
+  24-bit B,G,R on win32 but 32 bits B,G,R,x on GTK2 and A,R,G,B on Cocoa;
+  pf32bit is B,G,R,A on win32, R,G,B,A on GTK2, A,R,G,B on Cocoa. A Windows
+  DIB layout (B,G,R or B,G,R,x little-endian) goes through as
+  `ipfBgr24`/`ipfBgrx32`, gray 8-bit as `ipfIndexed8`; every other layout is
+  repacked to `ipfRgb24` through `TLazIntfImage.Colors`. Never read an LCL
+  bitmap as B,G,R: the tests compare with `TLazIntfImage.Colors`, not with
+  an assumed layout
+- `CreateGraphicImage` raises `EPdfInvalidValue` for an empty graphic. With
+  `DontAddToFXref = false` it, `CreateJpeg(.., false)` and
   `CreateJpegDirect(.., false)` are already in the xref: register them with
   `RegisterImage` or `RegisterXObject`, not `AddXObject` (which adds them
   again and raises)
-- `TPdfForm.Create(DocGdi, MetaFile)` raised an access violation in the
-  original, the trunk and here until Phase 2's bug-fix PR: its page had no
-  MediaBox for `SetPageHeight`, no `/Resources` for the metafile's bitmaps,
-  and with no current page its `finally` left the canvas on the page it
-  freed. Now: `TPdfPage.Create(nil)` makes a MediaBox, the form shares its
-  `/XObject` and `/ExtGState` dictionaries with that page (indirect objects,
-  `TPdfDocument.ShareFormResources` - `TPdfFormWithCanvas` too), and the
-  document canvas is saved and restored field by field; the form's `/BBox`
-  is the metafile's `Width`/`Height`, which follow the reference DC's DPI.
-  Outline, bookmark and link comments of the metafile are left out in a
-  form (`TPdfEnum.HandleComment`): it has no page to point to.
-  `MetaFileForm` and `FormWithCanvasImage` test it.
-  `TPdfCanvas.DrawXObjectPrepare` copies the fonts of a `TPdfFormXObject`
-  (the base of `TPdfForm` since Phase 2) into the font list of the page:
-  `AddItem` wraps an indirect font in a new `TPdfVirtualObject`, so nothing
-  is shared - a direct value would be (no form adds one).
-  `TPdfImageRawTests.FormFonts` covers the copy. The original and the trunk
-  have the same code. `RenderMetaFile` into a page works
-- Found by the Fable review of Phase 2, fixed in its bug-fix PR (both older
-  than it): `TPdfDocumentVcl.Create` had no `AEncryption` parameter -
-  `mormot.ui.pdfcanvas` did not include `mormot.pdf.defines.inc`, so
-  `USE_PDFSECURITY` was undefined there (`TestVclCanvasEncryption`); and
-  `BitmapHash` read each row as a DIB pads it, past the end of the last row
-  on an LCL that aligns rows less (a pf1bit row of 10 pixels: 2 bytes on
-  LCL win32, 4 read). `BitmapHash` (public, `mormot.pdf.canvas`) reads
-  `RawImage.Description.BytesPerLine` on the LCL, the DIB row on the VCL, and
-  takes the color key of a pf24bit bitmap in (`BitmapKeys`)
-- An empty `TBitmap` (no width or no height) gives no image since Phase 2
-  (`CreateOrGetBitmapImage` returns ''), where the engine wrote a 0 x 0
-  image before; `CreateGraphicImage` raises `EPdfInvalidValue` for it
+- `TPdfForm.Create(DocGdi, MetaFile)` (a metafile as a form XObject) draws
+  on a `TPdfPage.Create(nil)`, which makes a MediaBox for `SetPageHeight`;
+  `TPdfDocument.ShareFormResources` gives the form and that page the same
+  indirect `/XObject`, `/ExtGState` and `/Properties` dictionaries
+  (`TPdfFormWithCanvas` too), so the metafile's bitmaps land in the form's
+  resources. The document canvas is saved and restored field by field,
+  because there may be no current page to go back to. The form's `/BBox` is
+  the metafile's `Width`/`Height`, which follow the reference DC's DPI.
+  Outline, bookmark and link comments of the metafile are left out in a form
+  (`TPdfEnum.HandleComment`): it has no page to point to. `MetaFileForm` and
+  `FormWithCanvasImage` test it. `RenderMetaFile` into a page works
+- `TPdfCanvas.DrawXObjectPrepare` copies the fonts of a `TPdfFormXObject`
+  (the base of `TPdfForm`) into the font list of the page: `AddItem` wraps an
+  indirect font in a new `TPdfVirtualObject`, so nothing is shared - a direct
+  value would be (no form adds one). `TPdfImageRawTests.FormFonts` covers it
+- `TPdfDocumentVcl.Create` takes the `AEncryption` of `TPdfDocument.Create`:
+  `mormot.pdf.canvas` includes `mormot.pdf.defines.inc`, so `USE_PDFSECURITY`
+  is the same there as in `mormot.pdf` (`TestVclCanvasEncryption`)
 
 ### Optional Content (Layers)
 
@@ -453,26 +477,183 @@ C.BeginMarkedContent(Group: TPdfOptionalContentGroup);
 C.EndMarkedContent;
 ```
 
-### Integer / Scaled Overloads
+### Pixel-Coordinate Helpers (protected)
 
-Integer overloads (`I` suffix) accept TRect/TPoint coordinates in PDF-point integers.
-Scaled overloads (`S` suffix) accept single values mapped via `ViewOffsetX/Y`.
+`TPdfCanvas` maps device pixels to PDF points with protected helpers: the
+`I` suffix takes integers, the `S` suffix `single` values. Both go through
+the window/viewport mapping (`ViewOffsetX/Y`), the world transform and the
+`ScreenLogPixels` scale, and flip Y (`I2X`/`I2Y`, `S2X`/`S2Y`). The EMF
+renderer (`TPdfEnum`, `RenderMetaFile`) and the bridge use them through
+access classes; they are not public API.
 
 ```pascal
-C.MoveToI(x, y: integer);
-C.LineToI(x, y: integer);
-C.RoundRectI(x1, y1, x2, y2, cx, cy: integer);
-C.ArcI(cx, cy, W, H, Sx, Sy, Ex, Ey: integer; ArcType: TPdfCanvasArcType);
-W := C.BoxI(Rect, Normalize);   // TRect -> TPdfBox
-R := C.RectI(Rect, Normalize);  // TRect -> TPdfRect
+MoveToI(x, y: integer);  LineToI(x, y: integer);
+MoveToS(x, y: single);   LineToS(x, y: single);
+CurveToCI(x1, y1, x2, y2, x3, y3: integer);
+RoundRectI(x1, y1, x2, y2, cx, cy: integer);
+ArcI(centerx, centery, W, H, Sx, Sy, Ex, Ey: integer; clockwise: boolean;
+  arctype: TPdfCanvasArcType; var position: TPoint);
+BoxI(Rect, Normalize);   // TRect -> TPdfBox
+RectI(Rect, Normalize);  // TRect -> TPdfRect
+BoxInclI(Rect);          // EMR_RECTANGLE, EMR_ELLIPSE: + one device pixel
+BoxExclI(Rect);          // the fills of TPdfEnum.FillRectangle: as they are
+DevPixelX; DevPixelY;    // one device pixel in logical units of the map mode: Win / View, signed
 ```
+
+How GDI records a box (measured, `MetaFileBoxes`): `Rectangle`, `Ellipse`
+and `RoundRect(10, 10, 50, 50)` are stored as 10,10,49,49 - one **device**
+pixel inside, so 100,100,490,490 at 10 logical units per pixel
+(`MM_ANISOTROPIC`). With an axis mirrored (viewport extent -100) the box is
+recorded as 500,100,110,490: the recorded Right is the device-right edge, the
+smaller value. Under `GM_ADVANCED` the box is recorded as called, 10..50,
+and GDI paints it with its right and bottom edges: 81 device pixels under a
+world scale of 2, 21 under 0.5 (measured on a memory DC, `MetaFileWorldBoxes`).
+Both ways the shape covers one device pixel more on the device's right and
+bottom: `BoxInclI` and `RoundRectI` map both corners, normalize, and add
+`fDevScaleX`/`fDevScaleY` - one device pixel in PDF points - to the device's
+right and bottom (`AddDevicePixel`): whatever the mapping, a mirrored map mode
+or the world scale, and on the page's left or top for a negative render
+scale of `RenderMetaFile`. A mirroring world transform - a scale with a
+negative factor, no shear - is a scale of the canvas too (`fWorldFactorX/Y`
+negative): shapes and positions are mirrored, the line width taken with
+`Abs`; a glyph is not mirrored but placed upright in the box GDI's mirrored
+one takes (`TextOut`: `w - ww` for X, the ascent and descent swapped for Y;
+its underline, strike-out and path frame start where the glyphs start and go
+along and across them turned by the font's angle, then times `sx` and `sy`,
+as the upright glyphs go on the device),
+and a bitmap only on Y (the DIB flip of `EMR_STRETCHDIBITS`) - this for one
+axis mirrored. Both factors negative, equal or not, turn the text by 180
+degrees: `TextOut` writes `-1 0 0 -1` from the aligned start, the size and
+the move coming from the canvas, and its lines turn with it (`sx`, `sy` stay
+1) (`MetaFileWorldReflection`). `I2X`/`I2Y`/`S2X`/`S2Y` apply the world scale
+and move before the window and viewport, as GDI maps world, page, device;
+they applied them after, wrong with a viewport origin or extent.
+They added a logical unit of the map mode per pixel, not divided by the world
+factor (82 and 20.5); #686 normalized before that, which shifted a mirrored
+shape. A
+`FillRect` (`EMR_BITBLT` with `PATCOPY`), `FillRgn` and the opaque rectangle
+of `ExtTextOut` are stored as called: `BoxExclI`, as are the exclusive
+rectangles of `EMR_INTERSECTCLIPRECT` and of an `ETO_CLIPPED` `ExtTextOut`
+(`MetaFileClipBoxes`). `BoxI` takes one logical unit off; the EMF renderer
+no longer uses it for shapes, fills and those two rectangles. The corners of
+`RoundRectI` go through the mapping as the coordinates do. The metric map
+modes set the viewport from `fPrinterPxPerInch` (`TPdfEnum.ScaleMatrix`), not
+from the reference DC, so there the device pixel is an approximation.
+
+The clip of `EMR_EXTSELECTCLIPRGN` is a `q ... W n` of the canvas: PDF can
+only narrow a clip, so a new one needs the `Q` of the one before. `TPdfEnum`
+keeps every region as PDF boxes (`fClipRegions`; the rectangles of the
+record are device units, mapped by `DeviceBox` without window, viewport or
+world transform - as are the bounds of a record, `rclBounds`, with the right
+and bottom pixel included: `DeviceBoundsBox` for the meta region of
+`EMR_HEADER`, which clips a bitmap without a region, and the text clip of
+`tcClipExplicit`; `MetaFileBitmapBounds`), each state names its own
+(`ClipRegion`, saved and restored with the state), and `SelectClip` makes the
+canvas hold that one (`fClipActive`): from `ExtSelectClipRgn`, `RestoreDC`
+and, with 0, at the end of `RenderMetaFile`. `EMR_INTERSECTCLIPRECT` is such
+a region too (`IntersectClip`): each rectangle of the current region within
+the record's, or the record's alone without one, an empty box when nothing is
+left - GDI clips all output to it, shapes as well. The state's `ClipRgn` is
+the box around its region, which the text (`tcAlwaysClip`) and bitmaps clip
+to besides: it was never set for a region, so the text after
+`SelectClipRgn` clipped to an empty box. `SetMetaRgn` keeps the `q` of the
+clip as part of the meta region: a node of `fMetaClips` inside the ones kept
+before it, named by the state (`MetaClip`); a later clip opens its `q` inside,
+and `SelectClip` closes a node only when the state it restores lies outside.
+A `Q` restores the PDF colours, line width and dash, so `SelectClip` forgets
+the cached `fFillColor`, `fStrokeColor`, `fPenWidth` and `fPenStyle`.
+
+A GDI path is painted under the clip and with the pen of its painting record,
+while PDF allows no `q`/`Q` or `w`/`RG`/`d` within a path. So from
+`EMR_BEGINPATH` (`PathBegin`) to `EMR_ENDPATH` (`PathClose`) the records of
+the path's geometry (moves, lines, curves, shapes, `EMR_CLOSEFIGURE`) write
+to a stream of its own: `EnumEMFFunc` calls `PathIn` before them and
+`PathOut` after. Everything else goes to the page as it comes - clips, pen
+operators (`NeedPen` and `NeedBrushAndPen` step out of the path's stream),
+text, bitmaps, the miter limit - so the canvas's caches and the order stay
+right; the shapes (`FlushPenBrush`, pie, chord, polylines, `PolyPoly`) do not
+paint while recording. The painting records end what the page left open
+(`PathPaint`), set the pen and the brush, then `PathReplay` writes the path - with
+an `h` closing each figure for `EMR_STROKEANDFILLPATH` - then the painting
+operator (`f*` for `ALTERNATE`); `EMR_ABORTPATH`,
+`EMR_SELECTCLIPPATH` and the end of `RenderMetaFile` drop it (`PathDone`).
+A tagged document's `/Artifact BMC` goes with the path's stream, its `EMC`
+with the painting operator (`fPathArtifact`, `fPathBufArtifact`).
+`TPdfCanvas.fNewPath` means "a GDI path is being recorded" and is read by
+the enumeration alone (`TPdfForm.Create` only saves and restores it):
+`PathBegin` sets it, `PathClose` clears it, and
+`TPdfCanvas.NewPath` only writes `n`. When `NewPath` also set it, every `n`
+outside a path left the enumeration as if inside one: the next line had no
+`S`, and without a `MoveTo` no `m`, and `PolylineTo` was never stroked. Outside a path each line
+record strokes with a pen or ends with `n` in its own record, so no stroke
+is ever pending (`MetaFileNullPenLines`, `MetaFileLineAfterEndedPath`).
+Text in a GDI path is part of the path: GDI adds its outlines, a
+rectangle for an underline or strike-out and for an opaque background (the
+`ETO_OPAQUE` rectangle, the box of the `OPAQUE` background mode), never
+uses the text colour, and adds nothing of `ETO_CLIPPED` text (measured
+with `GetPath`). PDF text cannot join a path, so `PathTextOut` writes the
+`BT`..`ET` to a stream of its own (`fPathText`, then `fPathTextBuf`) in a
+`q`..`Q` with its own `Tf` (`fFontReselect`), `Tc`, `Tw` and `Tz` - other
+text may change the page's before the painting - the page's text state kept.
+`TextOut` writes the rectangles to the path's stream, turned with the text,
+and an `m` to the current position after the text, which ends the figure
+in GDI. The painting
+record writes the text after its operator, in the render mode of its brush
+and pen (`PathTextPaint`, `Tr` 0, 1 or 2); a dropped path drops it. The text
+is painted after the other figures, not as one union with them, so the fill
+rule does not combine them (`MetaFileTextInPath`). A world rotation turns
+the text only: the canvas maps a world scale alone (`fWorldFactorX/Y`,
+`fWorldOffsetX/Y` from `ScaleMatrix`), any other transform with factor 1 and
+offset 0, so every shape - the rectangles of text in a path too - is drawn
+unturned and unscaled, and only a rotation's text carries the transform in
+its own matrix, (eM11, -eM12, -eM21, eM22) as GDI's Y goes down and PDF's up;
+a shear is not applied at all, to text neither. They
+kept the scale and move of the transform before (`MetaFileWorldRotation`: the
+turned text of `emf_world` twice its size). A full transform of the geometry
+would map each point pair, as LibreOffice's emfio does: after the freeze.
+The path and its text are converted while recorded, as GDI keeps a path in
+device units: a world transform set before the painting record moves
+neither, only what follows (`MetaFileTransformAfterPath`). A layer comment
+(`GdiCommentBeginMarkContent`) within a path goes to the page, never to the
+path's streams: `EMR_GDICOMMENT` does not call `PathIn`. The path and its
+text are in the layer when its painting record is, as GDI paints them then
+(`MetaFileMarkedContentInPath`).
+
+A stock font (`GetStockObject`) is not recorded in the metafile:
+`SelectObjectFromIndex` takes its LOGFONT from this system (`GetObjectW`) and
+measures it on the reference DC as `CreateFont` does (`MeasureFont`), so its
+text does not keep the size and metrics of the font before. A raster face
+(`SYSTEM_FONT`, `ANSI_FIXED_FONT`: neither `TMPF_TRUETYPE` nor `TMPF_VECTOR`)
+keeps its size of device pixels under any map mode, as in GDI, turned into
+logical units when
+selected and again when the map mode changes (`Font.StockFont`, from
+`ScaleMatrix`; the `SYSTEM_FONT` of `EMR_HEADER` too): `TFontSpec` holds
+them as `single`, as a fraction of a unit at 32 pixels per unit, with
+`height` for `abs(lfHeight)`, whose integer rounds to 0 there; `TextOut`
+sizes the positive `lfHeight` of a stock font by the cell, aligns by
+`height` and builds an opaque background in single precision. `EMR_HEADER`
+selects `SYSTEM_FONT`, the font of a new DC: text before any selection had
+size 0 (`MetaFileStockFontMetrics`). A TrueType or vector face
+(`DEFAULT_GUI_FONT`) is sized in logical units, as a font of the metafile -
+measured on Windows 26300 from the bounds GDI records. That build
+records `DEFAULT_GUI_FONT` by its stock index (`0x80000011`), 26200 as a font
+of the metafile; the test takes both. An `EMR_EXTTEXTOUTA` decodes in the
+stock font's code page
+(`StockCodePage`, `MetaFileAnsiStockFont`).
+
+Records `TPdfEnum` reads through its own declarations: `EMR_CREATEBRUSHINDIRECT`
+and `EMR_EXTCREATEPEN` (`TEmrCreateBrushIndirect32`, `TEmrExtCreatePen32`).
+The `windows` unit of FPC 3.2.2 declares them with the native `LOGBRUSH` and
+`EXTLOGPEN`, whose `ULONG_PTR` hatch moves the fields on Win64 (`lbColor` at
+offset 20 instead of 16): every brush and extended pen was black there.
+FPC trunk and Delphi have the 32-bit layout (`MetaFileRecordLayout`).
 
 ### Text Metrics
 
 ```pascal
 W := C.TextWidth('Hello');             // width in PDF points
 W := C.UnicodeTextWidth(PW);           // Unicode version
-N := C.MeasureText('Long', MaxWidth);  // chars fitting within MaxWidth
+N := C.MeasureText('Long', MaxWidth);  // index in the text of what fits within MaxWidth
 ```
 
 ---
@@ -513,16 +694,16 @@ values), so the next draw writes them again.
   bitmap of their own first; the same bitmap drawn twice is one image
   (`images_bridge`)
 
-### Text Metrics (ROADMAP B-4)
+### Text Metrics
 
-`TextWidth`/`TextHeight`/`TextExtent` are overridden: they measure with
-`TPdfFontMeasurer`, i.e. the face and widths the PDF will really use, and no
-longer with the widgetset's own resolution of `Font.Name`. They still return
-`integer` pixels, so a caller that needs the exact value takes the `single`
-overloads and draws with `RectangleFrac`:
+`TextWidth`/`TextHeight`/`TextExtent` measure with `TPdfFontMeasurer`, i.e.
+the face and widths the PDF will really use, not the widgetset's own
+resolution of `Font.Name`. They return `integer` pixels, so a caller that
+needs the exact value takes the `single` methods and draws with
+`RectangleFrac`:
 
 ```pascal
-VC := Doc.VclCanvas as TPdfVclCanvas;
+VC := Doc.VclCanvas;     // TPdfVclCanvas
 VC.TextOut(X, Y, S);
 VC.RectangleFrac(X, Y, X + VC.TextWidthFrac(S), Y + VC.TextHeightFrac(S));
 ```
@@ -533,19 +714,25 @@ VC.RectangleFrac(X, Y, X + VC.TextWidthFrac(S), Y + VC.TextHeightFrac(S));
 - `TextHeightFrac` is `Font.Size + Descent` of the face, because `TextOut` puts
   the baseline `Font.Size` below the requested top; a box of that height encloses
   the glyphs including descenders
-- code points outside WinAnsi fall back to the face's default width, so CJK text
-  is not measurable through this path
+- a code point outside WinAnsi has the `hmtx` advance of its glyph, as `/W`
+  draws it (the face's cmap, `TPdfTtf.CreateCmap`, and
+  `IFontFace.GetGlyphAdvance`; a symbol face's (3,0) cmap too, which
+  `TextOutW` searches for U+F0xx); one the face lacks the default width
+  (`/DW`, the space); a base-14 font the width of `?`, which `TextOutW`
+  writes; one above U+FFFF twice `/DW` or twice `?`, one per UTF-16 code
+  unit. Shaping and the fallback font are not seen: the measurer knows no
+  document
 - if no PDF face resolves (no platform backend registered), all of them fall back
   to the LCL
 
 ### Available TCanvas Methods
 
-Text: `TextOut`, `TextWidth`, `TextHeight`
+Text: `TextOut`, `TextWidth`, `TextHeight`, `TextExtent`
 Shapes: `Rectangle`, `Ellipse`, `RoundRect`, `FillRect`
 Sub-pixel (TPdfVclCanvas only, `single` instead of `integer`):
 `TextOutFrac`, `TextWidthFrac`, `TextHeightFrac`, `RectangleFrac`
-UTF-8 (TPdfVclCanvas only, `RawUtf8` instead of `string`): `TextOutUtf8`, `TextWidthUtf8` — the same on every compiler, while the `string` methods read `string` as the compiler holds it (UTF-8 under FPC, the ANSI code page under Delphi 7, UTF-16 under Unicode Delphi) through `StringToSynUnicode`/`StringToUtf8`. Under FPC both read the same UTF-8 whatever the unit order and the Windows code page: `mormot.core.os` calls `SetMultiByteConversionCodePage(CP_UTF8)` before `mormot.core.unicode` sets `CurrentAnsiConvert` (measured 2026-09-27)
-Lines: `MoveTo`, `LineTo`, `Polyline`, `Polygon` — `MoveTo` only moves `PenPos`; each `LineTo` writes one complete path object (`RG w` → `m` from `PenPos` → `l` → `S`), so pen changes never land inside a path (B-12)
+UTF-8 (TPdfVclCanvas only, `RawUtf8` instead of `string`): `TextOutUtf8`, `TextWidthUtf8` — the same on every compiler, while the `string` methods read `string` as the compiler holds it (UTF-8 under FPC, the ANSI code page under Delphi 7, UTF-16 under Unicode Delphi) through `StringToSynUnicode`/`StringToUtf8`. Under FPC both read the same UTF-8 whatever the unit order and the Windows code page: `mormot.core.os` calls `SetMultiByteConversionCodePage(CP_UTF8)` before `mormot.core.unicode` sets `CurrentAnsiConvert`
+Lines: `MoveTo`, `LineTo`, `Polyline`, `Polygon` — `MoveTo` only moves `PenPos`; each `LineTo` writes one complete path object (`RG w` → `m` from `PenPos` → `l` → `S`), so pen changes never land inside a path (ISO 32000-1 8.2); `psClear` draws nothing
 Images: `Draw`, `StretchDraw` — `StretchDraw` is reintroduced with the
 `TRect` of `mormot.pdf`, so it is reached only through a `TPdfVclCanvas`
 reference on every compiler; `StretchDrawBounds(X1, Y1, X2, Y2, Graphic)`
@@ -564,31 +751,39 @@ Brush: `Color`, `Style` (bsSolid/bsClear)
 
 Tagged PDF adds structure tags (H1–H6, P, …) that screen readers and PDF/UA validators require.
 Table roles: `psrTable`, `psrTR`, `psrTH`, `psrTD`, plus the row groups
-`psrTHead`, `psrTBody` and `psrTFoot` (ISO 32000-1 14.8.4.3.4, R-14).
+`psrTHead`, `psrTBody` and `psrTFoot` (ISO 32000-1 14.8.4.3.4).
 `psrTHRow` is a `TH` that heads its row, e.g. the label of a totals line: it
 writes `/S /TH` with `/Scope /Row` (PDF/UA-1 7.5); `psrTH` heads its column.
+List roles: `psrL`, `psrLI`, `psrLbl`, `psrLBody`.
 
 ### Enum
 
-`TPdfStructRole` is defined in `mormot.pdf.types` and re-exported by `mormot.pdf`
-(the type, every `psr*` value, `TPdfFileFormat` with `pdf13`..`pdf17`, the
+`TPdfStructRole` is declared in `mormot.pdf` (with `TPdfFileFormat`, the
 `PDF_FONT_*` constants and `GetPdfFonts`), so `uses mormot.pdf` is enough:
 
 ```pascal
 TPdfStructRole = (psrDocument, psrH1, psrH2, psrH3, psrH4, psrH5, psrH6,
                   psrP, psrSpan,
-                  psrFigure,               // for images — carries /Alt text
+                  psrFigure,                    // for images — carries /Alt text
                   psrTable, psrTR, psrTH, psrTD, // table structure
-                  psrL, psrLI, psrLbl, psrLBody, // lists
-                  psrTHead, psrTBody, psrTFoot,  // row groups
-                  psrTHRow,                // TH with /Scope /Row
-                  psrLink);                // link text + its annotation (OBJR)
-// Ordinal: psrDocument=0, psrH1=1..psrH6=6, psrP=7, psrSpan=8
+                  psrL, psrLI, psrLbl, psrLBody, // list structure
+                  psrTHead, psrTBody, psrTFoot,  // row groups of a table
+                  psrTHRow,                      // a TH heading its row (/S /TH)
+                  psrLink);                      // link text + its annotation (OBJR)
+// Ordinal: psrDocument=0, psrH1=1..psrH6=6, psrP=7, psrSpan=8,
 //          psrFigure=9, psrTable=10, psrTR=11, psrTH=12, psrTD=13,
-//          psrL=14..psrLBody=17, psrTHead=18..psrTFoot=20, psrTHRow=21,
+//          psrL=14, psrLI=15, psrLbl=16, psrLBody=17,
+//          psrTHead=18, psrTBody=19, psrTFoot=20, psrTHRow=21,
 //          psrLink=22 - new roles are appended, never inserted
 // TPdfStructRole(Level) for heading Level 1..6 gives psrH1..psrH6
+// New roles are appended at the end: TPdfStructRole(Level) and the
+// dckBeginTR logic of mormot.pdf.report depend on the existing ordinals
 ```
+
+`psrDocument`, `psrTable`, `psrTR`, `psrL`, `psrLI`, `psrTHead`, `psrTBody`
+and `psrTFoot` are containers (`PDF_STRUCT_CONTAINER`): they group kids only
+and own no marked-content region, so `BeginStructContent` writes no `BDC`
+for them.
 
 ### Low-Level: TPdfDocument
 
@@ -612,18 +807,22 @@ Doc.Canvas.EndStructContent;
 
 // Table structure
 Doc.Canvas.BeginStructContent(psrTable);
-  Doc.Canvas.BeginStructContent(psrTR);
-    Doc.Canvas.BeginStructContent(psrTH); Doc.Canvas.TextOut(...); Doc.Canvas.EndStructContent;
+  Doc.Canvas.BeginStructContent(psrTHead);
+    Doc.Canvas.BeginStructContent(psrTR);
+      Doc.Canvas.BeginStructContent(psrTH); Doc.Canvas.TextOut(...); Doc.Canvas.EndStructContent;
+    Doc.Canvas.EndStructContent;
   Doc.Canvas.EndStructContent;
-  Doc.Canvas.BeginStructContent(psrTR);
-    Doc.Canvas.BeginStructContent(psrTD); Doc.Canvas.TextOut(...); Doc.Canvas.EndStructContent;
+  Doc.Canvas.BeginStructContent(psrTBody);
+    Doc.Canvas.BeginStructContent(psrTR);
+      Doc.Canvas.BeginStructContent(psrTD); Doc.Canvas.TextOut(...); Doc.Canvas.EndStructContent;
+    Doc.Canvas.EndStructContent;
   Doc.Canvas.EndStructContent;
 Doc.Canvas.EndStructContent;
 ```
 
-`BeginStructContent(ARole, AAltText)` — `AAltText` is optional (default ''); written as `/Alt` for Figure elements. No-op when `Tagged = false`.
+`BeginStructContent(ARole, AAltText)` — `AAltText` is optional (default ''); when given it is written as `/Alt`, whatever the role (PDF/UA needs it on a `Figure`). No-op when `Tagged = false`.
 
-`/Alt` is emitted **twice**, and both are PDF strings — a WinAnsi literal in parenthesis, or `<FEFF…>` UTF-16BE outside WinAnsi (ROADMAP B-6):
+`/Alt` is emitted **twice**, and both are PDF strings — a WinAnsi literal in parenthesis, or `<FEFF…>` UTF-16BE outside WinAnsi:
 
 ```
 /Figure <</MCID 0 /Alt (Vector graphics)>> BDC     ← marked-content dictionary
@@ -642,7 +841,7 @@ than the element. `AOpenRegion=false` reopens it without a region, as
 
 An element may own both marked-content regions and child elements; `/K` then
 lists `/MCR` dicts and kid references in **reading order**. This is how one
-sentence with inline styling becomes one `P` (ROADMAP B-3):
+sentence with inline styling becomes one `P`:
 
 ```pascal
 Canvas.BeginStructGroup(psrP);        // element only — no region, no MCID yet
@@ -681,7 +880,7 @@ When `Tagged = true`:
   (also `/S /TH`) gets `/A <</O/Table/Scope/Row>>`. The role is appended to
   `TPdfStructRole` instead of a scope parameter on `BeginStructContent`, so
   it passes the bridge and `TGDIPages` unchanged
-- **Low-level API, caller's duties:** PDF/UA wants one bookmark per heading. Create the document with `AUseOutlines = true` and call `CreateOutline(Title, Level, TopPosition)` after each heading (`TopPosition` in PDF points from the page bottom); the engine cannot do it for you, because `BeginStructContent(psrHx)` never sees the heading text. `TGDIPages` does it itself. Text drawn inside a `Figure` is part of the image: a reader gets the `/Alt` instead, so the `/Alt` has to describe that text too. PAC 2024 gives the hint "Possibly inappropriate use of figure structure element" on every Figure - path or image, with or without text or `/BBox` (measured) - so it is accepted (ROADMAP W-1)
+- **Low-level API, caller's duties:** PDF/UA wants one bookmark per heading. Create the document with `AUseOutlines = true` and call `CreateOutline(Title, Level, TopPosition)` after each heading (`TopPosition` in PDF points from the page bottom); the engine cannot do it for you, because `BeginStructContent(psrHx)` never sees the heading text. `TGDIPages` does it itself. Text drawn inside a `Figure` is part of the image: a reader gets the `/Alt` instead, so the `/Alt` has to describe that text too. PAC 2024 gives the hint "Possibly inappropriate use of figure structure element" on every Figure - path or image, with or without text or `/BBox` - so it is accepted (ROADMAP W-1)
 - A `Figure` on one page gets `/A <</O/Layout/BBox[l b r t]>>`. `TPdfCanvas` collects it from the path points (widened by half the line width), from `TextOut`/`TextOutW` (width from the font engine; descent approximated as ¼ size) and from `DrawXObject`. Points drawn under a `ConcatToCTM` that is still active are ignored, because they are not in page space
 - **Links (R-29):** `psrLink` (appended, ordinal 22) holds the link text;
   `CreateHyperLink`/`CreateLink` called while a `Link` element is the
@@ -706,28 +905,31 @@ When `Tagged = true`:
 Doc.BeginStructContent(psrH2);  // delegates to Canvas.BeginStructContent
 Doc.EndStructContent;            // delegates to Canvas.EndStructContent
 // same delegation for BeginStructGroup, ContinueStructContent,
-// SuspendStructContent, LastStructContent and ResumeStructContent
+// SuspendStructContent, LastStructContent, ResumeStructContent,
+// BeginArtifact and EndArtifact
 ```
 
 ### TGDIPages integration
 
 ```pascal
-// In mormot.pdf.report.pas — uses mormot.pdf.types (not mormot.pdf)
+// In mormot.pdf.report.pas — a report program uses this unit only
 Report.ExportPdfTagged   := True;    // default False — set BEFORE drawing:
                                      // it forces ExportPdfEmbeddedTTF / clears
                                      // ExportPdfStandardFonts, and those decide
                                      // which metrics the layout is measured with
-                                     // (raises ESynException once PageCount > 0)
+                                     // (raises EPdfReport, an ESynException,
+                                     // once a page exists)
 Report.ExportPdfLanguage := 'en';    // default 'en'
 // then call Report.ExportPdfStream as usual
 ```
 
-`RenderPageToCanvas` wraps drawing commands with struct content via `fActivePdfDoc: TPdfDocumentVcl`:
-- `dckDrawText`: heading-level → `psrH1..psrH6`; inside table header row → `psrTH`; inside table data row → `psrTD`; otherwise → `psrP`
+`RenderPageToCanvas` wraps drawing commands with struct content via `fActivePdfDoc: TPdfDocumentVcl` (details: `report-engine.md`):
+- `dckDrawText`: heading level → `psrH1..psrH6`; in a header row → `psrTH`; a row-header cell (`RowHeader`) → `psrTHRow`; other cells → `psrTD`; in a list item → `psrLBody`; otherwise → `psrP`. An inline line opens its element with `BeginStructGroup`, each run adding a region or a `Span`
 - `dckHeading`: `psrH1..psrH6`
 - `dckDrawBitmap`: `psrFigure`
-- `dckBeginTable`/`dckEndTable`: opens/closes `psrTable`
-- `dckBeginTR`/`dckEndTR`: opens/closes `psrTR`; `Color <> 0` marks header row (→ `psrTH` for cells)
+- `dckBeginTable`/`dckEndTable`: opens/closes `psrTable`, `dckEndTable` also the open row group
+- `dckBeginTR`/`dckEndTR`: `Color` is the row kind - 0 data, 1 header, 2 repeated header, 3 footer. A row opens its group first (`psrTHead` for 1, `psrTFoot` for 3, `psrTBody` otherwise; a change of group closes the previous one), then `psrTR`. Rows 1 and 2 hold `psrTH` cells. A repeated header (2) is an artifact and opens no struct element
+- `dckBeginList`/`dckBeginLI` and their ends: `psrL`, `psrLI`
 
 ---
 
@@ -739,10 +941,12 @@ Requires compile-time flag `USE_PDFSECURITY`.
 uses mormot.pdf;
 
 var Enc: TPdfEncryption;
-// RC4-40 (PDF 1.3), RC4-128 (PDF 1.4), AES-128-CBC (PDF 1.6):
+// RC4-40 (PDF 1.3), RC4-128 (PDF 1.4), AES-128-CBC (PDF 1.6),
+// AES-256-CBC (PDF 1.7 + Adobe extension level 8):
 Enc := TPdfEncryption.New(
-  elAES_128,             // TPdfEncryptionLevel: elNone, elRC4_40, elRC4_128, elAES_128
-  'user-pass',           // user password (max 32 Latin-1 chars; '' = no open-doc password)
+  elAES_128,             // TPdfEncryptionLevel: elNone, elRC4_40, elRC4_128, elAES_128, elAES_256
+  'user-pass',           // user password ('' = no open-doc password): RC4 and AES-128
+                         // max 32 Latin-1 chars, AES-256 UTF-8 cut at 127 bytes
   'owner-pass',          // owner password (must be non-empty)
   PDF_PERMISSION_NOMODIF // TPdfEncryptionPermissions
 );
@@ -750,16 +954,45 @@ Doc := TPdfDocument.Create(false, 0, pdfaNone, Enc);
 // ...
 ```
 
-The `TPdfEncryption` object is owned by `TPdfDocument` after passing to constructor.
+The `TPdfEncryption` object is owned by `TPdfDocument` after passing to
+constructor. PDF/A forbids encryption: a PDF/A level with an encryption
+raises `EPdfInvalidOperation` (`TestPdfAWithEncryptionRaises`). PDF/UA-1
+(7.16) needs `/P` bit 10, `epContentExtraction`: `Tagged := true` raises
+`EPdfInvalidOperation` without it - write `PDF_PERMISSION_NOCOPY +
+[epContentExtraction]`, copying stays refused (bit 5). RC4-40 (R=2) always
+sets bit 10 (`TestTaggedEncryptionNeedsAccessibility`). The check sits in
+`SetTagged` alone: the encryption is fixed at `Create`, `fTagged` set nowhere
+else.
 
 | Level | Class | PDF version | Cipher | Key derivation |
 |---|---|---|---|---|
 | `elRC4_40` | `TPdfEncryptionRC4MD5` | 1.3+ | RC4-40 | MD5 |
 | `elRC4_128` | `TPdfEncryptionRC4MD5` | 1.4+ | RC4-128 | MD5 (50 iter) |
 | `elAES_128` | `TPdfEncryptionAES128` | 1.6+ | AES-128-CBC | MD5 (same as RC4-128); IV prepended per object |
-| `elAES_256` | — | — | not implemented | — |
+| `elAES_256` | `TPdfEncryptionAES256` | 1.7 + ADBE ext. 8 | AES-256-CBC | SHA-256/384/512 (Algorithm 2.B); random file key wrapped in `/UE` `/OE`; IV prepended per object |
 
-AES-128 output size: `16 (IV) + ceil(N/16)*16` bytes per encrypted object/string. The stream `Length` attribute is updated automatically before writing.
+AES-256 (R=6) encrypts every string and stream with the 32-byte file key
+itself (no per-object key, `/CFM /AESV3`); `/Perms` holds `/P` again,
+encrypted, `T` for encrypted metadata. Its passwords are UTF-8, cut at 127
+bytes, **without SASLprep** (ISO 32000-2 asks for it): beyond ASCII, a
+reader that applies SASLprep opens the file only when the password was
+given already prepared (NFKC alone is not enough: SASLprep also drops
+characters such as the soft hyphen). `TestEncryptionAES256` checks
+`Hash2B` against vectors of pypdf, recovers the file key from `/UE` and
+`/OE` with both passwords, and decrypts with it; checked once with pypdf
+too: an empty user password, one beyond ASCII, one beyond 127 bytes.
+With encryption no object stream is written (`ToCrossReference`), the xref
+stream stays in clear.
+
+AES output size: `16 (IV) + (N div 16 + 1) * 16` bytes (PKCS#7 adds a
+whole block when N is a multiple of 16) per encrypted object/string. The stream `Length` attribute is updated automatically before writing.
+
+A string is encrypted whole: a text string beyond WinAnsi as its byte order
+mark and UTF-16BE together (`TPdfWrite.AddUnicodeHexString`). A string
+inside a content stream is not encrypted on its own - the stream is, as a
+whole - so `AddUnicodeHex` and `AddEscape` never encrypt; `AddEscapeContent`
+does, for an object's string. With RC4 every string of one object starts
+its key stream again (`TestEncryptedUnicodeString` relies on it).
 
 ---
 
@@ -768,36 +1001,42 @@ AES-128 output size: `16 (IV) + ceil(N/16)*16` bytes per encrypted object/string
 | Mode | Property | Font names | Embedding |
 |---|---|---|---|
 | Standard Type1 | `StandardFontsReplace := True` | Helvetica, Times, Courier | none |
-| TrueType | `EmbeddedTTF := True` | OS-specific (see below) | subset (`EmbeddedWholeTtf = False`, default) or full TTF — see `fonts.md` §3 |
+| TrueType | `EmbeddedTTF := True` | OS-specific (see below) | subset (`EmbeddedWholeTtf = False`, default) or the whole face — see `fonts.md` §3 |
 
 **`Tagged := True` picks the mode for you:** it sets `EmbeddedTTF` and clears
 `StandardFontsReplace`, because PDF/UA allows no non-embedded base-14 face. It
 sets `EmbeddedWholeTtf := not PdfCanSubsetRetainingGids`: the faces are subset
 with retained glyph IDs, which keeps `/ToUnicode` valid — by hb-subset on
-Linux/macOS (R-12), by `CreateFontPackage` with a glyph keep list on Windows
-(R-15). Only without a subsetter (no `libharfbuzz-subset`, no `FontSub.dll`)
-is the whole face embedded. Set `EmbeddedWholeTtf := True` afterwards to force the whole face. It
-raises `ESynException` when set after the first `AddPage`, and it also widens the
-WinAnsi `/ToUnicode` CMap — previously written for PDF/A only — to tagged
-documents. Resolve font names with `GetPdfFonts` *after* setting `Tagged`.
+Linux/macOS, by `CreateFontPackage` with a glyph keep list on Windows. Only
+without a subsetter (no `libharfbuzz-subset`, no `FontSub.dll`) is the whole
+face embedded. Set `EmbeddedWholeTtf := True` afterwards to force the whole
+face. `Tagged` raises `ESynException` when set after the first `AddPage`,
+and `EPdfInvalidOperation` with an encryption that refuses
+`epContentExtraction` (PDF Encryption).
+PDF/A and tagged documents get a `/ToUnicode` CMap for every font, the
+WinAnsi one included. Resolve font names with `GetPdfFonts` *after* setting
+`Tagged`.
 
 Platform-specific TTF fonts via `GetPdfFonts(Embedded, SansFont, SerifFont, MonoFont)`
-in `mormot.pdf.types` (constants `PDF_FONT_TTF_SANS/SERIF/MONO`) — layer 1, no
-report engine needed. `GetReportFonts` and `REPORT_FONT_*` in `mormot.pdf.report`
-are aliases of them:
+in `mormot.pdf` (constants `PDF_FONT_TTF_SANS/SERIF/MONO`; `Embedded = false`
+gives the `PDF_FONT_STD_*` names) — layer 1, no report engine needed.
+`GetReportFonts` and `REPORT_FONT_*` in `mormot.pdf.report` are aliases of
+them:
 - Windows: Calibri, Cambria, Consolas
 - macOS: Trebuchet MS, Georgia, Andale Mono
+- Android: Roboto, Noto Serif, Droid Sans Mono
 - Linux: Liberation Sans, Liberation Serif, Liberation Mono
 
-Standard constants in `mormot.pdf.types.pas`: `PDF_FONT_STD_SANS` = 'Helvetica', `PDF_FONT_STD_SERIF` = 'Times', `PDF_FONT_STD_MONO` = 'Courier'.
+Standard constants in `mormot.pdf.pas`: `PDF_FONT_STD_SANS` = 'Helvetica', `PDF_FONT_STD_SERIF` = 'Times', `PDF_FONT_STD_MONO` = 'Courier'.
 
 **Calling `TPdfCanvas.SetFont` directly with a non-Latin face:** pass
 `DEFAULT_CHARSET` (1) as `ACharSet`, as `TPdfVclCanvas` does. Without it,
-Windows falls back to the document charset and exposes only the ANSI part of
-the cmap — see `fonts.md` §10. The tests use `PDF_DEFAULT_CHARSET` from
+Windows falls back to the document charset, and GDI's mapper may select
+another face than the one asked for — see `fonts.md` §10. The tests use `PDF_DEFAULT_CHARSET` from
 `test_pdf_subset`, which needs no `{$ifdef}`.
 
-`FontFallBackName` (TPdfDocument property): font substituted when a requested TrueType font is not found on the system.
+`FontFallBackName` (TPdfDocument property): the face that draws glyphs the
+current face lacks, while `UseFontFallBack` is true (the default).
 
 **CFF faces** (the CJK faces of macOS and Linux): all their text goes
 through the Type0 font (an unembedded name-keyed face keeps its Latin text in
@@ -810,32 +1049,6 @@ reader is public: `PdfCffParse(Data, Len, Info)` / `PdfFaceCffInfo(Face,
 Info)` give `TPdfCffInfo` (`Kind` pcNone/pcNameKeyed/pcCidKeyed/pcInvalid,
 `GlyphCount`, `FontName`, `Registry`/`Ordering`/`Supplement`, `Cid[]`).
 Details: `fonts.md` "CFF Faces: Type0 Only"
-
----
-
-## FPImage Bitmap Adapter (mormot.pdf.fpimage)
-
-Loads PNG/JPEG files with FPC's FPImage (non-Windows guard, FPC-only units).
-**Nothing calls it** - neither the engine nor the bridge: it is a standalone
-helper. Phase 2 keeps it as an optional FPC adapter whose `GetRawRGB` feeds a
-`TPdfImagePixels` (`ipfRgb24`, top-down); `GetJpegBytes` re-encodes, it does
-not pass a JPEG through.
-
-```pascal
-uses mormot.pdf.fpimage;
-
-var Adapter: IPdfBitmapAdapter;
-Adapter := CreatePdfBitmapAdapter;
-Adapter.LoadFromFile('photo.png');
-// width, height, raw pixels:
-W := Adapter.GetWidth;
-H := Adapter.GetHeight;
-Raw := Adapter.GetRawRGB;              // RGB24 bytes
-Jpg := Adapter.GetJpegBytes(85);      // JPEG-encoded at quality 85
-```
-
-`CreatePdfBitmapAdapter` is a plain factory: it returns a new
-`TPdfFPImageAdapter`; nothing is registered.
 
 ---
 
@@ -853,4 +1066,4 @@ X_pdf = X_px * 72 / 96
 Y_pdf = PageHeight_pt - Y_px * 72 / 96   (Y-flip)
 ```
 
-This conversion happens automatically in `TPdfVclCanvas`. In direct `TPdfCanvas` mode, convert manually.
+This conversion happens automatically in `TPdfVclCanvas`, at `ScreenLogPixels` instead of 96 when that was changed before the first page. In direct `TPdfCanvas` mode, convert manually.

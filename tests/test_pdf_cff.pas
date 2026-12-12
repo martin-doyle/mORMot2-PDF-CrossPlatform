@@ -20,6 +20,7 @@ uses
   mormot.lib.core,
   mormot.pdf,
   test_pdf_subset,      // DrawUtf8Text, PDF_DEFAULT_CHARSET
+  test_pdf_crossplatform, // TestFontFile, PdfTextShows
   pdf_inspect;          // InflatePdf
 
 type
@@ -47,7 +48,26 @@ type
     procedure EmbeddedPrograms;
     procedure UnembeddedNameKeyed;
     procedure TextStateAcrossQ;
-    procedure SystemFaceCids;
+    {$ifdef OSDARWIN}
+    procedure SystemFaceCids; // the CID-keyed face of RegisteredFaceCids, measured
+    {$endif OSDARWIN}
+    procedure RegisteredFaceCids;
+    /// the format 12 reader on every system: a glyf face served by the fake
+    // provider, which GDI would replace
+    procedure Format12CmapFace;
+    /// the format 12 reader on cmap tables built in code: the subtable
+    // selection, the clipping at U+FFFF and the rejections
+    procedure Format12CmapTables;
+    /// the format 4 reader on broken cmap tables: the directory, the arrays
+    // and the glyph array within the table, a segment ending before it starts
+    procedure Format4CmapBounds;
+    /// a format 4 segment whose idRangeOffset points at glyphIndexArray[code]:
+    // mapped through the glyph array, in the writer as in GlyphOf
+    procedure Format4CmapRangeOffset;
+    /// the widths of the glyphs past the last (advance, bearing) pair of
+    // hmtx: the advance of that pair (OpenType hmtx), in /W and TextWidth;
+    // past the end of a hmtx shorter than hhea says: the width of .notdef
+    procedure ShortHmtxWidths;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -82,6 +102,10 @@ function FakeRoutingFace: IFontFace;
 // - returns the provider before, to be put back; register the name with
 // TPdfDocument.AddTrueTypeFont(FAKE_FACE)
 function SwapInFakeFace(const Face: IFontFace): IFontProvider;
+
+/// put a provider into FontProvider which gives, for Name, a TrueType face
+// without a 'name' table - returns the provider before, to be put back
+function SwapInNamelessFace(const Name: RawUtf8): IFontProvider;
 
 
 implementation
@@ -753,8 +777,10 @@ end;
 
 procedure TPdfCffTests.SystemFaces;
 var
-  lf: TFontRequest;
   info: TPdfCffInfo;
+  sans: IFontFace;
+  {$ifndef OSWINDOWS}
+  lf: TFontRequest;
   i, diff: integer;
   identity: boolean;
 
@@ -766,29 +792,34 @@ var
     lf.Weight := 400;
     result := FontProvider.CreateFace(lf);
   end;
+  {$endif OSWINDOWS}
 
 begin
-  // a glyf face has no 'CFF ' table
-  if PdfFaceCffInfo(Face({$ifdef OSWINDOWS} 'Arial' {$else}
-       {$ifdef OSDARWIN} 'Helvetica' {$else} 'DejaVu Sans' {$endif}
-       {$endif}), info) = pcNone then
-    Check(true)
-  else
-    Check(true, 'SKIP: the glyf face resolved to a CFF face');
+  // a glyf face has no 'CFF ' table - as no face: checked to exist first -
+  // the CJK test font is CID-keyed
+  sans := TestFace(TEST_SANS);
+  if Check(sans <> nil, TEST_SANS) then
+    Check(PdfFaceCffInfo(sans, info) = pcNone, TEST_SANS);
+  Check(PdfFaceCffInfo(TestFace(TEST_CJK), info) = pcCidKeyed, TEST_CJK);
   {$ifdef OSDARWIN}
-  // the CJK face of the Mac tests: CID-keyed, 288 glyphs whose CID differs
-  Check(PdfFaceCffInfo(Face('Hiragino Sans GB'), info) = pcCidKeyed,
-    'Hiragino Sans GB');
-  CheckEqual(info.Registry, 'Adobe');
-  diff := 0;
-  for i := 0 to high(info.Cid) do
-    if info.Cid[i] <> i then
-      inc(diff);
-  CheckEqual(diff, 288, 'glyphs whose CID is not their index');
+  // the CJK face of the Mac, where installed: CID-keyed, 288 glyphs whose
+  // CID differs
+  if SystemFaceExtra(self, 'Hiragino Sans GB') then
+  begin
+    Check(PdfFaceCffInfo(Face('Hiragino Sans GB'), info) = pcCidKeyed,
+      'Hiragino Sans GB');
+    CheckEqual(info.Registry, 'Adobe');
+    diff := 0;
+    for i := 0 to high(info.Cid) do
+      if info.Cid[i] <> i then
+        inc(diff);
+    CheckEqual(diff, 288, 'glyphs whose CID is not their index');
+  end;
   {$else}
   {$ifdef OSLINUX}
   // Noto Sans CJK is Adobe-Identity-0: CID-keyed, every CID its index
-  if PdfFaceCffInfo(Face('Noto Sans CJK JP'), info) = pcCidKeyed then
+  if SystemFaceExtra(self, 'Noto Sans CJK JP') and
+     (PdfFaceCffInfo(Face('Noto Sans CJK JP'), info) = pcCidKeyed) then
   begin
     CheckEqual(info.Registry, 'Adobe');
     CheckEqual(info.Ordering, 'Identity');
@@ -797,11 +828,7 @@ begin
       if info.Cid[i] <> i then
         identity := false;
     Check(identity, 'Noto Sans CJK: the identity');
-  end
-  else
-    Check(true, 'SKIP: Noto Sans CJK JP not installed');
-  {$else}
-  Check(true, 'SKIP: no CFF system face known here');
+  end;
   {$endif OSLINUX}
   {$endif OSDARWIN}
 end;
@@ -1094,8 +1121,8 @@ begin
   Check(PosEx('THE-WHOLE-FACE', s) > 0, 'the face embedded for it');
 end;
 
-procedure TPdfCffTests.SystemFaceCids;
 {$ifdef OSDARWIN}
+procedure TPdfCffTests.SystemFaceCids;
 const
   // U+9FA6: glyph 29064 of Hiragino Sans GB, CID 30284 ($764C)
   CHAR_9FA6: RawUtf8 = {$ifdef HASCODEPAGE} #$9FA6 {$else} #$E9#$BE#$A6 {$endif};
@@ -1103,7 +1130,12 @@ var
   pdf: TPdfDocument;
   stream: TMemoryStream;
   s: RawUtf8;
+  fonts: TRawUtf8DynArray;
 begin
+  fonts := nil;
+  FontEnumerator.EnumTrueTypeFonts(fonts);
+  if FindRawUtf8(fonts, 'Hiragino Sans GB') < 0 then
+    exit; // an extra: the measured face, where installed
   stream := TMemoryStream.Create;
   try
     pdf := TPdfDocument.Create(false, 0, pdfaNone);
@@ -1129,11 +1161,82 @@ begin
   Check(PosEx('/W [30284[', s) > 0, '/W keyed by the CID');
   Check(PosEx('<764C> <9FA6>', s) > 0, '/ToUnicode keyed by the CID');
 end;
-{$else}
-begin
-  Check(true, 'SKIP: Hiragino Sans GB is a macOS face');
-end;
 {$endif OSDARWIN}
+
+procedure TPdfCffTests.RegisteredFaceCids;
+const
+  FAMILY = 'mORMot Test CJK';
+  // U+5B57: glyph 257 of the test font, CID 15364 ($3C04) - fontTools
+  CHAR_5B57: RawUtf8 = {$ifdef HASCODEPAGE} #$5B57 {$else} #$E5#$AD#$97 {$endif};
+var
+  data: RawByteString;
+  req: TFontRequest;
+  f: IFontFace;
+  info: TPdfCffInfo;
+  pdf: TPdfDocument;
+  stream: TMemoryStream;
+  s: RawUtf8;
+  i, diff: PtrInt;
+begin
+  { the CID-keyed face of SystemFaceCids on every machine: a subset of Noto
+    Sans CJK, whose glyph indexes no longer are their CIDs }
+  UnregisterFontData; // the copy EnsureTestFonts registered
+  data := StringFromFile(TestFontFile('mORMotTestCJK-Regular.otf'));
+  Check(data <> '', 'tests/fonts/mORMotTestCJK-Regular.otf found');
+  if data = '' then
+    exit;
+  try
+    CheckEqual(RegisterFontData(data), FAMILY, 'the family of the name table');
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := FAMILY;
+    req.Height := -1000;
+    req.Weight := 400;
+    req.CharSet := PDF_DEFAULT_CHARSET; // platform-backends.md: GDI substitutes
+    f := FontProvider.CreateFace(req);
+    Check(f <> nil, 'face created');
+    if f = nil then
+      exit;
+    Check(PdfFaceCffInfo(f, info) = pcCidKeyed, 'CID-keyed');
+    f := nil;
+    CheckEqual(info.Registry, 'Adobe');
+    CheckEqual(info.Ordering, 'Identity');
+    CheckEqual(info.GlyphCount, 550, 'glyphs');
+    diff := 0;
+    for i := 0 to high(info.Cid) do
+      if info.Cid[i] <> i then
+        inc(diff);
+    CheckEqual(diff, 454, 'glyphs whose CID is not their index');
+    if length(info.Cid) > 257 then
+      CheckEqual(info.Cid[257], 15364, 'the CID of U+5B57');
+    stream := TMemoryStream.Create;
+    try
+      pdf := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        pdf.CompressionMethod := cmNone;
+        pdf.EmbeddedTTF := true;
+        pdf.AddPage;
+        pdf.Canvas.SetFont(FAMILY, 12, [], PDF_DEFAULT_CHARSET);
+        DrawUtf8Text(pdf, 40, 700, CHAR_5B57);
+        pdf.SaveToStream(stream);
+      finally
+        pdf.Free;
+      end;
+      SetLength(s, stream.Size);
+      stream.Position := 0;
+      stream.Read(pointer(s)^, stream.Size);
+    finally
+      stream.Free;
+    end;
+    s := InflatePdf(s);
+    Check(PdfTextShows(s, '3C04'), 'U+5B57 drawn as CID 15364');
+    Check(not PdfTextShows(s, '0101'), 'not as glyph 257');
+    Check(PosEx('/W [15364[', s) > 0, '/W keyed by the CID');
+    Check(PosEx('<3C04> <5B57>', s) > 0, '/ToUnicode keyed by the CID');
+    Check(PosEx('/CIDFontType0C', s) > 0, 'embedded as a bare CFF');
+  finally
+    UnregisterFontData;
+  end;
+end;
 
 type
   // Shape gives one shaped run of the glyphs 41, 7, 2 - with the advances of
@@ -1317,6 +1420,20 @@ begin
   Pdf.Canvas.EndText;
 end;
 
+var
+  // the width of 'A' in the fallback font, for Type0Routing
+  RoutedFallbackWidth: single;
+
+// 'A', which the routing face lacks, measured in it and in its fallback font
+procedure DrawRoutedFallback(Pdf: TPdfDocument);
+begin
+  Pdf.FontFallBackName := TEST_SANS;
+  Pdf.Canvas.SetFont(TEST_SANS, 12, [], PDF_DEFAULT_CHARSET);
+  RoutedFallbackWidth := Pdf.Canvas.TextWidth('A');
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  RoutedWidth := Pdf.Canvas.TextWidth('A');
+end;
+
 // after Unicode text the page font is the Unicode font of the face
 procedure DrawUnicodeThenMeasure(Pdf: TPdfDocument);
 begin
@@ -1382,6 +1499,442 @@ begin
   FontProvider := TFakeProvider.Create(result, Face, FAKE_FACE);
 end;
 
+function SwapInNamelessFace(const Name: RawUtf8): IFontProvider;
+begin
+  result := FontProvider;
+  FontProvider := TFakeProvider.Create(result,
+    FakeFace([$20, $57, $69], [1, 5, 6], ''), Name);
+end;
+
+// the tables of Test Format12 - a (3,10) format 12 cmap alone - through the
+// fake provider: GDI gives another face for it, so only this way the format
+// 12 reader runs on Windows and with Delphi
+procedure TPdfCffTests.Format12CmapFace;
+const
+  TAGS: array[0..9] of RawUtf8 = (
+    'cmap', 'head', 'hhea', 'hmtx', 'maxp', 'loca', 'glyf', 'post', 'OS/2',
+    'name');
+var
+  font: RawByteString;
+
+  // the font with its one cmap record, (3,10), set to Platform, Encoding
+  procedure Draw(Platform, Encoding: integer; const Msg: string);
+  var
+    off, len: cardinal;
+    fake: TFakeFace;
+    face: IFontFace;
+    i: PtrInt;
+    table: RawByteString;
+    s, txt: RawUtf8;
+  begin
+    fake := TFakeFace.Create;
+    face := fake; // the reference owns it
+    for i := 0 to high(TAGS) do
+      if Check(SfntFindTable(font, TAGS[i], off, len), Utf8ToString(TAGS[i])) then
+      begin
+        table := copy(font, off + 1, len);
+        if TAGS[i] = 'cmap' then
+        begin
+          Check(copy(table, 3, 6) = Card16(1) + Card16(3) + Card16(10),
+            'one record, (3,10)');
+          table := copy(table, 1, 4) + Card16(Platform) + Card16(Encoding) +
+            copy(table, 9, MaxInt);
+        end;
+        fake.AddTable(TAGS[i], table);
+      end;
+    fake.Seal(#0#1#0#0);
+    FakeEmbedded := true;
+    try
+      s := FakeFacePdf(face, 'Ab c');
+    finally
+      FakeEmbedded := false;
+    end;
+    Check(TextObjectOfType0(s, txt), 'only the Type0 font selected ' + Msg);
+    Check(PosEx('<0022004300010044> Tj', txt) > 0, 'A b space c by glyph ' + Msg);
+    Check(PosEx('/FontFile2', s) > 0, 'the glyf program embedded ' + Msg);
+  end;
+
+begin
+  font := StringFromFile(TestFontFile('mORMotTestFormat12-Regular.ttf'));
+  if not Check(font <> '', 'the test font') then
+    exit;
+  Draw(3, 10, '(3,10)');
+  Draw(0, 3, '(0,3), as macOS Geneva');
+  Draw(0, 1, '(0,1), as macOS Big Caslon');
+end;
+
+// a format 12 subtable of Groups (first, last, glyph); Len: its length
+// field, 0 for the length it has
+function Format12Subtable(const Groups: array of cardinal;
+  Len: cardinal = 0): RawByteString;
+var
+  i: PtrInt;
+begin
+  if Len = 0 then
+    Len := 16 + (length(Groups) div 3) * 12;
+  result := Card16(12) + Card16(0) + Card32(Len) + Card32(0) +
+    Card32(length(Groups) div 3);
+  for i := 0 to high(Groups) do
+    result := result + Card32(Groups[i]);
+end;
+
+// a cmap table of Records (platform, encoding, index in Subtables)
+function CmapTable(const Records: array of integer;
+  const Subtables: array of RawByteString): RawByteString;
+var
+  i, n: PtrInt;
+  offs: array of cardinal;
+begin
+  n := length(Records) div 3;
+  SetLength(offs, length(Subtables));
+  if length(offs) > 0 then
+    offs[0] := 4 + n * 8;
+  for i := 1 to high(offs) do
+    offs[i] := offs[i - 1] + cardinal(length(Subtables[i - 1]));
+  result := Card16(0) + Card16(n);
+  for i := 0 to n - 1 do
+    result := result + Card16(Records[i * 3]) + Card16(Records[i * 3 + 1]) +
+      Card32(offs[Records[i * 3 + 2]]);
+  for i := 0 to high(Subtables) do
+    result := result + Subtables[i];
+end;
+
+// the cmap of a face of that table alone, as WinAnsiMissing reads it
+function CmapOf(const Table: RawByteString): TPdfTtf;
+var
+  fake: TFakeFace;
+  face: IFontFace;
+begin
+  fake := TFakeFace.Create;
+  face := fake;
+  fake.AddTable('cmap', Table);
+  result := TPdfTtf.CreateCmap(face);
+end;
+
+procedure TPdfCffTests.Format12CmapTables;
+var
+  ttf: TPdfTtf;
+  a1, a2, a3: RawByteString;
+
+  procedure Rejected(const Groups: array of cardinal; const Msg: string;
+    Len: cardinal = 0);
+  var
+    t: TPdfTtf;
+  begin
+    t := CmapOf(CmapTable([3, 10, 0], [Format12Subtable(Groups, Len)]));
+    try
+      Check(not t.HasCmap, Msg);
+    finally
+      t.Free;
+    end;
+  end;
+
+  function GlyphOfA(const Records: array of integer): integer;
+  var
+    t: TPdfTtf;
+  begin
+    t := CmapOf(CmapTable(Records, [a1, a2, a3]));
+    try
+      result := t.GlyphOf(ord('A'));
+    finally
+      t.Free;
+    end;
+  end;
+
+begin
+  // a group across U+FFFF is clipped, one beyond the BMP left out
+  ttf := CmapOf(CmapTable([0, 3, 0], [Format12Subtable(
+    [$41, $43, 10, $fff0, $1000f, 100, $1f600, $1f600, 10])]));
+  try
+    Check(ttf.HasCmap, 'read');
+    Check(ttf.NoSimpleCmap, 'no (3,1) or (3,0)');
+    Check(not ttf.Symbol, 'no symbol font');
+    if CheckEqual(length(ttf.Groups), 2, 'the BMP groups') then
+      CheckEqual(ttf.Groups[1].LastCode, $ffff, 'clipped at U+FFFF');
+    CheckEqual(ttf.GlyphOf($42), 11, 'B');
+    CheckEqual(ttf.GlyphOf($ffff), 115, 'U+FFFF');
+    CheckEqual(ttf.GlyphOf($f600), 0, 'U+F600 is not U+1F600');
+    CheckEqual(ttf.GlyphOf($1f600), 0, 'beyond the BMP');
+  finally
+    ttf.Free;
+  end;
+  // the selection: (3,10), then (0,4), then another (0,x)
+  a1 := Format12Subtable([$41, $41, 1]);
+  a2 := Format12Subtable([$41, $41, 2]);
+  a3 := Format12Subtable([$41, $41, 3]);
+  CheckEqual(GlyphOfA([0, 3, 0, 0, 4, 1, 3, 10, 2]), 3, '(3,10) first');
+  CheckEqual(GlyphOfA([3, 10, 2, 0, 4, 1, 0, 3, 0]), 3, '(3,10) first, listed first');
+  CheckEqual(GlyphOfA([0, 3, 0, 0, 4, 1]), 2, '(0,4) before (0,3)');
+  CheckEqual(GlyphOfA([0, 4, 1, 0, 3, 0]), 2, '(0,4) before (0,3), listed first');
+  CheckEqual(GlyphOfA([0, 1, 0]), 1, '(0,1) alone');
+  CheckEqual(GlyphOfA([0, 1, 0, 0, 3, 1]), 1, 'the first other (0,x)');
+  CheckEqual(GlyphOfA([0, 3, 1, 0, 1, 0]), 2, 'the first other (0,x), swapped');
+  CheckEqual(GlyphOfA([1, 0, 1, 0, 6, 0]), 1, 'not (1,0)');
+  // a (3,0) of another format leaves a symbol font a symbol font
+  ttf := CmapOf(CmapTable([3, 0, 0, 3, 10, 1], [a1, a3]));
+  try
+    CheckEqual(ttf.GlyphOf(ord('A')), 3, 'the (3,10) one');
+    Check(ttf.Symbol, 'still a symbol font');
+    Check(not ttf.NoSimpleCmap, 'a (3,0)');
+  finally
+    ttf.Free;
+  end;
+  // every group checked, beyond the BMP too
+  Rejected([$1f600, $1f600, 1, $41, $41, 2], 'not in order');
+  Rejected([$41, $45, 1, $45, $46, 10], 'overlapping');
+  Rejected([$45, $41, 1], 'last before first');
+  Rejected([$41, $42, $ffff], 'a glyph beyond 65535');
+  Rejected([$41, $41, 1, $42, $42, 2], 'more groups than its length', 28);
+  Rejected([$41, $41, 1], 'its length past the table', 1000);
+  Rejected([$41, $41, 1], 'its length below its header', 12);
+  Rejected([$1f600, $1f600, 1], 'no group in the BMP');
+end;
+
+// a format 4 subtable of Segments (start, end, delta, idRangeOffset) and
+// Glyphs, the glyphIndexArray; SegCountX2: its field, 0 for the right one
+function Format4Subtable(const Segments, Glyphs: array of integer;
+  SegCountX2: integer = 0): RawByteString;
+var
+  i, n, range, selector: PtrInt;
+  ends, starts, deltas, ranges, ids: RawByteString;
+begin
+  n := length(Segments) div 4;
+  // searchRange, entrySelector and rangeShift as the OpenType cmap states
+  // them: no reader here uses them, the table is valid all the same
+  range := 2;
+  selector := 0;
+  while range * 2 <= n * 2 do
+  begin
+    range := range * 2;
+    inc(selector);
+  end;
+  ends := '';
+  starts := '';
+  deltas := '';
+  ranges := '';
+  for i := 0 to n - 1 do
+  begin
+    starts := starts + Card16(Segments[i * 4]);
+    ends := ends + Card16(Segments[i * 4 + 1]);
+    deltas := deltas + Card16(Segments[i * 4 + 2] and $ffff);
+    ranges := ranges + Card16(Segments[i * 4 + 3]);
+  end;
+  ids := '';
+  for i := 0 to high(Glyphs) do
+    ids := ids + Card16(Glyphs[i]);
+  if SegCountX2 = 0 then
+    SegCountX2 := n * 2;
+  result := Card16(4) + Card16(16 + n * 8 + length(Glyphs) * 2) + Card16(0) +
+    Card16(SegCountX2) + Card16(range) + Card16(selector) +
+    Card16(n * 2 - range) + ends + Card16(0) + starts + deltas + ranges + ids;
+end;
+
+// a face of FakeFace's tables with Cmap as its 'cmap'
+function FakeFaceOfCmap(const Cmap: RawByteString): IFontFace;
+var
+  fake: TFakeFace;
+begin
+  fake := TFakeFace.Create;
+  result := fake;
+  fake.AddTable('cmap', Cmap);
+  fake.AddTable('head', FakeHead);
+  fake.AddTable('hhea', FakeHhea);
+  fake.AddTable('hmtx', FakeHmtx);
+  fake.AddTable('maxp', FakeMaxp);
+  fake.Seal(#0#1#0#0);
+end;
+
+procedure TPdfCffTests.Format4CmapBounds;
+const
+  // U+0100 U+0101: out of WinAnsi, so through the Unicode font of the face
+  TWO_CHARS: RawUtf8 = {$ifdef HASCODEPAGE} #$0100#$0101 {$else} #$C4#$80#$C4#$81 {$endif};
+var
+  ttf: TPdfTtf;
+  sub, table: RawByteString;
+  s: RawUtf8;
+
+  function Read(const Table: RawByteString): boolean;
+  var
+    t: TPdfTtf;
+  begin
+    t := CmapOf(Table);
+    try
+      result := t.HasCmap;
+    finally
+      t.Free;
+    end;
+  end;
+
+begin
+  { only the start of the subtable was checked against the table: not the
+    directory, the format 4 header and arrays, nor the glyph array in
+    TPdfTtf.Create; a segment ending before its start made the count of the
+    codes negative (synopse/mORMot2#673, row 14) }
+  sub := Format4Subtable([$100, $101, 2 - $100, 0, $ffff, $ffff, 1, 0], []);
+  Check(Read(CmapTable([3, 1, 0], [sub])), 'a sane table');
+  // a directory of 50 records in a table of one: its first, sane record
+  // is not read either, as LoadCmap12 does
+  table := CmapTable([3, 1, 0], [sub]);
+  table := Card16(0) + Card16(50) + copy(table, 5, MaxInt);
+  Check(not Read(table), 'a directory past the table');
+  Check(not Read(CmapTable([3, 1, 0], [Card16(4)])), 'a header past the table');
+  Check(not Read(#0), 'a table of one byte');
+  // the table's own length, not that of the words read: 45 bytes, the
+  // subtable at the odd offset 13
+  table := Card16(0) + Card16(1) + Card16(3) + Card16(1) + Card32(13) + #0 + sub;
+  ttf := CmapOf(table);
+  try
+    Check(ttf.HasCmap, 'a table of odd length, at an odd offset');
+    CheckEqual(ttf.GlyphOf($101), 3, 'its glyphs');
+  finally
+    ttf.Free;
+  end;
+  Check(not Read(CmapTable([3, 1, 0], [Format4Subtable(
+    [$100, $101, 2 - $100, 0, $ffff, $ffff, 1, 0], [], 200)])),
+    'arrays past the table');
+  // U+0100 reads glyphIndexArray[-2] - idRangeOffset[1] - in the table,
+  // before the glyph array: the word there, 4, as GDI maps it (it was 0);
+  // U+0101 its glyphIndexArray[0]
+  sub := Format4Subtable([$100, $100, 0, 2, $101, $101, 0, 4,
+    $ffff, $ffff, 1, 0], [5]);
+  ttf := CmapOf(CmapTable([3, 1, 0], [sub]));
+  try
+    CheckEqual(ttf.GlyphOf($100), 4, 'GlyphOf: before the glyph array');
+    CheckEqual(ttf.GlyphOf($101), 5, 'GlyphOf: in the glyph array');
+  finally
+    ttf.Free;
+  end;
+  // a glyph word cut at the end of the table: not completed by the pad
+  table := CmapTable([3, 1, 0], [Format4Subtable([$101, $101, 0, 4,
+    $ffff, $ffff, 1, 0], [$0500])]);
+  ttf := CmapOf(copy(table, 1, length(table) - 1));
+  try
+    CheckEqual(ttf.GlyphOf($101), 0, 'GlyphOf: half a glyph word');
+  finally
+    ttf.Free;
+  end;
+  s := FakeFacePdf(FakeFaceOfCmap(CmapTable([3, 1, 0], [sub])), TWO_CHARS);
+  Check(PosEx('<0005>', s) > 0, 'U+0101 drawn');
+  Check(PosEx('<00040005>', s) > 0, 'U+0100 drawn by idRangeOffset[1]');
+  // a segment U+0160..U+0150: no code, not a count of -15
+  sub := Format4Subtable([$100, $101, 2 - $100, 0, $160, $150, 0, 0,
+    $ffff, $ffff, 1, 0], []);
+  s := FakeFacePdf(FakeFaceOfCmap(CmapTable([3, 1, 0], [sub])), TWO_CHARS);
+  Check(PosEx('<00020003>', s) > 0, 'drawn after a broken segment');
+end;
+
+procedure TPdfCffTests.Format4CmapRangeOffset;
+const
+  // U+0100 U+0101: out of WinAnsi, so through the Unicode font of the face
+  TWO_CHARS: RawUtf8 = {$ifdef HASCODEPAGE} #$0100#$0101 {$else} #$C4#$80#$C4#$81 {$endif};
+var
+  ttf: TPdfTtf;
+  ids: array of integer;
+  sub: RawByteString;
+  s: RawUtf8;
+begin
+  // segment 0 of 2, U+0100..U+0101, idRangeOffset 2 * ($100 + 2): its
+  // index into glyphIndexArray is the code itself, its offset sum 0
+  SetLength(ids, $102);
+  ids[$100] := 5;
+  ids[$101] := 6;
+  sub := Format4Subtable([$100, $101, 0, 2 * ($100 + 2),
+    $ffff, $ffff, 1, 0], ids);
+  ttf := CmapOf(CmapTable([3, 1, 0], [sub]));
+  try
+    CheckEqual(ttf.GlyphOf($100), 5, 'GlyphOf U+0100');
+    CheckEqual(ttf.GlyphOf($101), 6, 'GlyphOf U+0101');
+  finally
+    ttf.Free;
+  end;
+  s := FakeFacePdf(FakeFaceOfCmap(CmapTable([3, 1, 0], [sub])), TWO_CHARS);
+  Check(PosEx('<00050006>', s) > 0, 'drawn through the glyph array');
+end;
+
+// Test Format12 with hmtx cut after glyph 66: glyph 67 ('b') is the first
+// past the last pair, 68 ('c') the next - both have the advance of 66; and
+// a hmtx shorter than its hhea says: 'b' and 'c' past its end get the
+// width of .notdef, not the zero word GetTtfData() adds after the table
+procedure TPdfCffTests.ShortHmtxWidths;
+const
+  TAGS: array[0..9] of RawUtf8 = (
+    'cmap', 'head', 'hhea', 'hmtx', 'maxp', 'loca', 'glyf', 'post', 'OS/2',
+    'name');
+  PAIRS = 67;
+var
+  font, hmtx: RawByteString;
+  off, len: cardinal;
+  glyphs: PtrInt;
+
+  // /W of 'bc' with hhea stating Metrics pairs and hmtx as Table
+  function WidthsOf(Metrics: integer; const Table: RawByteString;
+    out Width: double): RawUtf8;
+  var
+    fake: TFakeFace;
+    face: IFontFace;
+    i: PtrInt;
+    t: RawByteString;
+    s: RawUtf8;
+  begin
+    fake := TFakeFace.Create;
+    face := fake; // the reference owns it
+    for i := 0 to high(TAGS) do
+      if Check(SfntFindTable(font, TAGS[i], off, len), Utf8ToString(TAGS[i])) then
+      begin
+        t := copy(font, off + 1, len);
+        if TAGS[i] = 'hhea' then
+          t := copy(t, 1, 34) + Card16(Metrics)
+        else if TAGS[i] = 'hmtx' then
+          t := Table;
+        fake.AddTable(TAGS[i], t);
+      end;
+    fake.Seal(#0#1#0#0);
+    RoutedText := 'bc';
+    RoutedNextLine := false;
+    RoutedWordSpace := 0;
+    RoutedWidth := 0;
+    FakeEmbedded := true;
+    try
+      s := FakeFacePdf(face, '', nil, DrawRouted);
+    finally
+      FakeEmbedded := false;
+    end;
+    Width := RoutedWidth;
+    i := PosEx('/W [', s);
+    result := copy(s, i, PosEx(']]', s, i) + 2 - i);
+  end;
+
+var
+  table: RawByteString;
+  i: PtrInt;
+  w: RawUtf8;
+  width: double;
+  last: integer;
+begin
+  font := StringFromFile(TestFontFile('mORMotTestFormat12-Regular.ttf'));
+  if not Check(font <> '', 'the test font') or
+     not Check(SfntFindTable(font, 'hmtx', off, len), 'hmtx') then
+    exit;
+  hmtx := copy(font, off + 1, len);
+  glyphs := len div 4; // the font has one pair per glyph
+  last := ord(hmtx[(PAIRS - 1) * 4 + 1]) shl 8 + ord(hmtx[(PAIRS - 1) * 4 + 2]);
+  CheckEqual(last, 561, 'the advance of glyph 66');
+  CheckEqual(ord(hmtx[1]) shl 8 + ord(hmtx[2]), 600, 'the advance of .notdef');
+  // the pairs up to 66, then the bearings of the others
+  table := copy(hmtx, 1, PAIRS * 4);
+  for i := PAIRS to glyphs - 1 do
+    table := table + copy(hmtx, i * 4 + 3, 2);
+  w := WidthsOf(PAIRS, table, width);
+  Check(PosEx('67[561 561]', w) > 0,
+    'b and c with the advance of 66 in /W: ' + Utf8ToString(w));
+  CheckSame(width, 2 * 561 * 12 / 1000, 1E-4, 'TextWidth with that advance');
+  // hhea says every glyph has a pair, hmtx ends after glyph 66
+  w := WidthsOf(glyphs, copy(hmtx, 1, PAIRS * 4), width);
+  Check(PosEx('67[600 600]', w) > 0,
+    'b and c past the end of hmtx with the width of .notdef: ' + Utf8ToString(w));
+  CheckSame(width, 2 * 600 * 12 / 1000, 1E-4, 'TextWidth with that width');
+end;
+
 procedure TPdfCffTests.Type0Routing;
 var
   face: IFontFace;
@@ -1440,6 +1993,15 @@ begin
     [1, 5, 6, 7, 2, 3, 7, 41], ''), '', nil, DrawUnicodeThenMeasure);
   CheckSame(RoutedWidth, (440 + 400 + 340 + 440 + 400) * 12 / 1000, 1E-4,
     'TextWidth on the Unicode font');
+  // a WinAnsi character the CFF face lacks is drawn by the fallback font:
+  // TextWidth measures it there - it gave 0 (Fable, on Martin's #53 note)
+  Check(EnsureTestFonts, 'the test fonts registered');
+  RoutedWidth := 0;
+  RoutedFallbackWidth := 0;
+  FakeFacePdf(face, '', nil, DrawRoutedFallback);
+  Check((RoutedFallbackWidth > 0) and
+        (abs(RoutedWidth - RoutedFallbackWidth) < 1E-4),
+    'a character the CFF face lacks: measured in the fallback font');
 end;
 
 procedure TPdfCffTests.WinAnsiFontNotWritten;

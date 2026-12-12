@@ -1,7 +1,7 @@
 # mORMot2 PDF Cross-Platform — Agent Reference
 
 Cross-platform PDF and report engine for Windows, Linux and macOS, based on mORMot2.
-The original document (`reference/mormot.ui.pdf.pas`) was Windows/GDI-only; this project abstracts all platform calls behind interfaces.
+The original, the trunk's `src/ui/mormot.ui.pdf.pas`, is Windows/GDI-only; this project abstracts all platform calls behind interfaces.
 
 ---
 
@@ -9,13 +9,13 @@ The original document (`reference/mormot.ui.pdf.pas`) was Windows/GDI-only; this
 
 **RULE: Read the relevant skill file(s) BEFORE doing anything else — before reading source files, before searching, before planning.**
 
-Skills contain complete, distilled API and architectural knowledge. The main source files are very large (mormot.pdf.pas is 11,800+ lines, mormot.pdf.canvas.pas 3,000+, mormot.pdf.report.pas 2,900+); reading them without necessity wastes context and time.
+Skills contain complete, distilled API and architectural knowledge. The main source files are very large (mormot.pdf.pas is 13,000+ lines, mormot.pdf.canvas.pas 3,900+, mormot.pdf.report.pas 3,000+); reading them without necessity wastes context and time.
 
 | Skill | When to use |
 |---|---|
-| `.claude/skills/pdf-engine.md` | TPdfDocument, TPdfDocumentVcl, TPdfCanvas — full API, enums, encryption, FPImage |
+| `.claude/skills/pdf-engine.md` | TPdfDocument, TPdfDocumentVcl, TPdfCanvas — full API, enums, encryption |
 | `.claude/skills/report-engine.md` | TGDIPages — all methods, tables, command recording, global helpers |
-| `.claude/skills/platform-backends.md` | IFontProvider/Enumerator/DC, optional IFontShaper/IFontSubsetter (mormot.lib.core) — interfaces, backends, data types |
+| `.claude/skills/platform-backends.md` | IFontProvider, IFontFace, IFontEnumerator, optional IFontShaper/IFontSubsetter (mormot.lib.core) — interfaces, backends, registration, the shaping switch |
 | `.claude/skills/call-graph.md` | Execution paths: registration → rendering → serialization (font lifecycle 4a–4d, image, bookmarks) |
 | `.claude/skills/fonts.md` | Font handling deep reference: dual-instance model, CMAP loading, text rendering chains, RTL/Arabic |
 
@@ -44,14 +44,12 @@ All files under `src/` require justification and user approval before reading.
 | File | Purpose | Status |
 |---|---|---|
 | `src/pdf/mormot.pdf.pas` | PDF engine (cross-platform) | Production |
-| `src/pdf/mormot.pdf.report.pas` | Report engine (`TGDIPages`) - R-28 Phase 4 | Production |
+| `src/pdf/mormot.pdf.report.pas` | Report engine (`TGDIPages`) | Production |
 | `src/pdf/mormot.pdf.report.preview.pas` | Preview window and printing for `TGDIPages` (LCL) | Production |
-| `src/pdf/mormot.pdf.canvas.pas` | VCL/LCL adapter: the TCanvas bridge (`TPdfDocumentVcl`, `TPdfVclCanvas`), `TBitmap`/`TGraphic` images; `TPdfDocumentGdi`, `RenderMetaFile`, printer helpers (Windows) - R-28 Phase 2 | Production |
-| `src/pdf/mormot.pdf.types.pas` | PDF types; former font type names as aliases of mormot.lib.core | Production |
+| `src/pdf/mormot.pdf.canvas.pas` | VCL/LCL adapter: the TCanvas bridge (`TPdfDocumentVcl`, `TPdfVclCanvas`), `TBitmap`/`TGraphic` images; `TPdfDocumentGdi`, `RenderMetaFile`, printer helpers (Windows) | Production |
 | mORMot2 `src/lib/mormot.lib.uniscribe.pas` | GDI backend (Windows), Uniscribe shaper and FontSub subsetter, beside their bindings | Production |
 | mORMot2 `src/lib/mormot.lib.freetype.pas` | FreeType2 backend (POSIX) | Production |
 | mORMot2 `src/lib/mormot.lib.harfbuzz.pas` | HarfBuzz shaper (RTL/complex scripts) and hb-subset subsetter (R-12) | Production |
-| `src/pdf/mormot.pdf.fpimage.pas` | FPImage bitmap adapter | Production |
 
 ## File Structure
 
@@ -61,13 +59,10 @@ src/
     mormot.pdf.pas              PDF objects, TPdfDocument, TPdfCanvas - no VCL/LCL
     mormot.pdf.canvas.pas       TCanvas bridge (TPdfDocumentVcl), TBitmap/TGraphic images, TPdfDocumentGdi and EMF (Windows)
     mormot.pdf.defines.inc      the USE_* switches of mormot.pdf and mormot.pdf.canvas
-    mormot.pdf.types.pas        PDF types, aliases of the mormot.lib.core font types
-    mormot.pdf.fpimage.pas      Bitmap embedding (FPImage)
     mormot.pdf.report.pas       TGDIPages — layout engine, no forms or printer
     mormot.pdf.report.preview.pas ShowReportPreview, PrintReport (LCL)
-  core/                         copies of trunk units
-    mormot.ui.core.pas          UI helper functions   } the trunk's units of mORMot2 src/ui (only the include path differs),
-    mormot.ui.gdiplus.pas       GDI+ support (Windows) } which is not on the search path
+  (mormot.ui.core and mormot.ui.gdiplus come from mORMot2's src/ui, on the
+   search path of every project with the TCanvas bridge)
   (the backends are mORMot2 units in src/lib: mormot.lib.uniscribe on Windows
    (GDI), mormot.lib.freetype and mormot.lib.harfbuzz - shaper and subsetter,
    each library optional - on POSIX)
@@ -84,7 +79,7 @@ examples/
   (each demo folder carries a short README.md; the source header of its .lpr
    (`layer1_demo`: .dpr) says the same thing in two sentences)
 tests/
-  test_runner.lpr              runs every suite below (green on this branch after the merge of main with #41: 921 assertions on Windows with FPC and Delphi 7, with the CJK and symbol faces of Windows 11, 868 on Linux, 895 on macOS - Delphi 13 and Delphi 2010 not measured since; on main: 851 on Windows with FPC, Delphi 13 and Delphi 7 - Delphi 2010 last measured at 779 (#33); 825 on macOS with Geeza Pro, Hiragino Sans GB and Helvetica, 798 on Linux with fonts-noto-cjk — the rest are skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
+  test_runner.lpr              runs every suite below (green: 1947 assertions on Windows with FPC 3.3.1, FPC 3.2.2 Win32 and Win64, Delphi 7 and Delphi 13 - Delphi 2010 is not measured on every change; 1999 on macOS, 1958 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
   test_defines.inc             PDF_HASVCLCANVAS: the TCanvas bridge suites (all compilers since R-20)
   build_delphi7.bat            dcc32 build of one project (R-19)
   build_delphi2010.bat         the same with Delphi 2010, warnings on (R-25, Unicode Delphi)
@@ -103,23 +98,18 @@ tests/
   test_pdf_cff.pas             the CFF reader on tables built in code, and every CFF path through a synthetic face swapped into FontProvider (codes, /W, /ToUnicode, routing, word spacing, programs, names)
   test_pdf_images.pas          golden files of the image paths (raw pixels on every compiler; TBitmap formats, reuse, color key, JPEG) and of EMF (TPdfDocumentGdi, RenderMetaFile; Windows)
   test_report_golden.pas       the same for TGDIPages (layer 3)
+  fonts/                       test fonts the tests register (RegisterFontData): renamed OFL subsets of Noto (Latin, Arabic, CJK, symbol, a (0,3) cmap only, a format 12 cmap only, a collection, a fixed-pitch face with made-up advances) and an Apache 2.0 subset of Droid Sans Fallback (CJK with TrueType outlines), their licences, sources and generator
   test_coordinates.pas         page geometry
   test_report_coordinates.pas  report geometry
-reference/
-  mormot.ui.pdf.pas   Original Windows/GDI file (12,514 lines, reference only)
 docs/
   DEMOS.md            Learning path: the 8 demos step by step
   API_REFERENCE.md    TCanvas methods, TReportFormat, TTableLayout
   ROADMAP.md          Open work in detail, completed work as one line each
   REFACTORING.md      mORMot Refactoring: integration into the trunk as src/pdf (R-28)
+  MIGRATION.md        For users of the trunk's mormot.ui.pdf/mormot.ui.report: units, calls, what changed
   CI.md               GitHub Actions for FPC/Lazarus: rule, install options, this project's jobs (R-24)
 CHANGELOG.md          Released versions; a release's entry is written from ROADMAP "To Announce", the one list of user-visible changes
-.claude/skills/
-  pdf-engine.md       TPdfDocument, TPdfDocumentVcl, TPdfCanvas — full API, enums, encryption, FPImage
-  report-engine.md    TGDIPages — all methods, tables, command recording, global helpers
-  platform-backends.md IFontProvider/Enumerator/DC, IFontShaper/IFontSubsetter — interfaces, backends, registration, the shaping switch
-  call-graph.md       Complete call graph: font lifecycle (4a–4d), rendering, image, bookmarks
-  fonts.md            Font handling deep reference: dual-instance model, CMAP loading, text rendering chains, RTL/Arabic
+.claude/skills/      the skill files: see "Skills — Mandatory First Step"
 ```
 
 ## Architecture
@@ -195,7 +185,7 @@ fonts. The faces are subset on every platform — `libharfbuzz-subset` on
 Linux/macOS, `CreateFontPackage` with a glyph keep list on Windows (R-15) —
 both keeping glyph IDs, so `/ToUnicode` stays valid. Both
 have to be set **before the first page is drawn** — the font flags decide which
-metrics the layout is measured with — and both raise `ESynException` if set later.
+metrics the layout is measured with — and both raise `ESynException` if set later (`EPdfReport`, its descendant, from the report).
 
 Full details including dual-instance model, CMAP loading, text rendering chains, and RTL/Arabic limitations: `.claude/skills/fonts.md`
 
@@ -252,10 +242,23 @@ Details on interfaces and registration: `.claude/skills/platform-backends.md`
     the compiler: `PDF_HASVCLCANVAS` (tests/test_defines.inc), not `FPC`.
     Compiler switches come from `{$I mormot.defines.inc}`, never from a bare
     `{$mode delphi}` (roadmap R-21)
+  - **Delphi 7:** its `TCanvas` drawing methods are static, so the bridge
+    reintroduces them (`PDF_CANVASVIRTUAL` off): draw through a
+    `TPdfVclCanvas` reference - `VclCanvas` has that type,
+    `RenderPageToCanvas` casts. Text beyond ASCII goes through `TextOutUtf8`
+    from a `RawUtf8` constant: `TextOut` reads Delphi 7's `string` as ANSI. A
+    console program needs `{$APPTYPE CONSOLE}` after the `mormot.defines.inc`
+    include: dcc32 makes a GUI executable without it, where `WriteLn` raises
+    I/O error 105
   - a `raise` inside `try..finally` of a function makes Delphi 7 and 2010
     warn W1035 (result undefined) though every path sets it: raise through
     `ESynException.RaiseU`/`RaiseUtf8`, a call, rather than add a
     `result := nil` that Delphi 13 reports as H2077
+  - **FPC 3.2.2 on Win32:** a `+` that joins a string of code page
+    65535 (`FastSetRawByteString`, `TPdfWrite.ToPdfString`, a `copy` of
+    either) with one of another code page drops the 65535 operand: text
+    that is joined later is made with `FastSetString`, bytes
+    are joined with `Append`
 - `RawUtf8` instead of `string` for internal strings
 - **No non-ASCII in string literals** — in `src/`, demos and tests: FPC
   converts such a literal under `{$CODEPAGE UTF8}` (R-21: a default parameter
@@ -272,7 +275,37 @@ Details on interfaces and registration: `.claude/skills/platform-backends.md`
   numbers as `RawByteString`, never from `#$8B` literals or `StringOfChar`
 - No blank lines between `begin`/`end` blocks
 - Interfaces with reference counting (`TInterfacedObject`)
-- Error handling via `ESynException`
+- **The mORMot2 source form — binding** (checked against the trunk's own
+  code): new and changed code follows it, the
+  existing code is brought to it in the formatting PRs (`docs/REFACTORING.md`,
+  "formatting"):
+  - **unit head:** a `///` line saying what the unit is, then
+    `// - this unit is a part of the Open Source Synopse mORMot framework 2,`
+    `// licensed under a MPL/GPL/LGPL three license - see LICENSE.md` - in
+    every unit and program, tests and demos too
+  - **overview block** under the `unit` line: `{ ***** … ***** }` naming the
+    sections of the unit
+  - **section banners** in interface and implementation:
+    `{ ************ Section Name }` - a space after the brace, as the trunk
+    writes them
+  - **`///` documentation** for everything public: types, routines,
+    methods, properties, constants; `// -` lines for the details
+  - **`f` prefix for fields**; no prefix required for parameters: the
+    trunk writes most of them without one (`Data`, `Len`; about 85% in the
+    interfaces of `src/core`), some with `a`
+  - **exceptions only of `ESynException`** or a class derived from it,
+    raised through `ESynException.RaiseU`/`RaiseUtf8` or `Create`; never
+    `Exception`, `EAbort` or another RTL class
+  - **no `with`** - stricter than the trunk, which has 469 outside
+    comments and strings in `src/core`, `lib`, `net` and `orm`: a `with`
+    hides which object a name belongs to, and a field added later changes
+    what the code means without a compiler message
+  - **`git blame`**: GitHub skips the commits that only reformat; to
+    make a local `git blame` skip them too, run
+    `git config blame.ignoreRevsFile .git-blame-ignore-revs`
+  - **CRLF line endings** in the working copy (`core.autocrlf` keeps the
+    index of this repository LF; the trunk stores CRLF - the units are
+    converted when they move there)
 - No RTTI where avoidable
 - **Comments: short, the why only.** A source comment says in a line or two
   why the code is as it is, so nobody removes what looks redundant. While a
@@ -330,6 +363,13 @@ bin\d2010\test_runner\test_runner.exe --noenter
 On Windows every test runner waits for Enter at the end unless it gets a
 parameter — pass `--noenter` when it runs unattended.
 
+**System faces.** The font tests run on the test fonts everywhere; a test
+that also needs a typical face of the OS (YaHei, Hiragino, Geeza Pro, Noto
+CJK...) runs where it is installed and is reported as skipped where not.
+`test_runner --require-fonts` makes a missing one of this OS's list
+(`REQUIRED_SYSTEM_FACES`, `tests/test_pdf_crossplatform.pas`) a failure -
+for a check session, not for CI.
+
 **Golden files.** `test_runner --golden-record` writes this machine's baseline
 to `golden/<os>_<cpu>_<compiler>/` next to the executable (not versioned:
 embedded faces depend on the fonts installed); a normal run compares against
@@ -366,49 +406,38 @@ itself is in each demo's `uReport.pas`; the form only passes its options.
 
 ## Open Items
 
-- **mORMot Refactoring** (R-28, in progress): before any step of it, read
-  `docs/REFACTORING.md` — its rules apply on top of this file
-- **Font subsetting**: default (`EmbeddedWholeTtf = False`) on all platforms, two implementations, both keeping the original glyph IDs and therefore safe for CJK, shaped Arabic and tagged output. **Linux/macOS** (R-12): `IFontSubsetter` (`mormot.lib.core`) implemented by `mormot.lib.harfbuzz` (`libharfbuzz-subset`); 97–99.5% smaller PDFs. **Windows** (R-15): `IFontSubsetter` implemented by `mormot.lib.uniscribe` (`CreateFontPackage` with a glyph keep list, `TTFCFP_FLAGS_GLYPHLIST`; the face of a `.ttc` found from the bytes) - one path through `FontSubsetter` on every platform since R-28 Phase 1 W2. The whole face is embedded instead for PDF/A-1 (no `/CIDSet`), for symbol fonts on POSIX (R-15b) and when `libharfbuzz-subset` is missing. See `.claude/skills/fonts.md` §3, §9
-- **CFF faces: Type0 only** (R-15c, then the CFF series of R-28): a CFF face draws all its text through its Type0 font as a `CIDFontType0` - the codes of a CID-keyed face are its CIDs, not glyph indexes; it is embedded as its bare CFF (`/FontFile3 /Subtype /CIDFontType0C`), a name-keyed one as an OpenType font file (PDF 1.6, by the header or the catalog `/Version`; not PDF/A-1); its WinAnsi font is internal and not written. An unembedded name-keyed face keeps its Latin text in the simple font. `glyf` goes to `/FontFile2`. Embedding CFF in `/FontFile2` is a spec violation (ISO 32000-1 9.9). See `.claude/skills/fonts.md` "CFF Faces: Type0 Only"
-- **RTL / Arabic text**: one switch, `UseUniscribe` — HarfBuzz delivers correct ligatures on Linux/macOS, Windows uses Uniscribe; `RightToLeftText` is the direction only — see `.claude/skills/fonts.md` §10
-- **Testing RTL**: Linux fonts (Noto Naskh Arabic) resolve shaped glyphs through the CMAP, so they never exercise the shaper's own advance path. Validate RTL work against a font without Arabic presentation forms — see `.claude/skills/fonts.md` §10
-- **TTC collections**: only face index 0 is reachable; `TFontFileMap` (`mormot.lib.freetype`) has no face index, so the other faces of a `.ttc` cannot be selected by name
-- **EMF/MetaFile**: Windows-only (`TPdfDocumentGdi`, `mormot.pdf.canvas`), not portable
-- **GDI+/gradient fills**: Windows-only via EMF
-- **Table pagination**: no row break within a cell (roadmap R-10)
-- **Symbol fonts on POSIX**: excluded from subsetting, the whole face is embedded (roadmap R-15b); `TestSubsetSymbolFont` covers both sides where Wingdings, Webdings or Symbol is installed (Windows: subset by FontSub; macOS: Symbol embedded whole), no demo
-- **PDF/A** (R-17): A-3U + PDF/UA-1, A-3A (tagged) and A-3B verified on all three platforms with veraPDF, Mustang and PAC; A-1 and A-2 implemented, unverified. Pass the level to the constructor — the `PdfA` setter calls `NewDoc`. A levels need `Tagged := True`. With PDF/A + Tagged the engine describes `pdfuaid` in the XMP extension schemas, inside the caller's `<pdfaExtension:schemas><rdf:Bag>` if `PdfAMetadaExtension` has one — keep that single list
-- **E-invoices**: the engine writes the PDF/A-3 container (`CreateFileAttachmentFrom` + `PdfMetadataFacturX`; in `TGDIPages` `AddExportPdfAttachment` + `ExportPdfMetadataExtension`) and never generates or validates invoice XML. Scope is B2B (ZUGFeRD/Factur-X profile EN 16931); invoices to German authorities are pure XML and out of scope. Sample data only under the licence of this project (mORMot's MPL/GPL/LGPL)
-- **Charts**: out of scope — no chart engine, as no invoice XML. A chart is an
-  image from a chart library in a `Figure` with `/Alt`, its values as a table
-  besides. `layer1_demo`'s figure is deliberately a set of shapes, not a
-  chart. A chart example only on request (ROADMAP "Charts")
-- **Links in tagged output** (R-29, branch `feature/invoice-demo`): `psrLink`; a `CreateHyperLink` inside a `Link` element becomes its `OBJR` kid, with `/StructParent`, `/Contents` and `/Tabs /S`. `TGDIPages.DrawLink` writes a real link. A link annotation outside a `Link` element fails veraPDF `ua1` — see `.claude/skills/pdf-engine.md` (Links)
-- **Delphi** (R-19, R-21, R-23, R-25, R-27 done; R-20 steps 1–6 done): layer 1,
-  the TCanvas bridge and the `TGDIPages` core build on Delphi 7 and Delphi
-  2010 (Unicode Delphi), Win32; `test_runner` green on Delphi 7 (counts: the
-  test list above; Delphi 2010 last measured at 779/779, #33). All six console
-  demos and the `--export` of the two GUI demos build and give the same PDF as
-  FPC (the GUI demos build their report in `uReport.pas`, without a form);
-  PAC 2024 and veraPDF pass the files of both compilers. Open: the preview and
-  the demo windows (R-20 steps 7, 8). Delphi 13 (R-27): `test_runner`
-  green on Win32, Win64, Linux64 and Android64 — on Linux/Android layer 1
-  and the backends only, Delphi has no VCL there (`USE_GRAPHICS_UNIT` off,
-  no `TBitmap` images).
-  Delphi 7's `TCanvas` drawing methods are static: the bridge reintroduces
-  them (`PDF_CANVASVIRTUAL` off), so draw through a `TPdfVclCanvas`
-  reference — `VclCanvas` has that type, `RenderPageToCanvas` casts. Text
-  beyond ASCII goes through `TextOutUtf8` from a `RawUtf8` constant (see the
-  literal rule in Coding Conventions): `TextOut` reads Delphi 7's `string` as
-  ANSI. A console program needs `{$APPTYPE CONSOLE}` after the
-  `mormot.defines.inc` include: FPC's project makes a console executable,
-  dcc32 a GUI one without it, where `WriteLn` raises I/O error 105. Never put
-  `mORMot2/src/ui` on a Delphi search path: its `mormot.ui.core` and
-  `mormot.ui.gdiplus` have the names of our copies in `src/core`, and it
-  holds the original `mormot.ui.pdf`/`report`
+What is open, one line each; the detail is in `docs/ROADMAP.md`, the
+knowledge in the skills.
 
-Current verification status per platform, and the open items in detail:
-`docs/ROADMAP.md`
+- **mORMot Refactoring** (R-28): before any step of it, read
+  `docs/REFACTORING.md` - its rules apply on top of this file
+- **Delphi preview and demo windows** (R-20 steps 7-8): Delphi 7, 2010 and 13
+  build layer 1, the TCanvas bridge and the `TGDIPages` core (on Linux64 and
+  Android64 layer 1 only: no VCL), not the preview
+- **Table pagination:** no row break within a cell (R-10)
+- **Symbol fonts on POSIX:** embedded whole, not subset (R-15b)
+- **TTC collections:** FreeType's lookup by name reaches only face 0 of a
+  system `.ttc` (R-11); a registered collection takes a face index, and
+  Windows resolves every face
+- **Links in tagged output** (R-29 item 7, branch `feature/invoice-demo`):
+  `psrLink`; a `CreateHyperLink` inside a `Link` element becomes its `OBJR`
+  kid, with `/StructParent`, `/Contents` and `/Tabs /S`, and
+  `TGDIPages.DrawLink` writes a real link. A link annotation outside a `Link`
+  element fails veraPDF `ua1` - see `.claude/skills/pdf-engine.md` (Links)
+- **Text above U+FFFF:** each surrogate drawn as `.notdef`, a raise under
+  PDF/A (R-32)
+- **PDF/A-1 and A-2:** implemented, not verified (ROADMAP "V"); A-3U with
+  PDF/UA-1, A-3A and A-3B are
+- **Out of scope:** invoice XML - the engine writes the PDF/A-3 container,
+  never the XML (`docs/DEMOS.md`, `zugferd_demo`), and sample invoice data
+  only under this project's licence (mORMot's MPL/GPL/LGPL); a chart engine (ROADMAP
+  "Charts"); EMF and GDI+ outside Windows (ROADMAP "EMF/MetaFile")
+
+Before RTL work read `fonts.md` on testing it: validate against `mORMot Test
+Arabic` (`tests/fonts`), not a system face whose cmap holds the presentation
+forms: there most widths come from `hmtx` through the cmap, and the width
+registration of GSUB-only glyphs by glyph index runs only for the few glyphs
+the cmap does not reach.
 
 ## Dependencies
 

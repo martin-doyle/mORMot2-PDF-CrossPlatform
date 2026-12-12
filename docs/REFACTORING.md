@@ -80,10 +80,12 @@ session (Windows: per compiler) does exactly this:
    step removed or moved a unit, its compiled leftovers go first (`.ppu`,
    `.o` in the projects' `lib/<cpu-os>/`, `.dcu` in `bin/d7|d2010/*/dcu/`):
    `-B` keeps them, and a stale one can be linked instead of the new unit.
-   `lazbuild` warns `Duplicate unit ... orphaned ppu` then. Never compile
-   the `mormot2ui` package while `src/core` holds copies of `mormot.ui.*`: no
-   project needs it, and it writes `mormot.ui.pdf`, `.core` and `.gdiplus`
-   into the output folder it shares with `mormot2`
+   `lazbuild` warns `Duplicate unit ... orphaned ppu` then. No project
+   needs the `mormot2ui` package: the projects find `mormot.ui.core` and
+   `.gdiplus` in mORMot2's `src/ui` by path (`$PkgDir(mormot2)/../../src/ui`
+   in the `.lpi`, `%MORMOT2%\src\ui` for Delphi), and the package would write
+   the trunk's `mormot.ui.pdf` into the output folder it shares with
+   `mormot2`
 3. `test_runner`: the expected count, no failure. At a baseline also
    `test_runner --golden-record`; at a step, the plain run compares
 4. `pdfcheck run <compiler> <folder>` into the state's folder. It sets
@@ -91,7 +93,14 @@ session (Windows: per compiler) does exactly this:
    `mormot_demo` print that date: with the same valid value, unchanged demo
    output compares equal across days. A folder made before (Phase 1b) differs
    in the printed date, and possibly in what it moves (the text after it, the
-   subset) - look at every difference
+   subset) - look at every difference. `mormot_demo` prints the rows of
+   `examples/mormot_demo/data/mormot_demo.db`, which is not versioned: a
+   missing one is seeded with the demo's 200 orders, a filled one is kept.
+   A session uses the seeded data: the larger `Project10.db` the demo's
+   README offers (205 orders of 1988-1996) gives a different table on every
+   page. Where it was saved as `data/mormot_demo.db`, delete that file once
+   per checkout; the next run seeds it. A folder made with it differs from
+   a seeded session in `mormot_demo`
 5. `tagged_unicode_<system>.pdf` from `test_runner`'s folder copied into it
 6. Reported: the count, the golden result, `pdfcheck`'s output
 
@@ -192,8 +201,14 @@ checked against that record:
      difference cannot be told from the change under test
 
    **Pinned:** `d60cc6e80` (2026-10-02); from Phase 1 on a commit of the
-   `pdf-font-layer` branch of `landrix/mORMot2`, which is `d60cc6e80` plus
-   the new `mormot.lib.*` units (see Phase 1, "Where the code lives"):
+   `pdf-font-layer` branch of `landrix/mORMot2`, which is the trunk - since
+   `5dd86a7ca` the trunk of 2026-12-01 up to `cf414cfaa` with the hmtx
+   advances (#109),
+   from `d99e0e186` that trunk alone, from `6fab7e59f` that of 2026-11-09,
+   from `964874b88` that of 2026-10-26,
+   from `287ef426f` that of 2026-10-18,
+   before it `d60cc6e80` - plus the new
+   `mormot.lib.*` units (see Phase 1, "Where the code lives"):
    `89d652a77` (2026-10-04, `mormot.lib.core` added, no other change), then
    `5a1fb60fc` (2026-10-04, `mormot.lib.freetype` and `mormot.lib.harfbuzz`
    added, unused here until the old POSIX backends are replaced; in
@@ -212,7 +227,86 @@ checked against that record:
    for `IFontProvider` and `IFontSubsetter`), then `84012287b` (2026-10-09, step
    W3: `IFontProvider.GetGlyphAdvance`), then `2f0e02243` (2026-10-09, the
    bounds of `ExtractSfntFromTtc`), then `681bbe2a1` (2026-10-09, Phase 1b:
-   `IFontFace` replaces the device context).
+   `IFontFace` replaces the device context), then `9cf8add51` (2026-10-13,
+   fonts from memory: `RegisterFontData`, the test fonts' first step), then
+   `c68fc85aa` (2026-10-14, symbol faces measured by their symbol cmap), then
+   `c53462a61` (2026-10-15, the fallback step: `fsoMissingGlyphs`,
+   `IFontRunShaper`, HarfBuzz script runs), then `b2d659d44` (2026-10-15,
+   Uniscribe keeps the missing-glyph check when its font properties fail),
+   then `287ef426f` (2026-10-18, the trunk of that day merged in - the first
+   synchronization since `d60cc6e80`, 349 commits, among them `f2b61cbc1`:
+   `RunRedirect` on POSIX returns once the child exits; conflicts only in
+   the Lazarus package, the trunk's DuckDB units beside ours; checked:
+   `test_runner` 1277/1277 on Windows aarch64 (FPC 3.3.1), Delphi 7 and
+   Delphi 13 Win32/Win64, the dproj built with msbuild, 1305/1305 on Linux
+   aarch64, 1338/1338 on macOS aarch64, golden files unchanged everywhere;
+   the demo PDFs identical to the old pin - 7 on Windows, 8 on Linux), then
+   `15fb2328a` (2026-10-20, the review fixes: `c3b4cb38b` a comment in
+   `mormot.lib.core`, `46ea111a1` and `15fb2328a` the table directory
+   checksum of `ReduceTtf` and the bidi level in `mormot.lib.uniscribe`;
+   checked in PR #82 - the fixes and their tests are Windows only, so the
+   Linux CI pin in `linux.yml` stayed at `287ef426f`), then `3d9cc3ffb`
+   (2026-10-21, a comment of `mormot.lib.uniscribe`), then `86bca4996`
+   (2026-10-21, `mormot.lib.freetype` and `mormot.lib.harfbuzz` in the
+   source form: no column alignment, the trunk's spelling, one statement
+   per line - the same object code on Linux aarch64 - and no `with` in the
+   subsetter; `test_runner` 1371/1371 on Linux aarch64, 1404/1404 on macOS
+   aarch64, golden files unchanged; the Linux CI pin moves with it), then
+   `964874b88` (2026-10-26, the trunk of that day merged in - 50 commits,
+   among them synopse/mORMot2#684, #685 and #687 (ours), #679 and #686 -
+   `mormot.ui.pdf`, which the engine does not use, and the EMF conversion
+   of `mormot.lib.gdiplus`, which it does not call (it links the unit
+   through `mormot.ui.gdiplus` for `TJpegImage`) - and changes in `db`,
+   `orm` and `net`; no file both sides changed - and `150b07217`, `ReduceTtf`
+   within the subset and its result, synopse/mORMot2#673 row 22; checked on
+   #91 with #88 to #90 merged: `test_runner` 1442/1442 on Windows (FPC
+   3.2.2 Win64, Delphi 7, Delphi 2010, Delphi 13 Win32/Win64, FPC 3.3.1
+   aarch64), 1458/1458 on Linux aarch64, 1491/1491 on macOS aarch64, the
+   golden files recorded on the old pin unchanged, the 45 demo PDFs of
+   `2026-10-26_pr91` identical to `2026-10-25_pr86` after normalizing,
+   veraPDF `ua1` and `3u` and Mustang pass; FPC 3.2.2 Win32 has the 11
+   failures of the old pin; the Linux CI pin moves with it), then
+   `6fab7e59f` (2026-11-10, the trunk up to `751c1a03a` of 2026-11-09 merged
+   in - 238 commits, among them synopse/mORMot2#688, #690 (AES-256 and PDF
+   2.0), #695, #696, #700, #702, #710, #713 and #714 - `mormot.ui.pdf`
+   and its tests, which the engine does not use - and changes in `core`
+   (RTTI thread safety, `WinVerifyExeSignature`), `crypt`, `net`, `db` and
+   `rest`; the one conflict in the Lazarus package, where both sides added
+   three units; checked: `test_runner` 1854/1854 on Windows (FPC 3.3.1
+   aarch64, FPC 3.2.2 Win64, Delphi 7, Delphi 13 Win32/Win64), 1870/1870 on
+   Linux aarch64, 1903/1903 on macOS aarch64, the golden files recorded on
+   the old pin unchanged; FPC 3.2.2 Win32 has the 11 failures of the old
+   pin; the Linux CI pin moves with it), then
+   `d99e0e186` (2026-12-01, the trunk up to `b7e1a9a83` of 2026-12-01 merged
+   in - 309 commits, among them synopse/mORMot2#768, #776 and #781, the
+   ports of this project's PDF fixes to `mormot.ui.pdf`, and changes in
+   `mormot.ui.report`, neither used by the engine; in `core` (`os`, `fmt`,
+   `datetime`, `unicode`, `base`, `threads`, hardened `.zip` reading),
+   `lib` (`MaxSize` for stream decompression, 0 by default), `crypt` (a new
+   `mormot.crypt.zip`), `net` (a new `mormot.net.proxy`), `db`, `rest`,
+   `soa`, `app` and `orm`; the `mormot.lib.*` font units unchanged; the
+   conflicts only in the Lazarus package (`mormot2.lpk`, `mormot2.pas`),
+   where both sides added units; checked: `test_runner` 1879/1879 on
+   Windows (FPC 3.3.1 aarch64, FPC 3.2.2 Win64, Delphi 7, Delphi 13
+   Win32/Win64), 1895/1895 on Linux aarch64, 1928/1928 on macOS aarch64;
+   the golden files recorded on the old pin unchanged with Delphi 7 and on
+   Linux, on macOS but for `arabic_system`, which differed on the old pin
+   as well after the update to macOS 27.2.1, FreeType 2.15.0 and HarfBuzz
+   15.2.0 (a new baseline); FPC 3.2.2 Win32 has the 11 failures of the old
+   pin; the Linux CI pin moves with it), then
+   `5dd86a7ca` (2026-12-01, #109: both faces take their advances from the
+   `hmtx` table - `TFontHmtx` in `mormot.lib.core`, commit `008bca06a` -
+   instead of GDI's hinted widths and FreeType's `USE_MY_METRICS` advance;
+   `TestUnhintedAdvances`; merged with the trunk up to `cf414cfaa`, which
+   brings synopse/mORMot2#850 and its follow-up `d22c98e42` to
+   `mormot.ui.pdf` - the engine's `/W` rounds as that follow-up does,
+   `TestUnicodeWidthsRounded`; golden files: on Windows six cases change,
+   only widths (a Calibri `/Widths` 230 to its hmtx 229, `/W` values 1
+   higher), the page contents equal; on macOS `arabic_system`, its `/W`
+   and one TJ adjustment that compensated the truncated width; on Linux
+   none; `test_runner` 1912 on Windows, 1919 on Linux, 1960 on macOS, all
+   passed but those golden cases against the baselines of `d99e0e186`;
+   FPC 3.2.2 Win32: also the 11 known failures).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
    298/298 on Linux, 317/317 on macOS (fpcupdeluxe, FPC 3.2.3). Against
@@ -337,7 +431,8 @@ Phase 1 is one PR to `synopse/mORMot2`.
   `mormot.ui.pdf`; they are the shaper and the subsetter of
   `mormot.lib.uniscribe` now (not in the gist), and the engine has one path
   for both platforms. The two paths differed in shape, not only in library -
-  see `.claude/skills/platform-backends.md`, "Phase 1 Notes"
+  see `.claude/skills/platform-backends.md`, "IFontShaper" and
+  "IFontSubsetter"
 - **The engine's direct GDI calls behind the interfaces** (done in step W3,
   2026-10-09): the document DC (`FontDC`), font creation and release, metrics,
   character widths, tables and glyph advances by index (the new
@@ -369,9 +464,10 @@ Phase 1 is one PR to `synopse/mORMot2`.
   whole-face embedding read the collection with `'ttcf'`, computed an index
   with `GetTtcIndex` and never used it - the whole collection went to
   `/FontFile2` (9 to 21 MB, no font program; from the trunk original). Now
-  `IFontProvider.GetFaceFile` gives the face as one font file on every
-  platform (GDI: `TtcFaceIndex` and `ExtractSfntFromTtc`; FreeType: the
-  face it loaded), and `GetTtcIndex` is gone
+  `IFontProvider.GetFaceFile` (`IFontFace` since Phase 1b) gives the face
+  as one font file on every platform (GDI: `TtcFaceIndex` and
+  `ExtractSfntFromTtc`; FreeType: the face it loaded), and `GetTtcIndex` is
+  gone
 - `libharfbuzz` and `libharfbuzz-subset` stay separately loaded
 - The device-context interface moves unchanged, marked transitional
 
@@ -479,7 +575,8 @@ cairo):
   and first needs that coupling removed (gist §7, §23: not for naming
   symmetry). fpPDF keeps writer, objects and fonts in one unit; PDFium and
   LuaTeX tie their fonts to the document as well. The split is reconsidered
-  once the coupling is gone (Phase 5 at the latest)
+  once the coupling is gone - after the merge, as Phase 5 decided ("What
+  stays, and why")
 - **Images:** `mormot.pdf` takes raw pixels and encoded JPEG, as libHaru,
   PoDoFo and PDFium take buffers. The contract: width, height, format (RGB24,
   Indexed8 with its palette), row stride and order, buffer length, an
@@ -491,7 +588,7 @@ cairo):
   Output unchanged: the palette stays indexed, a 24-bit color key stays
   `/Mask`, 32-bit input still drops alpha (`/SMask` would be a new feature),
   the objects keep their order. `mormot.pdf.fpimage` (no caller today) stays
-  an optional FPC adapter feeding the same input
+  an optional FPC adapter feeding the same input (removed in Phase 5)
 - **EMF moves now:** `TPdfDocumentGdi`, `RenderMetaFile`, the EMF form and the
   printer helpers (with `winspool`) go to a new unit `mormot.pdf.canvas`,
   with the bitmap conversion; Phase 3 adds the rest of the `TCanvas` bridge.
@@ -671,7 +768,7 @@ Codex and Fable; Fable's probes built with Delphi 7 and FPC/LCL):
   output through the adapters, the golden files (96) and the demos unchanged
 - **Moved as it is:** the bridge's measuring DC (the fallback for a face no
   backend resolves, Delphi's `PenPos`) and `PDF_CANVASVIRTUAL` are
-  behaviour; changing them is a Phase 5 item
+  behaviour; Phase 5 kept both ("What stays, and why")
 - **Formatting:** the bridge to the trunk's style in place before it moves
   (column alignment only, `git diff -w` empty); `mormot.pdf` and
   `mormot.pdf.canvas` in one formatting PR before the 2.5 merge, with
@@ -758,7 +855,8 @@ of Linux and the four report demos of Delphi 7 unchanged. Open: Delphi 2010, PAC
 the end of the phase. `src/core` now holds only the copies of the trunk's
 `mormot.ui.core` and `mormot.ui.gdiplus`; since no other unit of ours
 shares a name with the trunk's `src/ui` any more, whether `src/ui` on the
-search path can replace the copies is a Phase 5 question
+search path can replace the copies is a Phase 5 question (it can: Phase 5
+step 2 removed them)
 
 **Bug fixes** (Phase 4's bug-fix PR, branch `pr/phase4-fixes`, decided
 with Sven after Codex and Fable, three alternatives each):
@@ -776,9 +874,113 @@ requested protection cannot be applied
 
 Gist §20. Transitional names and aliases removed, unit splits reviewed.
 
+**Decided 2026-10-17** (Sven, after an inventory by Codex and Fable; each
+step its own PR, output byte-equal):
+
+1. **`mormot.pdf.types` merged into `mormot.pdf`** - done: its PDF types
+   (`TPdfFileFormat`, `TPdfStructRole`, `PDF_FONT_*`, `GetPdfFonts`, same
+   ordinals) are declared in `mormot.pdf`, which re-exported them; the nine
+   former font type names (no user in this repository, its tests, demos or
+   XRechnung for Delphi) and the unused `TPdfFontEnumCallback` are gone
+   with the unit
+2. **The copies `src/core/mormot.ui.core` and `mormot.ui.gdiplus` removed**
+   - done: they differed from the fork's `src/ui` only by the defines
+   include; the `.lpi` take `$PkgDir(mormot2)/../../src/ui` (checked with
+   `lazbuild` on Linux by a project that compiles `mormot.ui.core` through
+   it - our projects compile the two units on Windows only; `lazbuild` on
+   Windows not run, the local one reads a stale configuration), the Delphi
+   scripts `%MORMOT2%\src\ui` and `test_runner.dproj` `$(MORMOT2)\src\ui`;
+   no unit of ours is named `mormot.ui.pdf` any more, so the trunk's
+   originals there are never taken; `layer1_demo` needs neither
+3. **`mormot.pdf.fpimage` removed** - done: no caller in this repository,
+   its tests and demos, the fork or XRechnung for Delphi; shipped in v0.10.0
+   (as `src/core/mormot.pdf.fpimage.pas`), so "To Announce" says what
+   replaces it: FPImage in the program, `TPdfImagePixels` for the pixels
+4. **The review recorded here** - done: what stays and why (below);
+   `reference/` deleted - its `mormot.ui.pdf.pas` was the trunk's at
+   63d06371a (2026-03-08) with two local edits (`MilliSecsPerDay`, a
+   commented-out `EMR_ALPHABLEND` branch) and trailing blanks, its
+   `mormot.ui.report.pas` the trunk's from a931cdbdc until 7f330f690
+   changed it; the skills and ROADMAP cite the trunk commit instead; the
+   migration note for users of the trunk's units is `docs/MIGRATION.md`
+
+**What stays, and why** (the inventory of Codex and Fable, 2026-10-17):
+
+- **The unit split:** `mormot.pdf` (no VCL/LCL), `mormot.pdf.canvas` (the
+  `TCanvas` bridge, bitmaps, EMF), `mormot.pdf.report` (no `Forms`, no
+  `Printers`) and `mormot.pdf.report.preview` (both) - each cut is a GUI
+  dependency, the gist's boundary (§12, §23). EMF stays in
+  `mormot.pdf.canvas`; the EMF state the engine still holds (`fEmfDC`, the
+  mapping and world transform, `EmfDC`) and the core/font split of
+  `mormot.pdf` are reconsidered together after the merge, once that
+  coupling is gone - code changes, not a cleanup
+- **The switches:** `mormot.pdf.defines.inc` (constructor signatures,
+  security, Uniscribe, GDI+, metafiles); `PDF_CANVASVIRTUAL` (`override`
+  against `reintroduce`, a compiler fact) and `PDF_HASVCLCANVAS` (the
+  tests: is there a VCL/LCL). None is a migration flag. The bridge's
+  measuring DC stays too: the fallback for a face no backend resolves,
+  and Delphi's `PenPos`. The include's redundant POSIX `undef` block goes
+  with the relative include at the move
+- **Names that are real classes, not aliases:** `TPdfDocumentGdi` (the EMF
+  path, with tests), `TGDIPages`
+- **Caller contracts, cheap to keep:** `UseUniscribe` (the one shaping
+  switch, HarfBuzz too), `GeneratePdf15File` (wraps `FileFormat`),
+  `PdfAMetadaExtension` (the trunk's spelling), the `TLogFontW` constructor
+  that keeps `lfWidth` and the other native fields (dropping them changes
+  behaviour), `FindOrAddUsedWideChar` (until R-32 step 2)
+- **The re-exports of `mormot.pdf.report`:** PDF/A levels,
+  `TPdfFileFormat`, `afr*`, page modes, `PdfMetadataFacturX` - one unit
+  per layer (CLAUDE.md)
+- **The report's older API:** the positioned overloads, the table API
+  beside `TTableLayout`, `REPORT_FONT_*`/`GetReportFonts`, `DrawTextAt` -
+  callers use them; "older" alone is no reason
+- **`mormot.lib.*`:** the agreed final names; the Windows-shaped `tm*`,
+  `otm*` and `abc*` fields of its records stay - renaming them costs every
+  backend and gains nothing now
+- **Stale names, not left for the formatting PRs after all** (source, no
+  output; removed 2026-10-20 on `pr/stale-comments`, beside #77's stale
+  comments): `UseSetTextJustification` in a comment of `mormot.pdf.canvas`
+  (in the trunk's original too), the unused POSIX `LOGPIXELSY` of
+  `mormot.pdf`; `IFontProvider.GetFaceFile` in a comment of
+  `mormot.lib.core` now reads `IFontFace` (the fork's `pdf-font-layer`), as
+  in ROADMAP "To Announce" and a test comment
+
+**At the move, not now:** `x:xmptk="mormot.ui.pdf"` becomes `mormot.pdf`
+(the only change of output, one new baseline on every machine), the
+defines include by relative path, the formatting of tests and demos.
+
 ---
 
 ## Outside the Phases
+
+- **Bug fixes found by the skill cleanup** (decided 2026-10-19 with Sven,
+  after Codex and Fable, three alternatives): one PR, a commit per fix, each
+  with a test that fails before it - the EMF world transform (the trunk's
+  a86d7e6fc), the row fonts of `TTableLayout`, the legacy table API's `TR`
+  and its `SaveLayout`, `ExportPdfStream` closing an open list (the gentle
+  variant: no new check, no API change), stale comments. None changes a
+  demo PDF or an existing golden file. Left out: the `SpaceBefore` of
+  `P`/`Quote`/`Caption`/`LI`, which moves `markdown_demo` - decided with the
+  heading spacing in ROADMAP R-29 item 4; the legacy header repetition, a
+  report bitmap with alt text (`feature/invoice-demo`) and cell colours -
+  features.
+- **Bug fixes found by a review** (2026-10-20: Sonnet agents found 28,
+  Codex verified each; decided with Sven): three PRs by area, a commit per
+  fix, each with a test that fails before it - `mormot.pdf`, the report and
+  the bridge, the Uniscribe backend in the fork. Accepted differences:
+  lines drawn after text through the bridge gain their stroke colour and
+  width, five golden cases change by those operators; on Windows the
+  subsets of hinted system faces change by their checkSumAdjustment, seven
+  golden cases - new baselines on every machine. Left out, in ROADMAP
+  "Review Findings Not Fixed Yet": malformed fonts, the EMF batch, the
+  preview and `Columns2` over a page break; `{#}` and `{total}` in body
+  text are documented behaviour.
+- **R-32 step 1 during the freeze** (decided 2026-10-17 with Sven, Codex
+  and Fable): the used characters keyed by code point instead of UTF-16
+  unit (ROADMAP R-32). An internal change, no feature: golden files on
+  every system and the demo PDFs (pdfcheck, Windows) identical, the public
+  methods kept. Steps 2 and 3 (supplementary characters drawn, shaped
+  source text) wait for the end of R-28 as planned.
 
 Process, agreed in the forum:
 
@@ -806,7 +1008,123 @@ Process, agreed in the forum:
     before Phase 3 moves it, `mormot.pdf` and `mormot.pdf.canvas` in one PR
     before the 2.5 merge (Arnaud expects more formatting), the report
     (`mormot.pdf.report` since Phase 4) after `feature/invoice-demo` has
-    landed, at the latest before the 2.5 merge (decided for Phase 4)
+    landed, at the latest before the 2.5 merge (decided for Phase 4).
+    These PRs also bring the existing code to the source form of
+    `CLAUDE.md` (binding since 2026-10-14), measured that day: banners
+    missing in `mormot.pdf.fpimage`, `.report`, `.report.preview`,
+    `.types` (`.fpimage` and `.types` gone in Phase 5), and written
+    `{****` without the space in `mormot.pdf` (8) and `mormot.pdf.canvas`
+    (4); `///` missing on 2 of 16 unit-level routines
+    of `mormot.pdf`; `raise Exception.Create` 10 times in
+    `mormot.pdf.report`, once in `mormot.pdf` (the PDF/A font fallback,
+    gone with the fallback step: `EPdfInvalidOperation` since 2026-10-15) and
+    once in `zugferd_demo` (`EPdfReport` in the report, `aRaiseException`
+    in the demo: "Exceptions, done" below - a change for callers
+    that catch by class, so "To Announce"); `with` outside comments and
+    strings 57 times in `mormot.pdf`, 64 in `mormot.pdf.canvas` (mostly
+    from the trunk's original), twice in `mormot.pdf.report`, 10 times in
+    the tests, twice in `mormot.lib.harfbuzz`; no licence line in any unit or program of
+    `tests` and `examples`, no overview block or banner in the test units,
+    no `///` head in six demo units (both `uReport`, both main forms,
+    `server`, `data`). Fields without `f`: `TPdfWrite.B`, `BEnd`, `BEnd4`
+    (from the original) and `TPdfEnum.Canvas`, `Obj`, `nDC`, `DC`
+    (`mormot.pdf.canvas`)
+
+    **Decided** (2026-10-15, with Sven, three alternatives each, discussed
+    with Codex and Fable; Martin: one PR with several commits): all six
+    units of `src/pdf` in one PR, the report included now that
+    `feature/invoice-demo` no longer holds it back; one commit per kind of
+    change; alignment removed where the trunk does not keep it (record and
+    class fields, the `:=` blocks of our own units) and kept where it does
+    (const tables, the short `:=` blocks of the trunk's original in
+    `mormot.pdf` and `mormot.pdf.canvas`); `with` and the field renames
+    are code, not form: a PR of their own after this one, and the
+    exceptions another; the tests and the demos when they move to
+    `mormot2tests` and `ex/` (Martin, 2026-10-17: the source must be
+    formatted, the tests should, the demos could; at the move is fine,
+    priority 2).
+
+    **Done** (branch `pr/format`, from main after #53): four commits
+    generated by a formatter kept outside the repository, so that a change
+    of main is formatted again rather than merged by hand - whitespace,
+    the trunk's spelling (`result`, `integer`, `true`, `inc`, `length`,
+    `SizeOf`..., the RTL and LCL units of `uses` in lower case; never a
+    name the unit declares, whose spelling may be RTTI), one statement per
+    line, and the comments: banners, overview blocks naming them, `///` on
+    every public declaration but what the trunk leaves undocumented too
+    (forward declarations, helper pointer and array types, re-exports,
+    overrides), the development-phase labels out of the report's
+    comments. Each of the four commits is proven against its parent, not
+    only tested: a Pascal lexer compares the token streams of every
+    `{$ifdef}` branch - equal for whitespace and layout; for the case
+    commit but the respelled names, for the comment commit but a `type`
+    after a new banner - and FPC compiles the same object code from it:
+    every unit equal but for the COFF timestamp on Windows aarch64 (FPC
+    3.3.1; `mormot.pdf.fpimage` is POSIX-only, empty there), byte-equal on
+    Linux aarch64 (FPC 3.2.2) - built `-O1 -Sa-` without debug
+    information, the default defines. The `{$ifndef FPC}` branches have
+    the token comparison and the Delphi builds behind them: `test_runner`
+    1135/1135 with Delphi 7 and Delphi 13 Win32/Win64 on the result, as
+    with FPC on Windows (1135), Linux (1137) and macOS (1170), golden
+    files compared equal. The tools stay outside the repository.
+    `.git-blame-ignore-revs` lists the four commits: merged as they are,
+    not squashed or rebased, or the list must follow. Left for their own
+    PRs: `with` (122) and the fields without `f`; `raise Exception` in the
+    report (10) and `zugferd_demo` (1)
+
+    **No `with`, done** (branch `pr/no-with`, one commit per unit, on the
+    fallback step's bug-fix PR): the 122 `with` of the report (2),
+    `mormot.pdf` (56) and `mormot.pdf.canvas` (64) written out, then the
+    seven fields renamed: `TPdfWrite.fB`, `fBEnd`, `fBEnd4`, `TPdfEnum.fCanvas`,
+    `fObj`, `fDC`, `fDCIndex`. A scanner listed for each `with` the names
+    bound to its object - from the type declarations of the unit, of
+    `mormot.pdf`, `mormot.lib.core`, `mormot.core.data` and FPC's Windows
+    records - and those a member of Self, a local or a parameter shadows;
+    the canvas unit was rewritten by a token-aware tool from those lists,
+    function results as locals. The renames went through the compiler:
+    the declaration first, then each use FPC reported. Object code is no
+    proof here (a `with` evaluates its object once): tests and golden
+    files unchanged on every compiler, the EMF ones on Windows. Found on
+    the way, kept as it was: `TPdfWrite.AddGlyphFromChar` selects the
+    fallback font on `TPdfDocument.Canvas`, the page canvas, not on the
+    canvas it draws on - they differ for a form XObject; a fix of its own
+    (done, below).
+
+    The eight `with` left in the test units (Martin, #57) are written out
+    in the follow-up to #57 and #58, by hand: record copies and prefixes.
+    The two of the Android host form `tests/delphi13/android` followed;
+    not built for Android64 here. The unit does not compile for Win64
+    (`LoadFreeType` is POSIX-only; E2250 on its `Synchronize` and `Queue`
+    calls): Delphi 13 Win64 stops on the same three errors before
+    and after, none in the changed lines. The six `with` of the trunk
+    copies in `src/core` stayed, as the trunk has them (the copies went in
+    Phase 5).
+
+    **Exceptions, done** (branch `pr/exceptions`, on `pr/no-with`): the
+    report's 10 `raise Exception.Create` and 4 `ESynException` raises are
+    `EPdfReport.RaiseUtf8('%.Method: reason', [self])`, the trunk's form;
+    `EPdfReport = class(ESynException)` is new in `mormot.pdf.report` -
+    decided with Codex and Fable: the trunk's `mormot.ui.report` has
+    `EReport`, but both units exist until the 2.5 merge, and a caller
+    catching the old unit's class would not catch the new one. Each misuse
+    has a `CheckRaised` in `TestMisuseRaises`. `zugferd_demo` passes
+    `aRaiseException` instead of raising `Exception` itself. The two
+    `{$IFDEF DEBUG}` asserts of `NormalizeX`/`NormalizeY` are gone (they
+    never ran in a release build, through the RTL's `Format`; the two
+    functions followed in the follow-up to #57 and #58); the two
+    `Assert` in `TPdfEnum` (`mormot.pdf.canvas`) are the trunk's code and
+    stay - the rule covers the errors a caller sees, not internal checks.
+    `on E: Exception` handlers only catch and stay as they are
+
+    **`AddGlyphFromChar` on its own canvas, done** (branch
+    `pr/glyph-canvas`, on `pr/exceptions`): the finding of the `with`
+    removal. It chose the fallback font and flushed through
+    `TPdfDocument.Canvas`; `SetFont` with a font index only returns the
+    font, so the output did not depend on it, but it read
+    `doc.Canvas.fPage.FontSize` - nil before the first `AddPage`, so
+    fallback text in a form XObject drawn before the first page raised an
+    access violation (`TestFormFallback`). The drawing canvas now, as
+    `AddShapedFallback` already did
 - **Into the trunk after mORMot 2.5** (Arnaud, gist, 2026-10-11): the trunk
   is in its 2.5 release cycle, so the work stays in the branches until 2.5
   is out and merges then; the trunk's old `mormot.ui.pdf` and
@@ -822,8 +1140,287 @@ Process, agreed in the forum:
   `fpttfsubsetter` does not fit: FPC-only, `glyf` only, code points in and
   renumbered glyphs out
 
+  **Decided** (2026-10-13, with Sven, three alternatives each, discussed
+  with Codex and Fable):
+  - **Registration in `mormot.lib.core`:** `RegisterFontData(Data,
+    FaceIndex)` keeps the bytes and reads family and style from the face's
+    `name` and `OS/2` tables, and the enumerators list the registered names.
+    FreeType's `CreateFace` asks the registry first and opens a registered
+    face with `FT_New_Memory_Face`, the bytes kept alive with the face. GDI
+    installs the face when it is registered (`AddFontMemResourceEx`,
+    through a hook `mormot.lib.uniscribe` sets): Uniscribe and FontSub need
+    a real GDI font, and `GdiCreateFace` reaches `CreateFontIndirectW`
+    without the provider. System fonts stay the default; in the backends a
+    registered name comes first (a test provider such as `TFakeProvider`
+    answers its own names before it). Register before a document exists:
+    the document reads the font list once. No decorator swapped into the
+    `FontProvider` global - `UnregisterFreeType` clears only its own
+    provider, so a wrapper would stay there after FreeType is unloaded, and
+    it would miss `GdiCreateFace`; no method added to `IFontProvider`, which
+    every provider, the test fakes too, would have to implement; not per
+    document, since `TGDIPages` measures before export. As QuestPDF's `FontManager.RegisterFont`, ReportLab's
+    `registerFont`, Skia's `makeFromData`. A file is read by the caller
+    (`StringFromFile`): `mormot.lib.core` keeps to `mormot.core.base`
+  - **Test fonts, a mix:** synthetic faces built in code, as the CFF tests
+    do, for cmap formats, symbol, `.ttc`, CFF and broken input; real
+    OFL fonts only where layout tables matter - a Latin `glyf` face, an
+    Arabic face without presentation forms, a CID-keyed CFF CJK subset -
+    renamed subsets of Noto (OFL allows bundling with software of any
+    licence; a subset is a Modified Version, renamed so that it is never
+    taken for the original), the licence, the
+    source and its sha256 beside them, some hundred KB in all. Arnaud
+    decides between committed files and a download with sha256, as the
+    trunk's tests fetch their data
+  - **Golden files compared by structure:** with the test fonts the skips
+    for missing fonts go (those for a missing shaper or subsetter library
+    stay), the baselines stay per machine; the
+    trunk's tests check normalized structure, text, roles and font mapping,
+    not bytes. Byte-equal, versioned golden files only with a face read in
+    pascal (head, hhea, OS/2, hmtx) and with shaping and subsetting alike:
+    GDI and FreeType give different `/Ascent`, `/FontBBox` and `/Widths`
+    for the same file today; that reader is also the base of the own
+    subsetter, after the merge
+
+  **Step 1** (branch `pr/test-fonts`, mORMot2 `pdf-font-layer` at `9cf8add51`):
+  `RegisterFontData` with both backends, the first test font (`mORMot Test
+  Sans`, a Latin subset of Noto Sans) and `TestRegisteredFont`: family and
+  style from the bytes, enumerated, the face created from the registered
+  bytes (`GetFaceFile` returns them - no substitute), embedded in a PDF,
+  forgotten again; truncated and broken data refused. `test_runner` 868/868
+  on Windows (FPC 3.3.1 aarch64, Delphi 7, Delphi 13 Win32/Win64), 815 on
+  Linux, 842 on macOS. Next: the
+  Arabic and the CJK test font, then the font tests moved onto them
+
+  **Step 2** (branch `pr/test-fonts-2`, on step 1): `mORMot Test Arabic`
+  (Noto Sans Arabic without the presentation forms, so the joined forms
+  are reached through GSUB only) and `mORMot Test CJK` (face 0 of Noto Sans
+  CJK, CID-keyed CFF; after the subset 454 of its 550 glyph indexes differ
+  from their CIDs), the generator now byte-reproducible. `TestRegisteredArabic`
+  shapes 'marhaba' into the joined forms and finds them drawn with their
+  `hmtx` widths; `RegisteredFaceCids` draws U+5B57 as CID 15364, not glyph
+  257 - both on every platform, where before only macOS had a face with CIDs
+  that differ. Found: a registered font without Latin must be asked for
+  with `DEFAULT_CHARSET` on Windows, or GDI substitutes (platform-backends
+  skill); the characters of a shaped run stay in `/W` and the subset under
+  their unused cmap glyphs (fonts skill). `test_runner` 908/908 on Windows
+  (FPC 3.3.1 aarch64, Delphi 7, Delphi 13 Win32/Win64), 855 on Linux,
+  882 on macOS. Next: the font tests moved onto the test fonts
+
+  **Step 3 decided** (2026-10-14, with Sven, three alternatives, discussed
+  with Codex and Fable): **the test font first, the system face as a silent
+  extra.** Each font test asserts on a registered test font, everywhere; a
+  system face stays only where it covers what no test font can - the
+  measured faces (Hiragino's CIDs, Geeza Pro, the Nirmala UI fallback) and
+  the installed collections, whose file path memory registration does not
+  take - and adds no SKIP where it is missing. Rejected: replacing every
+  system face (the regressions behind those tests were found on real
+  fonts), and test-font twins beside the system tests (the skips stay, the
+  code doubles). As HarfBuzz (`test/shape` fonts), Skia (`resources/fonts`),
+  pdfium (`test_fonts`) and iText test: bundled small fonts carry the tests,
+  system fonts carry none. Three PRs, one kind of change each: (a) the test
+  fonts the moved tests need - Greek in Test Sans (a Type0 character), a
+  made-up `curs` lookup in Test Arabic (U-2), a symbol font, a collection of
+  two faces; (b) the tests, no golden file; (c) the golden cases, re-recorded
+  once on every machine. Left for later: a fake face of more than 4096
+  glyphs for `TestShapedGlyphKeys`, and `tests/fonts` on Android
+
+  **Step 3a** (branch `pr/test-fonts-3a`): the four additions above and
+  `TestTestFontFiles`, which registers each file under its family. The
+  Arabic glyph IDs are those of step 2: the lookup is appended after the
+  subset, and its anchors skip init hah, whose advance a `kern` pair
+  changes too (HarfBuzz 14.6.0 through uharfbuzz 0.56.3: x offset -40
+  and advance 40 below `hmtx` on meem and beh). `test_runner` 921/921 on
+  Windows (FPC 3.3.1 aarch64, Delphi 7, Delphi 13 Win32/Win64), 868 on
+  Linux, 895 on macOS. Found for 3b (Fable, then Codex, FreeType 2.13.2):
+  FreeType selects no charmap for a face whose only cmap is (3,0) - Test
+  Symbol, as Wingdings - and `FT_Load_Char` then takes the code for a
+  glyph index: `GetCharAbcWidths` (`mormot.lib.freetype`) measures 'a' as
+  glyph 97 (350 units) instead of glyph 66 at U+F061 (561)
+
+  **Step 3 bug fixes** (branch `pr/test-fonts-3-fixes`, on 3a; mORMot2
+  `pdf-font-layer` at `c68fc85aa`): the symbol charmap selected, a byte looked up at
+  U+00xx, then F0xx, F1xx and F2xx (Codex: a cmap may hold the bytes in
+  any of the ranges ISO 32000-1 9.6.6.4 names); `mORMot Test Symbol Low`,
+  the test symbol font with its cmap at U+0020, and `TestRegisteredSymbol`
+  (the widths of ' ', 'A', 'a'; the U+0020 variant on POSIX only - GDI
+  gives `.notdef` there, measured). Without the fix the
+  macOS run fails exactly the three widths. `test_runner` 932/932 on
+  Windows (FPC 3.3.1 aarch64, Delphi 7, Delphi 13 Win32/Win64), 888 on
+  Linux, 915 on macOS
+
+  **Step 3b** (branch `pr/test-fonts-3b`, on the bug fixes): the font tests
+  on the test fonts, no golden file touched. `EnsureTestFonts` and
+  `TestFace` (`test_pdf_crossplatform`) register what is missing - again
+  after a test that called `UnregisterFontData` - before a document reads
+  its font list. Moved: metrics, WinAnsi widths, font data, enumeration,
+  faces keeping their state, the shaper's advances and y offsets, U-2
+  (`TestShapedGlyphWidthFromHmtx`, Geeza Pro an extra where installed), the
+  `.ttc` extraction (the test collection, an installed one an extra), the
+  subsetter suites (`SansFont` is Test Sans; `TestSubsetUnionOfStyles` on
+  it), `CheckTtcFaces` (the two test faces first), the symbol subset, the
+  CFF face, `SystemFaces`, the smoke CJK and Arabic faces. A system face
+  stays as a silent extra: Hiragino Sans GB (`SystemFaces`,
+  `SystemFaceCids`, published on macOS only), Noto Sans CJK on Linux, the
+  installed collections, Nirmala UI (`TestShapedAfterFallback`). Size
+  checks compare the `glyf` table: FontSub keeps the layout tables whole,
+  so Test Sans shrinks from 42 KB to 18 KB as a file while its outlines
+  shrink far more; hb-subset passes the old file ratios too. Uniscribe
+  gives no y offsets (glyphs only): `TestTextShaperYOffsets` expects none
+  from a shaper without advances. Left: `TestShapedGlyphKeys` (a face of
+  more than 4096 glyphs); the skips for a missing shaper or subsetter
+  library stay. Found for the bug-fix PR: with `UseUniscribe`, a Latin
+  item in a face that lacks Latin - the Arabic test font - is drawn as
+  `.notdef` without the fallback font on Windows (Uniscribe shapes it with
+  default glyphs; only an item it cannot shape falls back), and with
+  HarfBuzz (measured on macOS) the same mixed line falls back neither and
+  leaves the Arabic unshaped: `THarfBuzzShaper.Shape` makes one run of the
+  whole text, its script guessed from the first strong character - no
+  per-script runs on POSIX (Fable, from the code).
+  The two faces of the test collection are pinned ('H' glyph 41 and 34,
+  233 and 226 glyphs - Codex: the provider must not be its own reference).
+  `test_runner` 1024/1024 on Windows (FPC 3.3.1 aarch64, Delphi 7, Delphi
+  13 Win32/Win64), 1018 on Linux, 1051 on macOS
+
+  **Step 3c** (branch `pr/test-fonts-3c`, on 3b): the golden cases
+  `cjk_subset` and `arabic_shaped` draw with Test CJK and Test Arabic
+  instead of a face per OS (Microsoft YaHei and Tahoma, Hiragino Sans GB
+  and Geeza Pro, Droid Sans Fallback and Noto Naskh Arabic). Compared
+  against the old baselines first: on every machine exactly these two
+  differed, nothing else; their new files then became the baseline,
+  replaced on each machine (Windows FPC 3.3.1 aarch64, Delphi 7, Delphi 13
+  Win32/Win64, Linux, macOS). On Windows `cjk_subset` now embeds Test CJK
+  whole, without a subset tag: FontSub takes TrueType outlines only
+  (`TestSubsetAcceptsCff`), so the case no longer covers FontSub on a CJK
+  face there - Test Sans and Test Arabic (`arabic_shaped` itself) still
+  go through it. On POSIX hb-subset subsets the CFF. The other golden cases
+  keep the OS faces of `GetPdfFonts` and the report's export fonts
+  (`tagged_embedded`, `pdfa3u_attachment`, `canvas_bridge_tagged`,
+  `report_tagged`, `report_pdfa3u`): they test the library's own platform
+  mapping, which always resolves, and need bold, serif and mono faces that
+  Test Sans does not have. Fable: a failed `EnsureTestFonts` ends the case,
+  so `--golden-record` never writes a baseline from a substitute face.
+  `test_runner` 1026/1026 on
+  Windows, 1020 on Linux, 1053 on macOS
+
+  **Step 3 bug fixes, part 2** (branch `pr/step3-fixes`, from main after
+  3c): the engine looks a symbol font's byte up at U+F000, F100 and F200
+  (`FindOrAddUsedWideChar`; F0xx only before), the byte now the WinAnsi
+  one (`WideCharToWinAnsi`) - Fable: `Engine.UnicodeBufferToAnsi` wrote the
+  system code page into a one-byte local, up to three UTF-8 bytes on POSIX,
+  and on Windows turned a character out of cp1252 into '?', drawn as the
+  symbol font's '?' glyph instead of the fallback font. `mORMot Test Symbol F2`
+  (cmap at U+F220) and `TestSymbolFontGlyphs` - without the fix exactly
+  its three F2 glyphs fail. The lookup matters once the font has its
+  Unicode instance: from then on its WinAnsi text is drawn by glyph, and a
+  missed range gave glyph 0 and the fallback font. `make_test_fonts.py`
+  packs GSUB/GPOS with fontTools' own packer: with `uharfbuzz` installed it
+  used HarfBuzz's repacker, the same tables in other bytes (found when the
+  new font was added - every existing file differed). The fallback finding
+  of 3b, corrected by Codex and Fable from the code: on Windows any item
+  Uniscribe shapes with S_OK keeps its `.notdef` (Microsoft: the caller
+  must scan for `wgDefault`; `fskPlain` also comes from `E_OUTOFMEMORY` and
+  failed retries, not only `USP_E_SCRIPT_NOT_IN_FONT`); with HarfBuzz the
+  one run takes the first script other than Common/Inherited, so
+  `<Arabic> Ab` is shaped as Arabic with the Latin as `.notdef`, and only
+  `Ab <Arabic>` leaves the Arabic unshaped; and the simple path falls back
+  only for characters out of WinAnsi - WinAnsi text such as `Ab` goes out
+  in the main font unchecked, with or without `UseUniscribe` (in a `glyf`
+  face that is not symbolic; a CFF face and a symbol font with its Unicode
+  instance draw WinAnsi text by glyph and do fall back). So a
+  `.notdef` run turned `fskPlain` would not fix the case: the fix is a
+  step of its own (item analysis, coverage, HarfBuzz script runs).
+  `test_runner` 1052/1052 on Windows (FPC 3.3.1 aarch64, Delphi 7, Delphi
+  13 Win32/Win64), 1053 on Linux, 1086 on macOS
+
+  **Test fonts and system faces, decided 2026-10-15** (Martin leaned to the
+  typical faces of each system; Codex and Fable, then Sven - option C of
+  three): the test fonts stay the core, no SKIP; the system faces are tested
+  visibly beside them. Rejected: the status quo (an extra that stops running
+  goes unnoticed), and system faces first (the skips return, CI and other
+  machines test what they happen to have - the trap of `docs/CI.md`). As
+  Skia (`--nativeFonts` default, a portable font manager beside it),
+  LibreOffice (bundled fonts, a check against others) and PDFBox (bundled
+  fonts, an installed SimHei test that skips) do it. The package (branch
+  `pr/test-fonts-c`, on #51): `SystemFaceExtra` and `REQUIRED_SYSTEM_FACES`
+  (`test_pdf_crossplatform`) - one assertion either way, a missing face of
+  this OS's list reported, a failure with `test_runner --require-fonts`
+  (for a check session; off in CI); the golden cases `cjk_system` and
+  `arabic_system` (YaHei/Tahoma, Hiragino Sans GB/Geeza Pro, Droid Sans
+  Fallback/Noto Naskh Arabic); `mORMot Test CJK Glyf`, a 31 KB subset of
+  Droid Sans Fallback (Apache 2.0) with TrueType outlines and 4200 empty
+  glyphs before the ones drawn, for the golden case `cjk_glyf_subset`
+  (FontSub on a CJK face again), `TestSubsetCjkGlyf`, and
+  `TestShapedGlyphKeys` without an installed face. A subset with retained
+  glyph IDs was 404 KB (hmtx, vmtx and loca up to glyph 39783, which the
+  glyf closure kept); the padding gives the same high IDs. Fable: the
+  composites kept their pre-padding component IDs (glyphs still raw bytes
+  when the order changed), so they addressed the empty pads - 2 of the 6
+  golden characters blank; `pad_glyphs` expands every glyph first, and the
+  generator now refuses a composite whose component has no outline.
+  `test_runner` 1106/1106 on Windows (FPC 3.3.1 aarch64, Delphi 7, Delphi
+  13 Win32/Win64), 1108 on Linux (also with `--require-fonts`), 1141 on
+  macOS
+
+  **The fallback step** (branch `pr/fallback`, on #52; variant 2, decided
+  2026-10-15 after Codex and Fable - the engine owns the policy, the
+  shapers report missing coverage and reshape a part in its context, as
+  Blink, LibreOffice, Pango and Skia separate them). Sven decided: PDF/A
+  raises for every glyph left unresolved (ISO 19005-2 6.2.11.8 forbids
+  .notdef; iText and veraPDF see it so), and the WinAnsi coverage comes
+  from the engine's own cmap reader, not a new `IFontFace` method. Commit
+  1, the plain path: `TPdfTtf.LoadCmap`/`CreateCmap`/`GlyphOf` (the cmap
+  part of `TPdfTtf.Create` on its own), `TPdfFontTrueType.WinAnsiMissing`
+  (a set read once per WinAnsi font, only where a missing character has a
+  way out), the simple path and `ShowText(PdfString)` send such a
+  character the glyph way, `GetWideCharWidth` measures it in the fallback
+  face, `AddGlyphFromChar` raises under PDF/A for every glyph left 0
+  (`EPdfInvalidOperation`). `TestPlainFallback` (Test Arabic + Test Sans):
+  six checks fail without it. No golden file changed; `test_runner`
+  1115/1115 on Windows (FPC 3.3.1 aarch64, Delphi 7, Delphi 13
+  Win32/Win64), 1117 on Linux, 1150 on macOS. Commits 2-5, the fork:
+  `fsoMissingGlyphs` appended, `TFontShapedRun.Analysis` and `Rtl` (not
+  `RightToLeft`, which a `with` would shadow), the optional
+  `IFontRunShaper`; Uniscribe's per-item shaping in `UspShapeItem` (shared
+  by `ShapeRun`), `wgDefault` from `ScriptGetFontProperties`; HarfBuzz
+  script runs with the whole text as context, a two-level order,
+  `RightToLeft` the base direction only (Codex: forcing every run RTL
+  reversed Latin), `ShapeRun`. Codex: Uniscribe's `ShapeRun` took
+  `fskSkip` + `fsoFailed` for a success. Commit 6, the engine:
+  `AddShapedFallback` shapes a `fsoMissingGlyphs` or `fskPlain` +
+  `fsoFailed` run again in the fallback face (Fable: the second is the
+  common case, Arabic in a Latin font), a missing-glyph run raises under
+  PDF/A; `TestShapedFallback` (both orders, both base directions, fallback
+  off, PDF/A) - nine checks fail without it; the golden case
+  `mixed_fallback`. No other golden file changed. mORMot2 pin
+  `c53462a61`. `test_runner` 1133/1133 on Windows (FPC 3.3.1 aarch64,
+  Delphi 7, Delphi 13 Win32/Win64), 1135 on Linux, 1168 on macOS. Not
+  done: per-cluster fallback, full bidi. Fable's branch review: a
+  default-ignorable code point (ZWNJ, ZWJ, the bidi controls, a variation
+  selector) no font has raised under PDF/A on the plain path while both
+  shapers drop it - it is not drawn now (`IsDefaultIgnorable`);
+  `TextWidth(PdfString)` measured a missing WinAnsi character in the main
+  font while `TextOut` drew it from the fallback; Uniscribe's check is kept
+  (wgDefault 0) when `ScriptGetFontProperties` fails. Left: an
+  `hb_font_t` per `ShapeRun` call, and the cmap read twice per font once its
+  Unicode instance exists. `test_runner` 1135/1135 on Windows, 1137 on
+  Linux, 1170 on macOS
+
+  **Bug fixes** (the fallback step's bug-fix PR, branch
+  `pr/fallback-fixes`, on the formatting PR): Martin's two notes on #53.
+  `TPdfTtf.GlyphOf` bounds `length(fcmap) * 2`: right, `fcmap` is a
+  `TWordDynArray`. `GetWideCharWidth` gives 0 for a character the font
+  lacks; its callers measure such a character where it is drawn
+  (`FallbackCharWidth`): in the fallback font, or - lacking there too -
+  as glyph 0, whose advance is the `/DW` of the font drawing it, since
+  `/W` leaves glyph 0 out. Before, `GetAnsiCharWidth` (`TextWidth` of a
+  `PdfString`) kept the 0 for a CFF face (`Type0Only`, found by Fable)
+  and for a character the fallback lacks too, and `UnicodeTextWidth`
+  took `DEFAULT_PDF_WIDTH` (600) where the viewer advanced the `/DW` (the
+  space: 260 in the test fonts). `TestPlainFallback` (U+2122, in neither
+  test font) and `Type0Routing` (a WinAnsi letter the fake CFF face
+  lacks) fail without the fix; no golden file changed
+
 ## Open Decisions
 
-- Golden files in `mormot2tests`: here they are per machine and not
-  versioned (Phase 0 step 2) — how a baseline without files in the
-  repository serves the trunk's tests
+- ~~Golden files in `mormot2tests`~~ decided 2026-10-13: compared by
+  structure, see "Test fonts, then a subsetter of our own"

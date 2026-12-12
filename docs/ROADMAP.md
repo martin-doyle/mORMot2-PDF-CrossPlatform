@@ -1,23 +1,27 @@
 # mORMot PDF Cross-Platform — Implementation Roadmap
 
-Open work only. Finished work is in the git history, and the technical knowledge
+Open work in detail, finished work as one line each ("Done", at the end).
+The details of finished work are in the git history, the technical knowledge
 it produced in `.claude/skills/` — this file repeats neither.
 
-**State on 2026-09-29.** The engine is cross-platform, writes PDF 1.7, and its
+**State on 2026-10-18.** The engine is cross-platform, writes PDF 1.7, and its
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 279 assertions on Windows (FPC, Delphi 7 and
-Delphi 2010), 337 on macOS and 318 on Linux. **Delphi:** layer
+`test_runner` is green with 1947 assertions on Windows (FPC 3.3.1,
+FPC 3.2.2 Win32 and Win64, Delphi 7 and Delphi 13; Delphi 2010 is not
+measured on every change), 1999 on macOS and 1958 on Linux (2026-12-06,
+pin `5dd86a7ca`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC. Delphi 13
 (R-27) runs `test_runner` green on Win32 and Win64 and, with layer 1 and the
-backends only (no VCL), on Linux64 and Android64. The files of
+backends only (no VCL), on Linux64 and Android64 (those two last run before
+the golden files). The files of
 macOS, Debian, FPC/Win64, Delphi 7 and Delphi 2010 all pass PAC 2024
 and veraPDF (V); the new `zugferd_demo` (R-26, on `TGDIPages`, its text from
 the invoice XML) also veraPDF `3u` and Mustang. **Next:** R-28, the
-integration into the mORMot2 trunk, under a feature freeze. Alongside it only
+integration into the mORMot2 trunk (Phases 0 to 5 done), under a feature freeze. Alongside it only
 what stays out of `src/`: R-24 (CI) and the open checks in V. The rest of
 R-26, R-20 steps 7–8, R-22, the Windows subset size, thinner table
 borders, the undrawn underline and strike-out, the richer structure of
@@ -32,16 +36,256 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** the WinAnsi `/Widths` and the advances of shaped glyphs were
+  not always those of the embedded program, which PDF/A (6.2.11.5) and
+  PDF/UA (7.21.5) require. On Windows they were GDI's, hinted at the size
+  the engine asks for and with a synthesized bold: Verdana's i and l 272
+  instead of 274, Calibri 230 instead of 229, every Gabriola bold width
+  off. On Linux and macOS FreeType took the advance of a component marked
+  `USE_MY_METRICS` (Verdana's glyph 380: 633 instead of 630). Both read
+  the `hmtx` table of the face now, and `/W` rounds its `hmtx` advances
+  as `/Widths` does, where it truncated them (#109)
+- **Fixed:** the report's measurement gave a character outside WinAnsi the
+  width of the space, while it is drawn with the advance of its glyph (a
+  combining mark 0, a CJK glyph 1000; in a base-14 font as `?`) - text
+  wrapped where the drawn line did not need it, or ran past the margin.
+  And a fixed space (byte 160)
+  that `ShowText` writes as a space in a WinAnsi string now lists the space
+  among the font's used codes, so `/Widths` holds its width
+- **Fixed:** a format 4 `cmap` segment whose codes index the glyph array
+  directly (its `idRangeOffset` pointing at `glyphIndexArray[code]`) was
+  mapped by `idDelta` in the Unicode font: wrong glyphs and widths in the
+  PDF, though the measurement read the `cmap` right
+- **Fixed:** built with FPC 3.2.2 for Win32, an embedded TrueType subset
+  lost its name in `/BaseFont` and `/FontName`: only the subset tag was
+  left, or for a bold face the tag followed by `,Bold`
+- **Fixed:** a fixed-pitch face gave every character the width of its space
+  (`/Widths`, the report's measurement) or of its `.notdef` glyph (`/W`),
+  and wrote no `/W` outside PDF/A, so a viewer drew every glyph at the
+  space width - wrong for a face whose glyphs are not all as wide (a
+  zero-width mark, a double-width glyph). Each glyph has its own `hmtx`
+  advance now, and `/W` is written for every face
+- **Fixed:** PDF/A-1 files with a version of 1.5 or more - every tagged
+  PDF/A-1a (1.7), `vpEnforcePrintScaling` or `FileFormat` `pdf15` under
+  PDF/A-1 - were written with a cross-reference stream and object streams,
+  which PDF/A-1 forbids (veraPDF 6.1.4-3). They get an xref table now
+- **Fixed:** `vpEnforcePrintScaling` set after `SaveToStreamDirectBegin`
+  wrote a 1.3 or 1.4 header ended the file in a cross-reference stream,
+  which needs PDF 1.5. The catalog's `/Version` gives the 1.6 it needs now,
+  as for a late CFF face, and the cross-reference follows the header written
+- **Fixed:** `FileFormat` set after PDF/A, `Tagged`, an encryption or optional
+  content wrote a header below what the file uses - `TGDIPages.ExportPdf`
+  did it for every untagged PDF/A export, with its default
+  `ExportPdfFileFormat` `pdf13` (`%PDF-1.3` for a PDF/A-3). A value below
+  what the document needs is raised to it now, `GeneratePdf15File := false`
+  too
+- **Fixed:** the integer coordinate methods of `TPdfCanvas` (`MoveToI`,
+  `LineToI` and the like, protected) wrote `Nan` when a descendant called
+  them before any metafile: the canvas starts with the identity of
+  `MM_TEXT` now (synopse/mORMot2#712)
+- **Fixed (EMF):** a world transform that mirrors (`SetWorldTransform` with a
+  negative scale) was not applied: shapes and text stayed where they were.
+  They are mirrored now, with a positive line width; glyphs are not
+  mirrored, a text under both factors negative is turned by 180 degrees.
+  A world scale or move together with a viewport origin or extent placed
+  everything wrong: the world transform was applied after the viewport
+- **Fixed (EMF):** text under a world rotation other than 90, 180 or 270
+  degrees was turned the wrong way: at 30 degrees it was drawn at 150
+- **Fixed (EMF):** a world rotation or shear (`SetWorldTransform`) kept the
+  scale and the move of the transform before it: text and shapes drawn
+  under it were scaled and moved by that. Shapes are still drawn unturned
+- **Fixed (EMF):** a bitmap at the right or bottom edge of a metafile lost
+  its last two pixels, clipped to the bounds of the metafile less two; with
+  `tcClipExplicit` a text under a map mode other than `MM_TEXT` was clipped
+  to bounds in the wrong place and size
+- **Fixed (EMF):** a rectangle, ellipse or rounded rectangle under a world
+  scale (`SetWorldTransform`) was off by a fraction of a pixel, too small
+  below a scale of 1 and too large above it: GDI paints one device pixel
+  beyond the right and bottom edges, the renderer added one logical unit
+- **Fixed (EMF):** text in a stock font (`SelectObject` of
+  `GetStockObject(SYSTEM_FONT)` and the like) after a font of the metafile
+  was drawn in the size, face and position of that font, and text before
+  any font selection had size 0
+- **Fixed (EMF):** `IntersectClipRect` clipped nothing, and text after a
+  `SelectClipRgn` was clipped away. `IntersectClipRect` now clips all
+  output to the current clip within its rectangle, as GDI does: shapes,
+  text and bitmaps. The clip rectangles of `IntersectClipRect` and of
+  `ExtTextOut` with `ETO_CLIPPED` were one logical unit too narrow, and the
+  region of `SelectClipRgn`, in device pixels, was mapped as logical units:
+  wrong in place and size under any map mode but `MM_TEXT`
+- **Fixed (EMF):** text between `BeginPath` and `EndPath` was drawn at
+  once, in the text colour, whatever became of the path. GDI adds it to
+  the path: it is now painted with it, filled in the brush colour
+  (`FillPath`), outlined with the pen (`StrokePath`) or both, and dropped
+  with `AbortPath` or `SelectClipPath`. An underline, a strike-out and an
+  opaque background are figures of the path, and clipped text
+  (`ETO_CLIPPED`) adds nothing, as in GDI. The text stays text, painted
+  after the other figures of the path
+- **Fixed (EMF):** lines were lost or painted wrong. A `PolylineTo` outside
+  a GDI path was never stroked. A line after a record of a null pen, such
+  as a `Polyline` with `NULL_PEN`, lost its stroke, and without a `MoveTo`
+  its start too; only a later shape painted it, with that shape's fill. `LineTo` and
+  `ArcTo` of a null pen left their geometry open, so the next shape
+  stroked them in the colour of before, and `Arc` of a null pen was
+  stroked at once. A `LineTo` of a pen made the next shape write a lone
+  `S`
+- **Changed (tagged and encrypted):** `Tagged := true` raises
+  `EPdfInvalidOperation` when the encryption does not allow content
+  extraction for accessibility (`epContentExtraction`, `/P` bit 10), which
+  PDF/UA-1 requires; `PDF_PERMISSION_NOCOPY` and
+  `PDF_PERMISSION_NOCOPYNORPRINT` lack it (`elRC4_40` always sets the
+  bit). Such a file was written as PDF/UA, against veraPDF's rule 7.16-1.
+  Use `PDF_PERMISSION_NOCOPY + [epContentExtraction]`: copying stays
+  refused
+- **New (encryption):** `elAES_256` - AES-256 with the security handler of
+  ISO 32000-2 (revision 6), written as PDF 1.7 with the Adobe extension
+  level 8, as current readers expect. `TPdfEncryption.New` returned nil for
+  it, so the document was written unencrypted. Passwords are UTF-8, cut at
+  127 bytes, without SASLprep normalization. Ported from synopse/mORMot2#690
+  by koxo, without its PDF 2.0 output
+- **Fixed (encryption):** a text string beyond WinAnsi (`/Title`, `/Author`
+  and the other `TPdfInfo` entries) was written unreadable in an encrypted
+  document - the bytes swapped after encrypting, the byte order mark in
+  clear - and an `/Alt` text beyond WinAnsi was encrypted twice. A
+  backspace in a string was written `\B` instead of `\b`, which also
+  corrupted encrypted strings now and then. `TPdfWrite.AddUnicodeHex`
+  never encrypts now; `AddUnicodeHexString` writes an object's text string
+- **Fixed (malformed fonts):** the format 4 `cmap` of a face was read past
+  its table - a directory of more records than the table holds, a subtable
+  header or `segCountX2` arrays past its end, an `idRangeOffset` outside
+  the glyph array - and a segment ending before its start made the code
+  count negative (an `ERangeError`, or a write past the arrays). Such a
+  `cmap` is not read now, such a glyph is 0 and such a segment holds no
+  code (trunk #673, row 14)
+- **Changed (`TPdfImage`):** `CreateJpeg` takes the colour space from the
+  JPEG - a grayscale one is `DeviceGray` now, not `DeviceRGB` - and raises
+  `EPdfInvalidValue` for a CMYK JPEG; `CreateJpegDirect` raises for data
+  that is no JPEG or a CMYK one, where it returned an image without data
+  or colour space
+- **Fixed (fonts):** a combining mark (any glyph that advances by 0) was
+  measured with the default width or in the fallback font; a face without
+  an English PostScript name and a family name beyond ASCII got an empty
+  `/BaseFont`; `AddTrueTypeFont` made the fallback font and the font name
+  cache point at another face, and a font name the system lacks, resolved
+  before it, drew another face; such a name also kept its face after a
+  change of `FontFallBackName`, and when asked for fixed-width (Courier
+  New) after a proportional call; a tagged or PDF/A WinAnsi font of more than
+  100 characters wrote a `/ToUnicode` block over the CMap limit of 100
+- **Fixed (`TPdfDocument`):** `CreateOutline` with a position before the
+  first page raised and then freed the entry twice; setting `PdfA` or
+  `UseOptionalContent`, which renews the document, kept the freed metadata
+  stream, outline root and font files of the old one, and an encrypted
+  document raised an access violation there; after `NewDoc` an RC4 document
+  encrypted its `/Info` with the key of the old one, a
+  `SaveToStreamDirectBegin` left open made the next save raise, and an
+  artifact left open made the next `BeginArtifact` raise;
+  `TPdfDictionaryWrapper.HasData` was inverted and
+  `TPdfCatalog.NonFullScreenPageMode` always read `pmUseNone`
+- **Fixed (EMF, Windows):** `EMR_RESTOREDC` kept the clip of
+  `EMR_EXTSELECTCLIPRGN` (`SelectClipRgn`): what was drawn after the
+  restore stayed clipped by the inner region, and a clip selected after
+  `SaveDC` left its `q` open - the content stream of such a metafile had
+  more `q` than `Q`, as had one that `SetMetaRgn` made part of the meta
+  region. The restored state's clip and meta region apply now, and every
+  clip is closed at the end. After a new clip the pen's colour, width and dash
+  are set again: the `Q` before it had reset them in the PDF, so a line
+  drawn with the same pen took those of before the old clip. A path
+  between `BeginPath` and its painting is written at the painting record
+  now, after the clip and the pen then selected, as GDI paints it: a clip
+  changed meanwhile wrote its `q` or `Q` inside the path, the pen's `w`,
+  `RG` and `d` came between the last segment and the painting operator,
+  and a `RestoreDC` there stroked the path drawn so far, leaving the next
+  segment without a start. Text or a bitmap drawn between `BeginPath` and
+  `EndPath`, and an `Arc` there, stroked the path drawn so far; a
+  rectangle, ellipse, pie, chord, polygon or polyline there was painted at
+  once, and the painting record painted it again. `FillPath` fills by the
+  polygon fill mode (`f*` for `ALTERNATE`), `StrokeAndFillPath` closes each
+  figure as GDI does, and a polygon recorded with a null pen and brush stays
+  in the path. The `Q` after a clipped text forgets the pen too, which its
+  underline or strike-out set: a line of the pen of before kept its width
+  and dash in the cache while the PDF had those of before the `q`. A path
+  ended
+  by `SelectClipPath` (whose clip is still not applied), aborted or never
+  painted is dropped
+- **Fixed (EMF, Windows):** a world transform that only scales, alike on
+  both axes, drew the text of a metafile turned by 180 degrees
+  (`TPdfDocumentGdi`, `RenderMetaFile`) - the trunk's fix of 2026-10-08,
+  which the cross-platform copy lacked
+- **Fixed (`TGDIPages`):** the row fonts of `TTableLayout` inherit as
+  documented - an empty `FontName` the current font, a `FontSize` of 0 the
+  current size, each alone - and the `FontStyle` field applies beside a
+  name, and a body row is as high as its font. Before, a name with size 0
+  drew at 0 pt and dropped the style, a size without a name was ignored,
+  and a body row kept the height of the page font. Layouts that leave the font names and
+  sizes empty, as every demo does, draw as before
+- **Fixed (`TGDIPages`, tagged):** the legacy table API (`BeginTable` with
+  column widths, `AddTableRow`) writes each row as a `TR`, its cells `TH` in
+  `THead` or `TD` in `TBody`; it put the cells as `P` straight into the
+  `Table`. Its `BeginTable` now saves the layout its `EndTable` restores -
+  `EndTable` popped a layout the caller had saved
+- **Fixed (`TGDIPages`):** `ExportPdfStream` closes a list left open, as
+  `EndDoc` does; a tagged export without `EndDoc` failed with "struct
+  element(s) left open"
+- **Fixed (TCanvas bridge):** a line drawn with the default pen after text
+  on a new page was 1 pt wide instead of the pen's 0.75 pt (1 px); lines
+  after text now carry their stroke colour and width - the PDF of such a
+  drawing gains those operators
+- **Fixed (`TGDIPages`):** a table header row that does not fit on the page
+  starts the table on the next page, as body and footer rows already did;
+  a heading's outline destination uses the bottom margin of its own page,
+  not the one current at export
+- **New: `docs/MIGRATION.md`** for programs on the trunk's `mormot.ui.pdf`
+  and `mormot.ui.report`, which go at the 2.5 merge: which unit each name
+  is in now, the calls that change (`CreateOrGetBitmapImage`,
+  `CreateGraphicImage`), the behaviour and output that differ, and the
+  port of a `TGdiPages` report to this `TGDIPages`. Not for programs on
+  v0.10.0 of this project, whose units had the same names: for them the
+  `uses` change and the calls this list names (the entries on
+  `mormot.ui.pdfcanvas`, `mormot.ui.report` and the images below)
 - **New, opt-in (`TGDIPages`):** `TTableLayout.FooterRowHeader` makes the
   first cell of a footer row a row header (`TH` with `/Scope /Row`), so a
   screen reader announces "Gesamtbetrag: 226,00"; `ExportPdfPageMode`
   (e.g. `pmUseAttachments`, new in `TPdfPageMode`, PDF 1.6) decides how a
   viewer opens the file. Layer 1: the role `psrTHRow`. Both off by default,
   the output of existing code is unchanged; `zugferd_demo` uses both
+- **Fixed (Windows, `mormot.lib.uniscribe`):** a font subset that kept
+  eight tables or more had a wrong `head.checkSumAdjustment` - strict font
+  checkers report it, viewers mostly ignore it; text with bidi override
+  controls (LRO, RLO) could be shaped in the wrong visual order. Needs
+  `pdf-font-layer` at `15fb2328a` or later
+- **Fixed (Windows, `mormot.lib.uniscribe`):** `ReduceTtf` read a broken
+  FontSub subset past its end - a directory longer than the subset, a table
+  past it - and could write past its result when entries shared one table;
+  such a subset is now embedded as FontSub gave it. The table directory of
+  a subset of eight or nine tables had a wrong `rangeShift`
+  (font checkers report it, viewers ignore it). Needs `pdf-font-layer` at
+  `964874b88` or later
 - **Fixed (EMF, Windows):** `PT_BEZIERTO` in `EMR_POLYDRAW`/`EMR_POLYDRAW16`
   took the points i+1..i+3 instead of i..i+2, so a metafile curve drawn
   with `PolyDraw` came out distorted (trunk d76f5d793, SynPDF #84);
   `EMR_ALPHABLEND` records are rendered again under FPC (trunk b2b130b58)
+- **Fixed (EMF, Windows):** `EMR_ALPHABLEND` took its `BLENDFUNCTION` for a
+  colour key - with the usual values every pure blue pixel became
+  transparent; it is drawn opaque now (constant and per-pixel alpha are
+  still not supported). `EMR_POLYPOLYLINE`(16) closed each polyline;
+  `EMR_RESTOREDC` restored one state whatever depth it named, and more than
+  32 saved states overran the stack; a world transform that scales and
+  rotates drew 180-degree text upright (FPC) or raised (Delphi);
+  `EMR_EXTTEXTOUTA` read its bytes as UTF-16 - they are taken in the code
+  page of the font's charset now; `EMR_STRETCHDIBITS` under a flipped
+  transform wrote into the record; a printer resolution of 0 divided by 0
+  in `MM_ISOTROPIC`, and `CurrentPrinterRes` and `CurrentPrinterPaperSize`
+  passed `GetProfileString` a size in bytes, twice the buffer on Unicode
+  compilers
+- **Fixed (EMF, Windows):** the shapes of a metafile were too small - GDI
+  records the right and bottom of `Rectangle`, `Ellipse` and `RoundRect` one
+  device pixel inside, which was not added back, and a `Rectangle` and an
+  `Ellipse` lost one more unit; a `FillRect` lost one unit too. The corners of a `RoundRect` ignored the
+  window/viewport mapping. With `ForceJPEGCompression`, a bitmap with a
+  colour key (`EMR_TRANSPARENTBLT`, or `TransparentMode = tmFixed`) became
+  a JPEG and lost its transparency; it stays lossless now (trunk #686). With
+  FPC 3.2.2 on Win64, every brush and extended pen of a metafile was drawn
+  black: the `windows` unit declares their records in another layout
 - **Builds on Windows aarch64 (FPC):** the fork's copy of
   `mormot.lib.uniscribe` is gone - the `mormot2` package ships the unit and
   hid the copy; `mormot.ui.core` and `mormot.ui.gdiplus` are the trunk
@@ -69,12 +313,38 @@ v0.10.0 (2026-09-30).
   (issue #4, Ubuntu 24.04). The README now says which distributions ship a
   HarfBuzz older than 2.9 and do not subset at all: Debian 11, Ubuntu 22.04,
   RHEL 8/9
+- **`mormot.pdf.fpimage` is gone (R-28, refactoring Phase 5):** the FPImage
+  adapter (`IPdfBitmapAdapter`, `TPdfFPImageAdapter`, `CreatePdfBitmapAdapter`,
+  `TPdfPixelFormat`; POSIX, FPC only) had no caller - the engine never used
+  it. A program with the LCL loads the picture into a `TBitmap` (`TPicture`
+  reads PNG and JPEG) and passes it to `CreateOrGetBitmapImage` of
+  `mormot.pdf.canvas`. Without the LCL: load it with FPImage, pack
+  `Colors[x, y]` (16 bits per channel) into 8-bit RGB rows, as the
+  adapter's `GetRawRGB` did, and hand them to `Doc.CreateOrGetImage` as a
+  `TPdfImagePixels` (`ipfRgb24`, stride, no re-encoding); a JPEG file goes
+  in unchanged through `TPdfImage.CreateJpegDirect`, then `RegisterImage`
+  and `DrawImage`. Alpha is dropped either way, as before
+- **`src/core` is gone (R-28, refactoring Phase 5):** `mormot.ui.core` and
+  `mormot.ui.gdiplus`, which `mormot.pdf.canvas` needs on Windows, come
+  from mORMot2's `src/ui` now - the copies here differed only by the path
+  of the defines include. A project of your own puts mORMot2's `src/ui` on
+  its search path instead of this repository's `src/core`; the projects of
+  this repository do (`$PkgDir(mormot2)/../../src/ui` in the `.lpi`). The
+  PDF output is unchanged
+- **`mormot.pdf.types` is gone (R-28, refactoring Phase 5):** its PDF
+  types - `TPdfFileFormat`, `TPdfStructRole`, `PDF_FONT_STD_*`,
+  `PDF_FONT_TTF_*`, `GetPdfFonts` - are declared in `mormot.pdf`, which
+  re-exported them already: drop `mormot.pdf.types` from the `uses`. Gone
+  with it: the former names of the font types (`TPdfTextMetrics`,
+  `TPdfLogFont`, `IPdfPlatformFont`... - use `TFontMetrics`, `TFontRequest`,
+  `IFontProvider`... of `mormot.lib.core`) and the unused
+  `TPdfFontEnumCallback`. The PDF output is unchanged
 - **Font interfaces renamed (R-28, refactoring Phase 1):** the platform
   interfaces and their records moved from `mormot.pdf.types` to
   `mormot.lib.core` of mORMot2 and lost the `Pdf` prefix -
   `IFontProvider`, `IFontEnumerator`, `IFontDC`, `TFontRequest`,
-  `TFontMetrics`... `mormot.pdf.types` keeps the former record and
-  interface names as aliases. Removed without an alias, so code that
+  `TFontMetrics`... The former names have no alias (`mormot.pdf.types`
+  kept them for a while and is gone, see above). Removed as well, so code that
   registers or calls a backend of its own no longer compiles:
   `PdfPlatformFont`, `PdfSystemFonts`, `PdfPlatformDCProvider`,
   `PdfTextShaper`, `PdfFontSubsetter`, `RegisterPdfPlatform`,
@@ -142,7 +412,7 @@ v0.10.0 (2026-09-30).
   collection - megabytes, and no valid font program for a PDF reader or
   validator. Now only its face is embedded, as on Linux/macOS; a face that
   cannot be found in its collection fails the save (see below). A font backend of your
-  own implements the new `IFontProvider.GetFaceFile`; `IFontProvider` and
+  own implements the new `IFontFace.GetFaceFile`; `IFontProvider` and
   `IFontSubsetter` have new GUIDs
 - **One font path on every platform (R-28, refactoring Phase 1, step W3):**
   `TPdfDocument` and `TPdfFontTrueType` create, measure and read fonts
@@ -216,8 +486,8 @@ v0.10.0 (2026-09-30).
   `TPdfImage.CreateJpeg`, `Doc.RegisterImage`, `Doc.DrawImage`
 - **`mormot.ui.pdf` is now `mormot.pdf`, without VCL/LCL** (R-28 Phase 2):
   change the `uses` (no compatibility unit - the trunk has a different
-  `mormot.ui.pdf`); the file is `src/pdf/mormot.pdf.pas`, with
-  `mormot.pdf.types` beside it, so add `src/pdf` to the search path. The
+  `mormot.ui.pdf`); the file is `src/pdf/mormot.pdf.pas`, so add
+  `src/pdf` to the search path. The
   engine unit builds in a console program with no GUI framework, on every
   compiler; the VCL/LCL
   parts are in `mormot.pdf.canvas` (`TBitmap`/`TGraphic` images,
@@ -277,8 +547,75 @@ v0.10.0 (2026-09-30).
   compatibility unit). The trunk's own `mormot.ui.report` (the Windows-only
   `TGdiPages` with its built-in preview) goes when this work is merged after
   mORMot 2.5; it has a different API, not a predecessor of this one
+- **Fixed: symbol fonts on Linux and macOS** (`mormot.lib.freetype`): a
+  font whose only cmap is a symbol one (Wingdings and the like) was
+  measured with the widths of other glyphs - FreeType selected no charmap
+  and read the codes as glyph indexes. Its `/Widths` are now those of the
+  glyphs drawn. On every platform, a symbol font whose cmap holds the bytes
+  at U+F1xx or U+F2xx, not F0xx, drew its text with the fallback font once
+  a character out of WinAnsi had been drawn in it. Such a character itself
+  is now drawn by the fallback font on every platform; on Windows it was
+  drawn as the symbol font's glyph for '?'
+- **Fixed: characters the font lacks** (`mormot.pdf`): a WinAnsi
+  character (Latin, digits, punctuation) missing from the font - Latin text
+  in an Arabic or CJK font - was written in the font's simple encoding and
+  shown as a box; it is drawn from the fallback font now, as the other
+  characters were, and measured there. Only where a fallback font is on
+- **Fixed: mixed text with `UseUniscribe`** (`mormot.pdf`, the shapers of
+  `mormot.lib`): a part of a shaped line the font has no glyphs for - Latin
+  in an Arabic font, Devanagari in a Latin one - is shaped again in the
+  fallback font and drawn from it; Uniscribe drew it as boxes. On Linux and
+  macOS HarfBuzz now shapes a mixed line script by script: `Ab` followed by
+  Arabic left the Arabic unjoined, and `RightToLeftText` turned Latin around
+  as well - it is the base direction of the line now, as on Windows
+- **Changed: `TGDIPages` raises `EPdfReport`** (`ESynException`'s
+  descendant, new in `mormot.pdf.report`) for every error of its own:
+  drawing before `NewPage` or after `EndDoc`, a heading level outside 1..6
+  or an empty heading, a table call out of order (were `Exception`), and
+  `ExportPdfTagged` after the first page, `Protect`/`Encrypt` or no page at
+  export (were `ESynException`). The messages start with the class name,
+  as in the trunk: `TGDIPages.EndTable: BeginTable not called`. A handler
+  `on ESynException` or `on Exception` still catches them; one that
+  compares the class exactly does not. `zugferd_demo` now reports the
+  export's own error (`ExportPdfStream(Stream, true)`) instead of "PDF
+  export failed"
+- **Fixed: fallback text in a form XObject** (`TPdfFormWithCanvas`)
+  drawn before the first `AddPage` raised an access violation: the fallback
+  font was chosen through the document's canvas, which has no page yet
+- **Fixed: the width of a glyph past the last advance of `hmtx`** in `/W`
+  and in `TextWidth`: the first such glyph had a bearing as its width, the
+  others the width of `.notdef`, where OpenType gives the last advance.
+  It shows only for such a glyph the cmap maps: the first one in many faces
+  with a short `hmtx`, the others where the last advance differs from that
+  of `.notdef`. A face whose `hmtx` is shorter than its `hhea` states gets
+  the width of `.notdef` past its end, instead of 0
+- **Fixed: faces whose only cmap is format 12** were read as having no
+  characters, so all their text came from the fallback font: on macOS
+  Hiragino Sans (Hiragino Kaku Gothic, every weight), STHeiti, Geneva, Big
+  Caslon and Apple Symbols. The engine reads format 12 now, the BMP part;
+  characters beyond the BMP stay unsupported in plain text (R-32). Faces
+  with a format 4 cmap - every face of Windows and Linux measured - are
+  unchanged
+- **Fixed: the WinAnsi text of a face without a (3,1) cmap** (R-31): macOS
+  Geeza Pro has only a (0,3) cmap, which a viewer does not use for a simple
+  TrueType font - the space of an Arabic line came out as `.notdef`. Such
+  a face, embedded, draws all its text by glyph through its Type0 font now,
+  as a CFF face does; faces with a (3,1) or (3,0) cmap - every face GDI
+  can load - are unchanged
+- **Changed under PDF/A:** a character neither the font nor the fallback
+  font has raises `EPdfInvalidOperation` (was `Exception`, and only when no
+  fallback font was registered at all): PDF/A forbids the box glyph
+  (ISO 19005-2 6.2.11.8), so such a file was not conformant
+- **New: fonts from memory** (`mormot.lib.core`): `RegisterFontData(Bytes,
+  FaceIndex)` makes a TrueType/OpenType font, or a face of a collection,
+  available by its family name - on Linux and macOS through
+  `FT_New_Memory_Face`, before the system fonts; on Windows installed for the
+  process (`AddFontMemResourceEx`), give it a name no installed font has.
+  Register before the document is created. The
+  tests get fonts of their own this way, so that they stop depending on the
+  fonts a machine has installed - a first test now, the font tests to follow
 - **Changed: `TGDIPages.ExportPDF` raises** (R-28 Phase 4 bug fixes) when
-  the export fails, and `ESynException` when there is no page and when
+  the export fails, and `EPdfReport` when there is no page and when
   `Protect` or `Encrypt` is true - both were ignored, the file came out
   unprotected; encryption comes after R-28 with the trunk's
   `ExportPdfEncryption*` properties. It builds the PDF in memory and writes
@@ -311,7 +648,8 @@ a PAC error like "unbalanced marked content" then names no culprit.
 | PAC 2024 + tag-tree inspection | **Windows** (only platform; mandatory) |
 | Third-platform verification per change | macOS |
 | Delphi build and Win32 run (R-19, R-20, R-25) | **Windows** VM with Delphi 7 and Delphi 2010 (`dcc32`) |
-| Delphi 13: Win32, Win64, Linux64, Android64 (R-27) | none of ours — the community; a change is not re-run there unless a contributor does it |
+| Delphi 13: Win32, Win64 (R-27) | **Windows**, in every check session |
+| Delphi 13: Linux64, Android64 (R-27) | none of ours — the community; a change is not re-run there unless a contributor does it |
 | `veraPDF` (`ua1`, `3b`, `3u`, `3a`) | installed on macOS since 2026-09-22; the Windows and Linux files are copied there |
 
 **PAC caveat.** The traffic-light status is not enough: a flat tree of
@@ -329,8 +667,10 @@ distributions do not always install: symlink `libgtk-x11-2.0.so`,
 `libgdk-x11-2.0.so` and `libatk-1.0.so` to their `.so.0` files in a scratch
 directory and build with `lazbuild --opt=-Fl<dir>`.
 
-**Windows.** Target **x86_64-win64**; an aarch64-win64 FPC is not usable —
-mORMot2 ships no static libraries for it. Build every project with `-B`: stale
+**Windows.** Target **x86_64-win64** or **aarch64-win64**. mORMot2 ships no
+static libraries for aarch64-win64, so `mormot.defines.inc` takes the pure
+pascal fallbacks there, and the ORM parts (`mormot_demo`) need an aarch64
+`sqlite3-64.dll`. Build every project with `-B`: stale
 `.ppu` files in `examples/*/lib/` outlive a unit-path change and will hide it.
 Where the only `pdftotext` available is xpdf's rather than poppler's, there is
 no `-bbox` — use `-layout` for column and line alignment. Without `pdffonts`,
@@ -354,11 +694,12 @@ demos headless; the `xvfb-run` advice is Linux/GTK2 only.
 **Checking a change.** First the golden files: `test_runner --golden-record`
 on the commit before the change, then `test_runner` on the change - a change
 meant to be invisible leaves every golden case green (CLAUDE.md, Build
-Commands). Then build all eight demos and compare the
-PDFs with the previous run: file size, `pdffonts`, `pdftotext` output, and the
-pages rendered with `pdftoppm -r 110 -png` compared pixel by pixel. A change
-that is meant to be invisible has to come out pixel-identical. A pixel
-comparison is valid **within** one platform only — see V below.
+Commands). Then the demo PDFs against the previous run with `pdfcheck
+compare`, normalized. While R-28 runs this is the whole check
+(`docs/REFACTORING.md`, rule 1, "A Check Session"). Where the poppler tools
+are installed, `pdffonts`, `pdftotext` and the pages rendered with
+`pdftoppm -r 110 -png` add a pixel comparison - valid **within** one
+platform only, see V below.
 
 ---
 
@@ -377,108 +718,29 @@ https://gist.github.com/synopse/9e31d8808ed2575ad5ad23da6fe41e4f
 
 **Alongside it** only work outside `src/`, where the refactoring PRs of this
 repository land (the `mormot.lib.*` units of Phase 1 are written in the
-`pdf-font-layer` branch of `landrix/mORMot2`): R-24, the checks in V (old HarfBuzz, `.ttc` on Linux — the paths
-Phase 1 moves), and preparing the open decisions in REFACTORING.md. Waiting
-for R-28, because a refactoring step touches the same code or the freeze
-forbids it:
+`pdf-font-layer` branch of `landrix/mORMot2`): R-24, the checks in V, the
+documentation, and preparing the open decisions in REFACTORING.md. The
+feature freeze holds back R-26 (the other demos), R-22, R-20 steps 7-8,
+the Windows font subsets, thinner table borders and R-29; R-30 builds on
+R-29.
 
-| Item | Why it waits |
-|---|---|
-| R-26, the other demos | overlaps the ASCII-only sources of the formatting pass |
-| R-22 | overlaps the roadmap references taken out of the comments; every unit |
-| R-20 steps 7–8 | a feature (Phase 4 moved report and preview as they are) |
-| Windows font subsets | `CreateFontPackage` moves behind the subsetter interface in `mormot.lib.uniscribe` in Phase 1 |
-| Thinner table borders | a feature |
-| R-29 | features of the report, under the feature freeze |
-| R-30 | builds on R-29; its engine gaps are features in the tagging code |
+### R-26 — The Other Demos in Plain ASCII — after R-28
 
-### R-26 — `zugferd_demo` on `TGDIPages`, Its Text From the XML — done; the other demos after R-28
+`zugferd_demo` is done: a report on `TGDIPages` that reads its page from the
+`factur-x.xml` it embeds, its source pure ASCII ("Done"; the extension it
+needed, `AddExportPdfAttachment` and `ExportPdfMetadataExtension`, is in
+`report-engine.md`).
 
-**Why.** Since 3d0ab39 every non-ASCII character in the demos is a code-point
-constant (`{$ifdef HASCODEPAGE} #$00E4 {$else} #$C3#$A4 {$endif}`). That
-builds on every compiler, but a user cannot read or adapt it, and other
-compilers must not pay for Delphi 7. `zugferd_demo` is the worst case — a
-German invoice — and hard to follow besides: pixel columns, `Open`/`Close`
-around every element, hand-broken lines, and a page that repeats
-`factur-x.xml` by hand, so the two have to be changed together.
+**Kept out on purpose:** an event `OnExportPdfDocument(Sender, Doc)` instead of
+the export options - it would hand out the document in the middle of the
+stream (an `AddPage` there breaks the file), and `of object` needs a helper
+class in a console program.
 
-**Decided 2026-09-29:**
-- **Layer 3.** The invoice is a report: `DrawHeading`, `DrawParagraph` (word
-  wrap), a `TTableLayout` table (`THead`/`TBody`/`TFoot` and page breaks
-  come with it), tagging without `Open`/`Close`. Layer 2 stays shown by
-  `pdf_demo`, `chinese_demo` and `rtl_demo`, layer 1 by `layer1_demo`
-- **The page reads `factur-x.xml`**, the file it embeds, so the two cannot
-  differ. A demo-only reader with fixed paths fills a record `TInvoice`;
-  then the page is drawn from the record, which shows where data from a
-  database would go in. The reader is a hint, not a parser: the prefixes
-  `rsm:`/`ram:`/`udt:` are fixed, no entities, no CDATA, no validation — the
-  engine still neither generates nor validates invoice XML. mORMot2 has no XML
-  reader (only `JsonToXML`/`XmlEscape`); a small `PosEx` search through the
-  nested tags is enough. Refused is only a file that is not UTF-8. The
-  XML is the `Gesamtbeispiel` of XRechnung for Delphi, under this project's
-  licence (PR #5 replaced the KoSIT test case, Apache-2.0)
-- **Labels in ASCII German**, so the source is pure ASCII without
-  `HASCODEPAGE`: "Ihre Referenz" for "Käuferreferenz", "Bankverbindung:
-  IBAN …" for "SEPA-Überweisung auf IBAN …". The umlauts on the page come
-  from the UTF-8 XML. Amounts `336.9` → `336,90`, `0.1275` → `0,1275`
-  (every decimal of the XML, two at least), dates `20160404` → `04.04.2016`,
-  the IBAN in groups of four
-- The footer names the source of the sample data (XRechnung for Delphi);
-  `--no-attachment` and `--untagged` stay
-
-**The library extension.** `TGDIPages.ExportPdfStream` creates its
-`TPdfDocumentVcl` as a local, streams it page by page
-(`SaveToStreamDirect*`) and frees it: nothing outside reaches
-`CreateFileAttachmentFrom` or `PdfAMetadaExtension`. `ExportPdfLevel`
-already takes `pdfa3U` (it goes to the constructor). New, in the style of the
-other `ExportPdf*` options, applied after the outlines and before
-`SaveToStreamDirectEnd`:
-```pascal
-Report.AddExportPdfAttachment(Xml, 'factur-x.xml', 'Factur-X invoice data',
-  'text/xml', afrAlternative);
-Report.ExportPdfMetadataExtension := PdfMetadataFacturX('EN 16931', 'factur-x.xml');
-```
-`TPdfAFRelationship` re-exported by `mormot.ui.report`, as
-`TPdfALevel` is. **Rejected:** an event `OnExportPdfDocument(Sender, Doc)` —
-it hands out the document in the middle of the stream (an `AddPage` there
-breaks the file), and `of object` needs a helper class in a console program.
-
-**Answered (2026-09-29):** `CreateFileAttachmentFrom` works in the direct
-streaming mode, after the outlines. The metadata extension does not fit at
-the end: PDF/A writes its XMP packet in `SaveToStreamDirectBegin`, so it is
-assigned before that.
-
-**Work, in this order (on Windows: FPC, Delphi 7, Delphi 2010):**
-1. ~~Test~~ done: `TestExportPdfAttachment` in `test_report_crossplatform`
-   (inflates the object streams first); failed 7/9 with a stub
-2. ~~The extension~~ done: `AddExportPdfAttachment`,
-   `ClearExportPdfAttachments`, `ExportPdfMetadataExtension`; docs updated.
-   `test_runner` 253/253 on FPC, Delphi 7 and Delphi 2010 (Windows)
-3. ~~`zugferd_demo` rewritten~~ done: reader → `TInvoice` → `TGDIPages`,
-   the source pure ASCII; README, `DEMOS.md`, the source header
-4. ~~Checked~~ done. Windows: `test_runner` 259/259 on all three compilers; the demo
-   builds without a warning and gives the same PDF from all three (identical
-   after inflating the streams and masking dates, `/ID`, subset prefixes);
-   structure `H1`, 11 `P`, `Table` with `THead` 1 / `TBody` 2 / `TFoot` 3
-   `TR`; the page looked at, PAC 2024 passes the files of all three
-   compilers. The table borders are grey now: `TTableLayout.GridColor`, new.
-   After 994cdb4 (no background `FillRect` on the PDF bridge): Windows
-   259/259 on all three compilers, the PDF unchanged (identical after
-   inflating and masking dates); Linux (aarch64) `test_runner` 298/298, the
-   demo pixel-identical (`pdftoppm`) with the same `pdftotext` output.
-   macOS (aarch64) `test_runner` 317/317. veraPDF `3u` and `ua1` and
-   Mustang pass the `zugferd_demo` files of macOS, Debian, FPC/Win64,
-   Delphi 7 and Delphi 2010 (5/5 each); PAC 2024 passes on Windows
-
-**Accepted differences:** the layout changes, so the PDF is not compared with
-the old one, only checked again. `TTableLayout` styles all footer rows alike —
-today only "Gesamtbetrag" is bold. More items than fit now break the page
-instead of running off it.
-
-**Afterwards, demo by demo:** the other demos lose their code-point constants
-the same way — ASCII labels, non-ASCII data from a UTF-8 file or a literal
-straight into a `RawUtf8`. Then the literal rule in `CLAUDE.md` (Coding
-Conventions) applies to `src/` and `tests/` only.
+**Open, demo by demo:** the other demos lose their code-point constants
+(`{$ifdef HASCODEPAGE} #$00E4 {$else} #$C3#$A4 {$endif}`) the same way -
+ASCII labels, non-ASCII data from a UTF-8 file or a literal straight into a
+`RawUtf8`. Then the literal rule in `CLAUDE.md` (Coding Conventions) applies
+to `src/` and `tests/` only.
 
 ### R-20 — Delphi: the TCanvas Bridge and `TGDIPages` — steps 7–8 after R-28
 
@@ -506,21 +768,8 @@ carries no structure, so there is no tagged output, and the original in
 under Delphi has to give the same text and structure as the same page through
 layer 1.
 
-**Done** (details in the commits):
-1. The bridge reads `string` per compiler; `TextOutUtf8`, `TextWidthUtf8` (e06c736)
-2. `TGDIPages` on `RawUtf8`, file names `TFileName` (c644e17)
-3. `TGDIPages` a non-visual `TComponent`; preview and printing in
-   `mormot.ui.reportpreview` (e9d63fb)
-4. The bridge and the `TGDIPages` core build on Delphi 7; `test_runner`
-   243/243 there (cb39c6c)
-5. `pdf_demo`, `chinese_demo`, `rtl_demo`, `zugferd_demo` build on Delphi 7;
-   every demo names its PDF `<demo>_<os>_<cpu>_<compiler>.pdf` (3d0ab39)
-6. `report_demo --export` and `mormot_demo --export` build on Delphi 7, the
-   report in each demo's `uReport.pas` (049a9b2)
-
-Steps 1–6 verified on all three platforms, from Delphi 7 and — with R-25 —
-from Delphi 2010: see V. Not checked since step 3: the FPC GUI itself
-(preview, print, export dialog) after the split.
+Steps 1-6 are done ("Done"). Not checked since the split of the preview:
+the FPC GUI itself (preview, print, export dialog).
 
 **Remaining, in this order:**
 7. **`mormot.pdf.report.preview` on the VCL.**
@@ -531,47 +780,24 @@ Optional, for consistency down to layer 1: a `TPdfCanvas.TextOutUtf8`, so
 callers need not go through `Utf8ToSynUnicode` + `TextOutW` as `layer1_demo`
 does.
 
-### R-25 — Unicode Delphi: Delphi 2010 — done, two leftovers
+### R-25 — Unicode Delphi: Delphi 2010 — leftovers
 
-**Why Delphi 2010, decided 2026-09-28.** It is Unicode, the Pro edition ships
-`dcc32`, so builds and tests run unattended as for Delphi 7, and mORMot2 lists
-it among its validated compilers. The Community Edition (13.0) was rejected as
-the main target: since 10.4 it refuses command-line compiling (`dcc32`,
-`dcc64` and MSBuild — "This version of the product does not support command
-line compiling"), so every build would go through the IDE by hand.
+Delphi 2010 builds and runs everything Delphi 7 does ("Done"). **Open:** the
+W1057/W1058 warnings (implicit string casts) in the tests - 24 when last
+counted; `tests/build_delphi2010.bat` keeps warnings on to show them.
 
-**Done 2026-09-28** (9f6633b): `tests\build_delphi2010.bat`; `test_runner`
-244/244 with Delphi 2010, Delphi 7 and FPC; all eight demos build with Delphi
-2010 and give the same PDFs as Delphi 7 (identical after masking dates and
-`/ID`); PAC 2024 and veraPDF pass them (V). `src/` compiles without a
-warning. The findings were in the UTF-8 constants, not in the engine — the
-literal rule in `CLAUDE.md`, Coding Conventions — and they uncovered a
-double-encoded XMP packet header from Unicode Delphi (`XPACKET_BEGIN`, checked
-by `TestPdfA3UIdentification`) and the missing `{$APPTYPE CONSOLE}` of every
-console program under dcc32.
+### R-27 — Delphi 13: Win32, Win64, Linux64, Android64 — leftovers
 
-**Open:** the 24 W1057/W1058 in the tests. Win64 Delphi is green with
-Delphi 13 (R-27).
-
-### R-27 — Delphi 13: Win64, Linux64, Android64 — done, leftovers
-
-**Done 2026-09-29.** `tests/delphi13/test_runner.dproj` builds the suites
-from the IDE for Win32, Win64, Linux64 (PAServer) and Android64;
-`tests/delphi13/android` is an FMX host, since Android starts no console
-program — `build.cmd`, `run-emulator.cmd -Run` (unattended, log fetched,
-verdict as exit code), `BUILD-FREETYPE.md` for the NDK build of
-`libfreetype.so`. Results after the rebase onto 8bdd6bd: Win32 and Win64
-259/259, Android64 129/129 on an x86_64 AVD with ARM64 translation, Linux64
-171/171 on LMDE 7 (needs `fonts-liberation` and `fonts-noto-core`, else two
-tests fail). FPC after the move away from `dynlibs`: Linux 298/298 (also against
-mORMot2 2.4-stable) and macOS 317/317, the demo PDFs unchanged.
+`tests/delphi13/test_runner.dproj` builds the suites for Win32, Win64,
+Linux64 and Android64, `tests/delphi13/android` is the FMX host for Android
+("Done"). Linux64 needs `fonts-liberation` and `fonts-noto-core`.
 
 **Open:**
-- **Checks by the community.** Delphi 13 is on none of the maintainers'
-  machines: after a change, the Delphi 13 runs and the demos with Delphi 13
-  (none built yet) have to come from contributors
+- **Checks by the community.** Win32 and Win64 run in every check session
+  (`docs/REFACTORING.md`); Linux64 and Android64 after a change, and the
+  demos with Delphi 13 (none built yet), have to come from contributors
 - the TCanvas bridge and `TGDIPages` on Delphi for Linux/Android: no VCL
-  there — an FMX or bitmap adapter would be the way (cf. `mormot.pdf.fpimage`)
+  there — an FMX adapter would be the way, feeding `TPdfImagePixels`
 - HarfBuzz and hb-subset on Android: not packaged, their tests skip;
   an NDK build as for FreeType would add shaping and subsetting
 - Delphi for macOS (OSX64/OSXARM64) untried
@@ -585,7 +811,7 @@ source while a fix is in progress; once it is accepted they move to the skill
 comment shrinks to the rule it protects.
 
 **The state.** The older code carries the investigations themselves —
-measurements, validator runs, spec clauses argued out, roadmap IDs — above all
+measurements, validator runs, spec clauses argued out — above all
 `mormot.pdf.pas` (`PrepareForSaving`, `PrepareFontSubsets`, the text
 rendering chains), also `mormot.pdf.report.pas`, the backends and the test
 units. Part of it repeats the skills, part of it is found nowhere else.
@@ -596,7 +822,7 @@ then cut the comment. Comments only — `test_runner` gives the same assertion
 count, and the demo PDFs are byte-identical apart from date and `/ID`.
 The `///` API documentation inherited from the original mORMot2 units stays.
 
-### Windows Font Subsets Are Larger — after R-28 Phase 1
+### Windows Font Subsets Are Larger — after R-28
 
 Harmless — the subsets are valid and pass veraPDF — but the Windows demo PDFs
 are 2–5 times the size of the POSIX ones (`markdown_demo` 230 KB against
@@ -628,6 +854,29 @@ width beside `Pen.Width` (as `TextOutFrac` does for text positions), then a
 `TTableLayout.GridWidth` in 1/100 mm, 0 = today's pixel. Delphi 7 draws
 through the bridge reference too (R-20), so both paths need it.
 
+### Review Findings Not Fixed Yet — bugs, after R-28
+
+A review of `src/pdf` and the `mormot.lib.*` units on 2026-10-20 (Sonnet
+agents, each claim verified again by Codex) found 28 bugs; the ones fixed
+then are in "To Announce" - in `mormot.pdf`, in the report and the bridge,
+and in the Uniscribe backend (`ReduceTtf`, the bidi levels) - and `{#}` and
+`{total}` in body text are documented behaviour. These wait, each with a
+test that fails before its fix. Item 1 is also in the trunk's
+`mormot.ui.pdf`.
+
+1. **Malformed fonts** (`mormot.pdf`): `TtfFontPostcriptName` reads the
+   `name` records unchecked, `TPdfTtf.Create` and `GlyphHmtxWidth` the
+   `head` and `hhea` fields (`UnitsPerEm`, `numOfLongHorMetrics`) without a
+   length check - a corrupt face reads past its table. The format 4 `cmap`
+   is checked since 2026-10-26 (To Announce)
+2. **Preview** (`mormot.pdf.report.preview`): the window takes its size
+   from page 0 and the report's current margins, for every page
+3. **`Columns2` over a page break** (`mormot.pdf.report`): when the first
+   column breaks onto a new page, the second one is recorded there, at the
+   Y of the first page. Recording it on the first page instead splits the
+   first column's paragraph in the tagged reading order (the renderer
+   continues a block only from the command before): it needs the structure
+   elements kept by block, decided with the tagging
 ### Underline and Strike-Out Are Not Drawn — bug, fix after R-28
 
 Found on 2026-10-10 in `invoice_demo` (branch `feature/invoice-demo`), whose
@@ -656,11 +905,11 @@ objects).
 
 **Why.** The original never drew it in `TPdfCanvas` either: only the EMF
 path did, `TPdfEnum.TextOut` drawing a line after the text for
-`lfUnderline`/`lfStrikeOut` (`reference/mormot.ui.pdf.pas`, around line
-12464). The Windows report went through a metafile then; the cross-platform
+`lfUnderline`/`lfStrikeOut` (the trunk's `mormot.ui.pdf.pas` at
+[63d06371a, line 12462](https://github.com/synopse/mORMot2/blob/63d06371ad6a75948398ebc1d90cb64af39ca474/src/ui/mormot.ui.pdf.pas#L12462)). The Windows report went through a metafile then; the cross-platform
 engine draws through `TPdfVclCanvas` straight onto `TPdfCanvas`, and the
 line was lost on the way. The second font object: in the original the font
-lookup by name (`GetRegisteredTrueTypeFont`, around line 7578) compares the
+lookup by name (`GetRegisteredTrueTypeFont`, [line 7577](https://github.com/synopse/mORMot2/blob/63d06371ad6a75948398ebc1d90cb64af39ca474/src/ui/mormot.ui.pdf.pas#L7577)) compares the
 whole `TPdfFontStyles`, `pfsUnderline` included — where the lookup by
 `TLogFontW` (`CompareLogFontW`) ignores underline and strike-out on purpose,
 "internal to PDF graphics state". The measurements fit that; `src/` was not
@@ -740,15 +989,51 @@ is compact, but it is two tables in the structure tree. Two ways to get one:
    wrapped paragraphs). Today a cell is one line and long text runs into the
    next cell. Not R-10: a row that does not fit still moves to the next page
    as a whole. Rough effort 1–2 days
-4. **`DrawHeading` ignores `SpaceBefore`/`SpaceAfter`** of the `Hx` format:
-   it adds a third of the font size after the heading and nothing before.
-   `invoice_demo` adds the space itself. Fixing it changes the layout of
-   every demo that defines heading formats: decide on a fix or an option
+4. **The spacing of the formats is not applied as defined.** `DrawHeading`
+   ignores `SpaceBefore`/`SpaceAfter` of the `Hx` format: it adds a third of
+   the font size after the heading and nothing before (`invoice_demo` adds
+   the space itself). And the `SpaceBefore` of `P`, `Quote`, `Caption` and
+   `LI` does not move the text: it is added to `CurrentY`, but the text is
+   drawn at the Y passed, and `DrawListItem` keeps it below the item.
+   The third is smaller than meant: `PT_TO_100MM` (3528, divided by 1000)
+   gives 1/10 mm, so an H1 of 28 pt is followed by 0.33 mm.
+   **Decided** (2026-10-20, with Sven, after Codex and Fable, three
+   alternatives): one fix of all formats, headings included, after R-28 -
+   neither a part now (P, Quote, Caption and LI alone would move
+   `markdown_demo` twice) nor an opt-in switch (two layout paths, and the
+   trunk would inherit the wrong default). The rules:
+   - **additive:** the space between two elements is the `SpaceAfter` of
+     the first plus the `SpaceBefore` of the second, as LibreOffice does by
+     default. Word, ReportLab, CSS and LaTeX take the larger of the two;
+     that would need a pending space every drawing call honours - tables,
+     `DrawText`, `NewPage` - and layouts that set only `SpaceAfter` come
+     out the same under both
+   - **`Y` of a positioned overload is the top of the element:** its text
+     starts at `Y + SpaceBefore`, `CurrentY` follows from the last line
+     plus `SpaceAfter`; the flow overloads pass `CurrentY`
+   - **no `SpaceBefore` at the top of a page:** an element whose `Y` is 0
+     (after `NewPage`) starts its text at 0; an automatic break moves the
+     line that does not fit to 0 on the next page, positioned and flow
+     overloads alike, and adds no `SpaceBefore` there
+   - **`DrawHeading`** takes `SpaceBefore` before its page-fit check and
+     `SpaceAfter` instead of the third, which goes with `PT_TO_100MM`; the
+     bookmark points at the heading's first line, after the space
+   - keep that `MoveToNextLine` ends the inline run (`fInlineBlockId`)
+   Output: every report demo with headings (`report_demo`, `mormot_demo`,
+   `markdown_demo`, `zugferd_demo`, `invoice_demo`) and both report golden
+   cases (`report_tagged`, `report_pdfa3u`) move - one accepted difference,
+   new baselines on every machine, the demos' heading formats tuned again
+   (`invoice_demo` adds heading space itself). Tests: a positioned `Y`
+   other than `CurrentY`, the page top, a wrapped heading and its bookmark,
+   the advance after a list item. Not part of it: a heading that wraps can
+   still split across pages (no keep-with-next), and `DrawListItem` has no
+   page-fit check (item 6)
 5. ~~**Running header and footer**~~ done 2026-10-05:
    `SetHeaderColumns`/`SetFooterColumns` (columns, lines, own font, page 1
    apart). Left open: centre or right alignment of a column
 6. **List items**: `DrawListItem` writes the bullet into `LBody` (no `Lbl`)
-   and does not wrap, so a long item runs past the margin
+   and does not wrap, so a long item runs past the margin; nor does it
+   check the page: an item at the bottom is drawn below the margin
 7. ~~**Tagged links**~~ (was R-18) done 2026-10-05: `psrLink` with the
    annotation as `OBJR`, `/StructParent`, `/Contents`, `/Tabs /S`;
    `DrawLink` writes a real link; `invoice_demo` links its e-mail
@@ -786,36 +1071,24 @@ in order, what is still to check and what stays manual. Settled:
 
 ### V — Verification Outstanding
 
-All three platforms build and pass `test_runner` (279 assertions on Windows
-with FPC, Delphi 7 and Delphi 2010, 337 on macOS, 318 on Linux).
-Last full run 2026-09-29, after the shaping switch (`UseUniscribe`), on the
-files of macOS, Debian, FPC/Win64, Delphi 7 and Delphi 2010: the seven tagged
-files pass veraPDF `ua1` (35/35 files) and PAC 2024, `zugferd_demo` also `3u`
-(5/5) and Mustang (5/5, no warnings); `chinese_demo` and `rtl_demo` are
-untagged (not applicable). Linux and macOS built the POSIX shaping branches
-for the first time in that run; `tagged_unicode_*.pdf`, whose Arabic HarfBuzz
-now shapes there, passes PAC and veraPDF as well. The run of 2026-09-28, after R-25, found page
-counts and structure trees (roles and their counts) the same across all five
-for every file.
-After R-26 (8de33da, 994cdb4), 2026-09-29: the new
-`zugferd_demo` passes veraPDF `3u` and `ua1` and Mustang on all five (5/5);
-the other tagged files of Debian and the three Windows compilers pass `ua1`
-(24/24).
+All three platforms build and pass `test_runner` (the counts: `CLAUDE.md`,
+tests). The last full check session (#69) ran on the files of Windows (FPC,
+Delphi 7, Delphi 2010), Debian and macOS: veraPDF `ua1` passes all 35 tagged
+files, `3u` the five `zugferd_demo` files, PAC 2024 is green; Mustang last
+passed the `zugferd_demo` files of all five with R-26. `chinese_demo` and
+`rtl_demo` are untagged (not applicable).
 
 | Open | Why it matters |
 |---|---|
-| HarfBuzz older than 2.9 | loads, but lacks `hb_subset_or_fail`. The **missing** library is covered by `tests/no_hbsubset.sh`; an old one is still the default on Ubuntu 22.04 LTS and RHEL 9 (2.7.4) — untested here |
-| HarfBuzz older than 10.0 | returns an empty font instead of failing for a face without glyphs; `Subset` catches it since issue #4. Checked 2026-10-02 in an `ubuntu:24.04` Docker container (8.3.0) with the Debian-built `test_runner`: 303/303, without the fix 2 failures in `TestSubsetAcceptsCff`. Needs `libgtk2.0-0t64`, `xvfb` and the README fonts in the container |
-| The U-2 width fix on Linux | exercised on macOS only: no Linux Arabic face reaches the shaper width path (`fonts.md` §10), and `TestShapedGlyphWidthFromHmtx` skips itself there |
+| HarfBuzz older than 2.9 | loads, but lacks `hb_subset_or_fail`. The **missing** library is covered by `tests/no_hbsubset.sh`; an old one is still the default on Ubuntu 22.04 LTS and RHEL 9 (2.7.4) — untested here. HarfBuzz 8.3.0 (< 10.0) was tested this way: an `ubuntu:24.04` container running the Debian-built `test_runner`, with `libgtk2.0-0t64`, `xvfb` and the README fonts |
 | veraPDF in the routine runs | installed on macOS with `ua1`, `3a`, `3b`, `3u` (path in `CLAUDE.local.md`); run by hand on each platform's files, not scripted |
-| The `.ttc` fix on Linux | `TestTtcFaceExtraction` skips itself: the Linux machine has no `.ttc` installed (e.g. `fonts-noto-cjk` would bring one) |
 | Delphi GUI | the preview and the demo windows — R-20 steps 7 and 8 |
 
 **Comparing the platforms — but not pixel by pixel.** The demos resolve
 different families (Calibri/Cambria/Consolas, Liberation, Trebuchet MS/Georgia/
 Andale Mono), so different advance widths, line breaks and page counts are
-correct behaviour, not a defect. B-5 made the measurement platform-independent
-*for one face*, not the faces themselves. What must match: `pdftotext` output,
+correct behaviour, not a defect. The measurement is platform-independent
+*for one face* (B-5), not the faces themselves. What must match: `pdftotext` output,
 the structure tree (roles and their counts), `pdffonts` (embedded, subset,
 `uni`), page count and the PAC result. A true cross-platform render diff would
 need a demo that forces one face on all three systems — worth building only if
@@ -832,9 +1105,11 @@ A-3B with it, verified on all three platforms with veraPDF, Mustang and PAC.
 What is left:
 
 - **A-1B**, the commonest level overall, was to be pulled along and is not
-  verified; nor are A-1A, A-2A and A-2B. Object streams, xref streams and
-  transparency (R-2, R-3, R-7) are forbidden under A-1 — the first thing to
-  check there.
+  verified; nor are A-1A, A-2A and A-2B. Object streams and xref streams
+  (R-2, R-3) are no longer written under A-1 (2026-11-13: a tagged A-1a
+  and a 1b with print scaling pass veraPDF); transparency (R-7) and
+  optional content are forbidden there and not refused yet — the next to
+  check.
 - **The CJK peer with a `glyf` face** on Linux or Windows — see the peer entry
   below.
 - **`CreateFileAttachment` accepts any file at any level**, although A-1
@@ -879,23 +1154,6 @@ can write tagged links since R-29 item 7 (branch `feature/invoice-demo`,
 where `invoice_demo` uses them); `zugferd_demo` gets them when the branch
 is merged and the demo is touched again.
 
-### `RunRedirect` Hangs on POSIX — mORMot2 fix, unprioritised
-
-Found on 2026-10-01 with `pdfcheck run fpc` on Linux: after the first demo had
-written its PDF and exited, `pdfcheck` spun at 100 % CPU, the child left as a
-zombie. In `RunRedirect` (`mormot.core.os.posix.inc`, `RedirectOutput`)
-`fpread` returns 0 at the end of the pipe, but only `n < 0` counts as closed;
-with `INFINITE` the loop reads the closed pipe for ever and never reaches
-`pclose`. Windows goes through `RunCommandWin` and is not affected.
-
-**Workaround, done:** `pdfcheck` runs the demos with `ChDir` +
-`RunCommand(cmd, true)` under `OSPOSIX`; their output goes to the console
-instead of being shown on a failure.
-
-**The fix still open:** take `n <= 0` as the end in `RedirectOutput`, in the
-mORMot2 fork and as a PR to Synopse; then drop the `{$ifdef OSPOSIX}` in
-`tests/pdfcheck.lpr`.
-
 ### CFF Faces the Reader Refuses — unprioritised
 
 A CFF face `PdfCffParse` refuses (`pcInvalid`: malformed, a ROS of CFF
@@ -913,7 +1171,7 @@ gives the source cluster of each glyph, the Uniscribe adapter discards
 `logclust`; `ShowGlyph` has no source text at all. Matters for justified
 text in a CFF or complex-script face.
 
-### Shaped Text: Real `/ToUnicode` and Vertical Offsets — after R-28 Phase 1
+### Shaped Text: Real `/ToUnicode` and Vertical Offsets — after R-28
 
 Two gaps of shaped text, each a change of its own:
 - **Text extraction:** a shaped glyph without a code point of its own maps to
@@ -932,20 +1190,11 @@ for it, but for a face that draws only CJK or Arabic that instance shows
 nothing — `SetFont` selects the WinAnsi instance and writes `Tf` at once, and
 the text output switches to the CID font right after (`/F1 18 Tf /F2 18 Tf`).
 
-**Measured with a `glyf` face on Windows, 2026-09-26 — not cosmetic.** The
-peer was a `/TrueType` font without `/FirstChar`, `/LastChar` and `/Widths`,
-which ISO 32000-1 table 111 requires for a simple TrueType font, because they
-were written only when a character was used. PAC 2024 stopped on it ("'FirstChar'
-not defined in TrueType font"), on the R-19 test file (Microsoft YaHei and
-Tahoma) from both compilers. `chinese_demo` and `rtl_demo` carry the same
-peer, but are untagged, so PAC had never run on them. On macOS the Hiragino
-peer is a `/Type1` (a CFF face), and veraPDF passed PDF/A-3U and PDF/UA-1 with
-it on 2026-09-24.
-
-**Stopgap, done 2026-09-26:** a peer with no used character gets
-`/FirstChar 32 /LastChar 32` and the width of the space, so the dictionary is
-valid; `TestTaggedUnicode` asserts that no simple TrueType font lacks
-`/FirstChar` (fails 1/5 without the change).
+**Not cosmetic.** A simple TrueType font needs `/FirstChar`, `/LastChar` and
+`/Widths` (ISO 32000-1 table 111), and PAC 2024 stops on a peer without them.
+Today an unused peer gets `/FirstChar 32 /LastChar 32` and the width of the
+space, so the dictionary is valid; `TestTaggedUnicode` asserts that no simple
+TrueType font lacks `/FirstChar`.
 
 **The fix still open for glyf faces:** stop emitting the peer — write `Tf`
 only when text is shown, and leave an unused peer out of the page resources
@@ -983,18 +1232,17 @@ The CFF series of R-28 tests the CFF programs, the PDF/A-1 refusal of a
 name-keyed face and the routing with a synthetic face (`test_pdf_cff`, not
 tagged); veraPDF and PAC on real CFF output (macOS) are still to run.
 
-### `TGDIPages.ExportPDF`: `Protect` and `Encrypt` — refused since Phase 4's bug-fix PR, the feature after R-28
+### `TGDIPages.ExportPDF`: `Protect` and `Encrypt` — refused, the feature after R-28
 
-`ExportPDF(FileName, Protect, Encrypt, ..)` took both flags and passed
-neither on (found by Codex while deciding the bug fixes of Phase 2); since
-Phase 4's bug-fix PR it raises when either is true. Open, after R-28: the
+`ExportPDF(FileName, Protect, Encrypt, ..)` raises `EPdfReport` when either
+is true: neither is implemented. Open, after R-28: the
 trunk's `TGdiPages` properties `ExportPdfEncryptionLevel`,
 `ExportPdfEncryptionUserPassword`, `ExportPdfEncryptionOwnerPassword` and
 `ExportPdfEncryptionPermissions`, passed as `TPdfEncryption.New(..)` to the
-`TPdfDocumentVcl` that `ExportPdfStream` creates (the bridge takes one
-since Phase 2's bug-fix PR). Needs a password and permission policy; PDF/A
-refuses encryption (the engine raises), PDF/UA needs `epContentExtraction`,
-and `elAES_256` gives no encryption (`TPdfEncryption.New` returns nil).
+`TPdfDocumentVcl` that `ExportPdfStream` creates (its constructor takes
+one). Needs a password and permission policy; PDF/A
+refuses encryption (the engine raises), PDF/UA needs `epContentExtraction`
+(`Tagged` raises without it; RC4-40 always sets the bit).
 
 ### R-10 — Table Row Pagination — unprioritised
 
@@ -1005,6 +1253,34 @@ row. Let the row split: partial cell content on the current page, the rest on
 the next. The split row's cells have to stay inside **one** `TR` element
 referencing both pages — `TPdfDocumentVcl.ResumeStructContent` does this for
 text blocks (B-2) and is the model to follow.
+
+### R-32 — Supplementary-Plane Text — after R-28
+
+**Effort:** several PRs | **File:** `src/pdf/mormot.pdf.pas`
+
+The used characters are keyed by code point (step 1, "Done"), but the text
+paths still look up one UTF-16 unit, so a character beyond the BMP - emoji,
+CJK Extension B, mathematical alphanumerics - is never found in the plain
+path, on any face: each surrogate is looked up alone, then in the fallback
+font the same way, then `.notdef` (a raise under PDF/A). The format 12
+reader keeps only the BMP part of a cmap for this reason. Shaped text may
+draw such glyphs, without a real `/ToUnicode` ("Shaped Text: Real
+/ToUnicode").
+
+**Open, after R-28:**
+2. **Step 2:** the supplementary groups of format 12 into the Unicode instance's table
+   (the BMP still from format 4, never "prefer format 12" for it), surrogate
+   pairs combined in `AddUnicodeHexTextNoUniScribe` and `UnicodeTextWidth`,
+   the fallback and the PDF/A message by code point, `/ToUnicode`
+   destinations as UTF-16BE pairs. Byte-equal for today's output. Watch:
+   the `/ToUnicode` destination must not go through `AddHex4`, which indexes
+   its hex table unmasked with a value above $FFFF; FontSub skips
+   supplementary code points in the request, keeping their glyphs only by the
+   glyph keep list; hb-subset takes them. `FindOrAddUsedCodePoint` is
+   protected until this step and may become public with it
+3. **Step 3:** shaped source text - new output
+
+PDFBox and iText read format 12 and encode by code point the same way.
 
 ### R-11 — TTC Face Index — unprioritised
 
@@ -1019,8 +1295,7 @@ FreeType backend already extracts a single face as a standalone sfnt
 ### R-30 — Rebuild the Published Accessibility References — after R-28 and the merge of R-29
 
 **Why.** The tagged output is checked by validators, not against examples
-others published as correct. `docs/ACCESSIBILITY_REFERENCES.md` (2026-10-10,
-branch `feature/accessibility-reference-rebuild`) maps the PDF Association's
+others published as correct. `docs/ACCESSIBILITY_REFERENCES.md` maps the PDF Association's
 Techniques for Accessible PDF, its PDF/UA-1 Reference Suite (both CC BY
 4.0) and the BITV-PDF-Test onto the engine. It lists each case as tested,
 shown in a demo only, solved by R-29, a gap, or to be checked.
@@ -1060,4 +1335,55 @@ chart library's bitmap is to be built only when someone asks for it.
 
 ### EMF/MetaFile and GDI+ Gradients — no work planned
 
-Windows-only (`TPdfDocumentGdi`), not portable.
+Windows-only (`TPdfDocumentGdi`), not portable. A known bug: a world
+rotation turns the text only, every shape is drawn unturned
+(`.claude/skills/pdf-engine.md`, text in a GDI path).
+
+---
+
+## Done
+
+One line per finished ID, so that every citation resolves; the details are
+in git, the knowledge in the skills.
+
+- **B-1** - nested structure tags for tables and lists, not a flat tree (a7687b9)
+- **B-2** - one tag per paragraph, not per wrapped line (2a36b30)
+- **B-3** - one tag per sentence, `Span` for styled inline runs (b55d3d7, 65497b5)
+- **B-4** - wrong text bounding boxes in graphics on Linux/macOS: text metrics from the PDF font engine (eeea21b)
+- **B-5** - line and inline spacing differed across platforms: layout measured with the PDF font engine, not the LCL (026137d)
+- **B-6** - `/Alt` written as a bare token instead of a string (eeea21b)
+- **B-7** - PAC: `DisplayDocTitle` not set (64337cd)
+- **B-8** - PAC: PDF/UA identifier missing, the XMP stream was written empty (64337cd)
+- **B-9** - PAC: path objects not tagged (64337cd)
+- **B-10** - PAC: title missing in the XMP metadata (64337cd)
+- **B-11** - PAC: table header cells without associated cells, no `/Scope` (64337cd)
+- **B-12** - PAC: `RG` inside a path object, `LineTo` writes a complete path object (ed38f2f)
+- **B-13** - PAC: `Figure` on one page without a `/BBox` layout attribute (ae6194a)
+- **R-1** - AES-128 encryption (in the initial commit c9d92f3)
+- **R-2** - cross-reference streams, PDF 1.5+ (in the initial commit c9d92f3)
+- **R-3** - object streams, PDF 1.5+ (in the initial commit c9d92f3)
+- **R-4** - XMP metadata stream (in the initial commit c9d92f3)
+- **R-5** - table structure tags (in the initial commit c9d92f3)
+- **R-6** - `Figure` tags with `/Alt` (in the initial commit c9d92f3)
+- **R-7** - transparency, `/ExtGState` `/ca` `/CA` (in the initial commit c9d92f3)
+- **R-8** - configurable line height, `LineHeightFactor` (in the initial commit c9d92f3)
+- **R-9** - table header repeated on a page break (in the initial commit c9d92f3)
+- **R-12** - font subsetting on POSIX with hb-subset (4ef4bc3)
+- **R-14** - table row groups `THead`/`TBody`/`TFoot`, `DrawTableFooter` (e28c2a6)
+- **R-15** - Windows subsets by glyph ID, `CreateFontPackage` with `TTFCFP_FLAGS_GLYPHLIST` (14436d9)
+- **R-15a** - both platforms subset once per face, through `PrepareFontSubsets` (14436d9)
+- **R-15c** - macOS CJK demo embedded two whole faces: CFF faces embedded as `/FontFile3` and subset (392de2f); continued by the CFF series (#33)
+- **R-16** - Uniscribe produced no contextual forms on Windows: callers can set `UseUniscribe` (cd38116)
+- **R-17** - PDF/A-3A verified, level U added, `zugferd_demo` (821aae3, 5003394); its leftovers are "PDF/A - What R-17 Left Open"
+- **R-18** - tagged link annotations; moved to R-29, item 7
+- **R-19** - Delphi 7: the core engine builds and `test_runner` passes (787e6e1 to 53aad0b)
+- **R-20, steps 1-6** - the bridge reads `string` per compiler, `TGDIPages` on `RawUtf8` and a non-visual `TComponent` with the preview apart, the bridge, the report core and every demo (GUI demos as `--export`) build on Delphi 7 (e06c736, c644e17, e9d63fb, cb39c6c, 3d0ab39, 049a9b2); steps 7-8 stay open
+- **R-21** - compiler switches from `mormot.defines.inc`, not a bare `{$mode delphi}` (6e503a9 to 92dcadf)
+- **R-23** - `layer1_demo`, a layer 1 demo for Delphi (613ccf9)
+- **R-25** - Unicode Delphi checked with Delphi 2010 (9f6633b); its leftovers stay open
+- **R-26** - `zugferd_demo` on `TGDIPages`, its text from the XML; PDF/A-3 attachments and XMP extension on export (7b49304, 8de33da); the other demos stay open
+- **R-27** - Delphi 13 on Win32, Win64, Linux64 and Android64 (#1); its leftovers stay open
+- **R-31** - WinAnsi text in a face without a (3,1) or (3,0) cmap draws by glyph through the Type0 font (#59)
+- **R-32, step 1** - the used characters keyed by code point, not UTF-16 unit (#65); steps 2-3 stay open
+- **U-1** - glyph widths disagreed with the embedded font program on POSIX (315be6f)
+- **U-2** - a shaped Arabic glyph carried the shaper's advance in `/W`, not the `hmtx` one (7224b26)
