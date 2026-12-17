@@ -628,6 +628,15 @@ v0.10.0 (2026-09-30).
   Tagged now, in any order. `ExportPdfLevel` raises `EPdfReport` when set
   after the first page where it changes the font flags, as `ExportPdfTagged`
   does
+- **Fixed:** on Linux and macOS, where a document's code page is UTF-8 by
+  default, `TextOut`, `TextRect` and `MultilineTextRect` drew a character
+  beyond ASCII of a `PdfString` as its UTF-8 bytes in WinAnsi - an e acute
+  as two glyphs - and `TextWidth` and `MeasureText` measured those bytes.
+  Such text is drawn and measured as its characters now; a string that is
+  no valid UTF-8 takes the path it took before (`MultilineTextRect` decides
+  per word and per line). `UnicodeTextWidth`
+  measures a base-14 font as `TextOutW` draws it: WinAnsi, `?` for the rest
+  (it converted to the document code page)
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

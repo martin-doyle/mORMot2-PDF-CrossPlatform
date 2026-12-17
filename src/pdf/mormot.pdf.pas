@@ -1536,6 +1536,9 @@ type
     fCompressionMethod: TPdfCompressionMethod;
     fCharSet: integer;
     fCodePage: cardinal;
+    // CP_UTF8, the default on POSIX, has ANSI_CHARSET (CodePageToCharSet),
+    // but its PdfString holds no WinAnsi codes
+    fPdfStringUtf8: boolean;
     fEngine: TSynAnsiConvert;
     fTrueTypeFonts: TRawUtf8DynArray;
     fTrueTypeFontLastName: RawUtf8;
@@ -1613,6 +1616,9 @@ type
     procedure SetDefaultPageLandscape(Value: boolean);
     procedure SetFontFallBackName(const Value: string);
     function GetFontFallBackName: string;
+    // true if Text is drawn from the characters its UTF-8 encodes: other
+    // bytes stay WinAnsi codes, which callers on POSIX may pass
+    function PdfStringIsUtf8(const Text: PdfString): boolean;
   protected
     /// can be useful in descendant objects in other units
     fTPdfPageClass: TPdfPageClass;
@@ -2077,6 +2083,8 @@ type
     function GetPageHeight: integer;
     function GetResources(const AName: PdfString): TPdfDictionary;
       {$ifdef HASINLINE}inline;{$endif}
+    function CharWidthAt(const Text: PdfString; var Index: integer;
+      Utf8: boolean): integer;
   public
     /// create the page with its internal VCL/LCL Canvas
     constructor Create(ADoc: TPdfDocument); reintroduce; virtual;
@@ -8634,6 +8642,7 @@ begin
   else // GetACP can be<>SysLocale
     fCodePage := ACodePage;
   fCharSet := CodePageToCharSet(fCodePage);
+  fPdfStringUtf8 := fCodePage = CP_UTF8;
   fEngine := TSynAnsiConvert.Engine(fCodePage);
   DefaultPaperSize := psA4;
   fRawPages := TSynList.Create;
@@ -10768,6 +10777,13 @@ begin
     result := '';
 end;
 
+function TPdfDocument.PdfStringIsUtf8(const Text: PdfString): boolean;
+begin
+  result := fPdfStringUtf8 and
+            not IsAnsiCompatible(Text) and
+            IsValidUtf8(Text);
+end;
+
 function TPdfDocument.GetGeneratePdf15File: boolean;
 begin
   result := (self <> nil) and
@@ -10849,6 +10865,89 @@ end;
 
 { TPdfPage }
 
+// the next character of valid UTF-8 at P as UTF-16: returns its unit count
+function Utf8CharToUtf16(var P: PUtf8Char; Dest: PWideChar): integer;
+var
+  c: Ucs4CodePoint;
+begin
+  c := NextUtf8Ucs4(P);
+  if c >= UTF16_SURROGATE_MIN then
+  begin
+    dec(c, UTF16_SURROGATE_MIN);
+    Dest[0] := WideChar(UTF16_HISURROGATE_MIN + c shr 10);
+    Dest[1] := WideChar(UTF16_LOSURROGATE_MIN + c and $3ff);
+    result := 2;
+  end
+  else
+  begin
+    Dest[0] := WideChar(c);
+    result := 1;
+  end;
+end;
+
+// the width, in 1/1000 em, of a character as ShowText(PWideChar) draws it
+function UnicodeCharWidth(Font: TPdfFont; c: WideChar): integer;
+var
+  ansi: integer;
+  wa: TPdfFontTrueType;
+begin
+  if Font.FTrueTypeFontsIndex = 0 then
+  begin
+    // a base-14 font is written as WinAnsi, with ? for the rest
+    ansi := WideCharToWinAnsi(cardinal(c));
+    if ansi < 0 then
+      ansi := ord('?')
+    else if ansi = 160 then
+      ansi := 32;
+    if (TPdfFontWinAnsi(Font).fWinAnsiWidth <> nil) and
+       (ansi >= 32) then
+      result := TPdfFontWinAnsi(Font).fWinAnsiWidth[AnsiChar(ansi)]
+    else
+      result := TPdfFontWinAnsi(Font).fDefaultWidth;
+  end
+  else
+  begin
+    wa := TPdfFontTrueType(Font).WinAnsiFont;
+    result := wa.GetWideCharWidth(c);
+    // a character the font lacks: where it is drawn - the fallback
+    // font, or glyph 0 of this font, whose advance is its /DW
+    if (result = 0) and
+       wa.WideCharMissing(c) then
+      if wa.FallbackOn then
+        result := wa.FallbackCharWidth(c)
+      else
+        result := wa.fDefaultWidth;
+  end;
+end;
+
+function TPdfPage.CharWidthAt(const Text: PdfString; var Index: integer;
+  Utf8: boolean): integer;
+var
+  p: PUtf8Char;
+  tmp: array[0..1] of WideChar;
+begin
+  if Utf8 and
+     (Text[Index] >= #$80) then
+  begin
+    // measured as ShowText draws it, from the same decoding
+    p := @Text[Index];
+    if Utf8CharToUtf16(p, @tmp) = 1 then
+      result := UnicodeCharWidth(fFont, tmp[0])
+    else
+      result := UnicodeCharWidth(fFont, tmp[0]) +
+                UnicodeCharWidth(fFont, tmp[1]);
+    inc(Index, p - PUtf8Char(@Text[Index]));
+  end
+  else
+  begin
+    result := fFont.GetAnsiCharWidth(Text, Index);
+    if SysLocale.FarEast then
+      Index := NextCharIndex(Text, Index)
+    else
+      inc(Index);
+  end;
+end;
+
 constructor TPdfPage.Create(ADoc: TPdfDocument);
 begin
   if ADoc = nil then
@@ -10896,15 +10995,19 @@ function TPdfPage.MeasureText(const Text: PdfString; Width: single): integer;
 var
   ch: AnsiChar;
   w, tot: single;
-  i: integer;
+  i, next: integer;
+  utf8: boolean;
 begin
+  utf8 := (fDoc <> nil) and
+          fDoc.PdfStringIsUtf8(Text);
   result := 0;
   tot := 0;
   i := 1;
   while i <= Length(Text) do
   begin
     ch := Text[i];
-    w := fFont.GetAnsiCharWidth(Text, i) * fFontSize / 1000;
+    next := i;
+    w := CharWidthAt(Text, next, utf8) * fFontSize / 1000;
     if (fHorizontalScaling <> 0) and
        (fHorizontalScaling <> 100) then
       w := w * fHorizontalScaling / 100;
@@ -10919,10 +11022,7 @@ begin
     tot := tot + w;
     if tot > Width then
       break;
-    if SysLocale.FarEast then
-      i := NextCharIndex(Text, i)
-    else
-      inc(i);
+    i := next;
     result := i;
   end;
 end;
@@ -10991,16 +11091,20 @@ end;
 
 function TPdfPage.TextWidth(const Text: PdfString): single;
 var
-  i: integer;
+  i, next: integer;
   ch: AnsiChar;
   w: single;
+  utf8: boolean;
 begin
+  utf8 := (fDoc <> nil) and
+          fDoc.PdfStringIsUtf8(Text);
   result := 0;
   i := 1;
   while i <= Length(Text) do
   begin
     ch := Text[i];
-    w := fFont.GetAnsiCharWidth(Text, i) * fFontSize / 1000;
+    next := i;
+    w := CharWidthAt(Text, next, utf8) * fFontSize / 1000;
     if (fHorizontalScaling <> 0) and
        (fHorizontalScaling <> 100) then
       w := w * fHorizontalScaling / 100;
@@ -11013,10 +11117,7 @@ begin
        (i <> Length(Text)) then
       w := w + fWordSpace;
     result := result + w;
-    if SysLocale.FarEast then
-      i := NextCharIndex(Text, i)
-    else
-      inc(i);
+    i := next;
   end;
   result := result - fCharSpace;
 end;
@@ -12168,11 +12269,32 @@ begin
 end;
 
 procedure TPdfCanvas.ShowText(const text: PdfString; NextLine: boolean);
+var
+  tmp: TSynTempBuffer;
+  p: PUtf8Char;
+  d: PWideChar;
 begin
   ReselectFont;
   if (fContents <> nil) and
      (text <> '') then
-    if ((fDoc.fCharSet = ANSI_CHARSET) or
+    if fDoc.PdfStringIsUtf8(text) then
+    begin
+      // no WinAnsi codes: drawn from the characters, decoded as
+      // TPdfPage.CharWidthAt measures them
+      tmp.Init(length(text) * 2 + 2);
+      try
+        p := pointer(text);
+        d := tmp.buf;
+        while p^ <> #0 do
+          inc(d, Utf8CharToUtf16(p, d));
+        d^ := #0;
+        fContents.Writer.AddUnicodeHexText(
+          tmp.buf, d - PWideChar(tmp.buf), NextLine, self);
+      finally
+        tmp.Done;
+      end;
+    end
+    else if ((fDoc.fCharSet = ANSI_CHARSET) or
         IsAnsiCompatible(text)) and
        ((fPage.fFont.FTrueTypeFontsIndex = 0) or
         not (TPdfFontTrueType(fPage.fFont).Type0Only or
@@ -12314,42 +12436,14 @@ end;
 
 function TPdfCanvas.UnicodeTextWidth(PW: PWideChar): single;
 var
-  s: PdfString;
-  i, w, w2: integer;
-  wa: TPdfFontTrueType;
+  w: integer;
 begin
   w := 0;
   if PW <> nil then
-    if fPage.fFont.FTrueTypeFontsIndex = 0 then
+    while PW^ <> #0 do
     begin
-      fDoc.Engine.UnicodeBufferToAnsiVar(PW, StrLenW(PW), s);
-      i := 1;
-      while i <= length(s) do
-      begin // loop is MBCS ready
-        inc(w, fPage.fFont.GetAnsiCharWidth(s, i));
-        if SysLocale.FarEast then
-          i := NextCharIndex(s, i)
-        else
-          inc(i);
-      end;
-    end
-    else
-    begin
-      wa := TPdfFontTrueType(fPage.fFont).WinAnsiFont;
-      while PW^ <> #0 do
-      begin
-        w2 := wa.GetWideCharWidth(PW^);
-        // a character the font lacks: where it is drawn - the fallback
-        // font, or glyph 0 of this font, whose advance is its /DW
-        if (w2 = 0) and
-           wa.WideCharMissing(PW^) then
-          if wa.FallbackOn then
-            w2 := wa.FallbackCharWidth(PW^)
-          else
-            w2 := wa.fDefaultWidth;
-        inc(w, w2);
-        inc(PW);
-      end;
+      inc(w, UnicodeCharWidth(fPage.fFont, PW^));
+      inc(PW);
     end;
   result := (w * fPage.fFontSize) / 1000;
 end;
@@ -13379,6 +13473,7 @@ begin
   res.AddItem('ProcSet',
     TPdfArray.CreateNames(nil, ['PDF', 'Text', 'ImageC']));
   fPage := TPdfPage.Create(nil);
+  fPage.fDoc := aDoc; // TextWidth reads the document code page
   fPage.PageHeight := H;
   aDoc.ShareFormResources(res, fPage);
   fCanvas := TPdfCanvas.Create(aDoc);

@@ -734,7 +734,20 @@ constructor), which `IsSymbolic` reads (§3). Pass `DEFAULT_CHARSET` when
 calling `SetFont` directly with a non-Latin face.
 
 On Unix/macOS: `fCodePage = CP_UTF8 → fCharSet = ANSI_CHARSET (0)`
-(`CodePageToCharSet`) — safe regardless.
+(`CodePageToCharSet`) — right for selecting the face, but the bytes of a
+`PdfString` are UTF-8 there, no WinAnsi codes. `ShowText(PdfString)` therefore
+draws a `PdfString` of a CP_UTF8 document that is valid UTF-8 beyond ASCII
+(`PdfStringIsUtf8`) through the Unicode path, and `TPdfPage.TextWidth`/
+`MeasureText` measure it per character (`CharWidthAt`) - both decode with
+`Utf8CharToUtf16`, so they agree. Bytes that are no valid UTF-8 take the old
+path, WinAnsi codes in a simple font: callers on POSIX pass them
+(`TestPlainFallback` does). The test is per string: `MultilineTextRect`
+measures word by word and draws line by line, so a text that mixes UTF-8 with
+other bytes is measured and drawn differently. Only CP_UTF8 is treated so:
+another code page that `CodePageToCharSet` does not know keeps the WinAnsi
+path, as in the trunk.
+`UnicodeTextWidth` measures a base-14 font as WinAnsi with `?` for the rest,
+what `TextOutW` writes, whatever the document code page.
 
 ### Arabic rendering
 

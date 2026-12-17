@@ -131,6 +131,8 @@ type
     procedure TestFileFormatAfterHeader;
     /// PDF/A-1 gets an xref table, whatever version the features ask for
     procedure TestPdfA1XrefTable;
+    /// a PdfString of a UTF-8 document is drawn and measured as its characters
+    procedure TestUtf8CodePageText;
   private
     procedure CheckNoSimpleCmap(const aFamily, aCmap: RawUtf8);
   end;
@@ -3160,6 +3162,133 @@ begin
   Check(PosEx('/XRef', s) > 0, 'PDF/A-3u tagged: an xref stream');
   s := SavedAtLevel(pdfaNone, false, false);
   Check(PosEx('/XRef', s) > 0, 'pdf15: an xref stream');
+end;
+
+const
+  /// 'Cafe' with an e acute, and a Cyrillic A outside WinAnsi
+  CAFE_UTF8: RawUtf8 = 'Caf' + {$ifdef HASCODEPAGE} #$00E9 {$else} #$C3#$A9 {$endif};
+  CYRILLIC_A: RawUtf8 = {$ifdef HASCODEPAGE} #$0410 {$else} #$D0#$90 {$endif};
+
+// draws Text through the PdfString API of a document of CodePage, in Helvetica
+// (base-14) or the test font, on a page and on a form: returns the saved file
+// with the widths measured on both and what MeasureText fits into Limit -
+// Text is converted by ToPdfString, or taken as it is with Raw
+function PdfStringText(CodePage: integer; Standard: boolean;
+  const Text: RawByteString; Limit: single;
+  out Width, FormWidth: single; out Fit: integer;
+  Raw: boolean = false): RawByteString;
+var
+  PDF: TPdfDocument;
+  form: TPdfFormWithCanvas;
+  Stream: TMemoryStream;
+  s: PdfString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CodePage, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := Standard;
+      form := TPdfFormWithCanvas.Create(PDF, 200, 100);
+      PDF.AddXObject('FormC', form); // owned by the document from here
+      PDF.AddPage;
+      if Standard then
+      begin
+        PDF.Canvas.SetFont('Helvetica', 10, []);
+        form.Canvas.SetFont('Helvetica', 10, []);
+      end
+      else
+      begin
+        PDF.Canvas.SetFont(TEST_SANS, 10, [], TEST_FONT_CHARSET);
+        form.Canvas.SetFont(TEST_SANS, 10, [], TEST_FONT_CHARSET);
+      end;
+      if Raw then
+        s := Text
+      else
+        s := PDF.ToPdfString(Text);
+      Width := PDF.Canvas.TextWidth(s);
+      FormWidth := form.Canvas.TextWidth(s);
+      Fit := PDF.Canvas.MeasureText(s, Limit);
+      PDF.Canvas.TextOut(50, 700, s);
+      form.CloseCanvas;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestUtf8CodePageText;
+const
+  E_ACUTE: array[0..1] of WideChar = (WideChar($00E9), #0);
+  CYR_A: array[0..1] of WideChar = (WideChar($0410), #0);
+var
+  s, winansi: RawByteString;
+  smile: RawUtf8;
+  i, fit: integer;
+  w, wForm, w1252, wForm1252, wQuestion: single;
+  standard: boolean;
+  PDF: TPdfDocument;
+begin
+  { CodePageToCharSet gives ANSI_CHARSET for CP_UTF8, the document code page
+    of POSIX: a PdfString in it was written as WinAnsi codes, so an e acute
+    became two glyphs, and it was measured byte by byte }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for standard := false to true do
+  begin
+    // the WinAnsi document draws it right: the reference
+    PdfStringText(CP_WINANSI, standard, CAFE_UTF8, 1000, w1252, wForm1252, fit);
+    s := PdfStringText(CP_UTF8, standard, CAFE_UTF8, w1252 + 0.01, w, wForm, fit);
+    i := PosEx('(Caf', s);
+    Check((i > 0) and
+          (ord(s[i + 4]) = $E9) and
+          (s[i + 5] = ')'), 'the e acute drawn as WinAnsi E9');
+    Check(PosEx(CAFE_UTF8, s) = 0, 'not as its two UTF-8 bytes');
+    CheckSame(w, w1252, 1E-4, 'measured as one character');
+    CheckSame(wForm, w1252, 1E-4, 'on the canvas of a form too');
+    CheckEqual(fit, length(CAFE_UTF8) + 1, 'MeasureText: the whole text fits');
+  end;
+  // outside WinAnsi, a base-14 font draws '?': measured as such
+  PdfStringText(CP_UTF8, true, '?', 1000, wQuestion, wForm, fit);
+  s := PdfStringText(CP_UTF8, true, CYRILLIC_A, 1000, w, wForm, fit);
+  Check(PosEx('(?) Tj', s) > 0, 'U+0410 drawn as ?');
+  CheckSame(w, wQuestion, 1E-4, 'U+0410 measured as ?');
+  // above U+FFFF: two UTF-16 units, two ? drawn and measured
+  SetLength(smile, 4);
+  SetLength(smile, Ucs4ToUtf8($1F600, pointer(smile)));
+  s := PdfStringText(CP_UTF8, true, smile, 1000, w, wForm, fit);
+  Check(PosEx('(??) Tj', s) > 0, 'U+1F600 drawn as ??');
+  CheckSame(w, 2 * wQuestion, 1E-4, 'U+1F600 measured as ??');
+  // bytes that are no valid UTF-8 stay WinAnsi codes, as callers on POSIX
+  // pass them
+  winansi := 'Cafe';
+  winansi[4] := AnsiChar($E9);
+  PdfStringText(CP_WINANSI, true, winansi, 1000, w1252, wForm1252, fit, true);
+  s := PdfStringText(CP_UTF8, true, winansi, 1000, w, wForm, fit, true);
+  i := PosEx('(Caf', s);
+  Check((i > 0) and
+        (ord(s[i + 4]) = $E9) and
+        (s[i + 5] = ')'), 'WinAnsi E9 drawn as such');
+  CheckSame(w, w1252, 1E-4, 'WinAnsi E9 measured as such');
+  // UnicodeTextWidth measures a base-14 font as TextOutW writes it: WinAnsi
+  PDF := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Courier', 10, []);
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@E_ACUTE), 6, 1E-4, 'Courier e acute');
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@CYR_A), 6, 1E-4, 'Courier U+0410 as ?');
+    PDF.Canvas.SetFont('Helvetica', 10, []);
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@E_ACUTE), 5.56, 1E-4,
+      'Helvetica e acute');
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@CYR_A), 5.56, 1E-4,
+      'Helvetica U+0410 as ?');
+  finally
+    PDF.Free;
+  end;
 end;
 
 {$ifdef PDF_HASVCLCANVAS}
