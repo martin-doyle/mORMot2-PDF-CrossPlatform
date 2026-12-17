@@ -437,6 +437,16 @@ begin
   Check(err <> '', 'no integer after startxref');
   NormalizePdf(t + '2 0 obj'#10'(y)'#10'endobj'#10'%%EOF'#10, err);
   Check(err <> '', 'an update without its startxref');
+  // xref entries of 20 bytes (ISO 32000-1 7.5.4): the offsets stay the same
+  NormalizePdf(StringReplaceAll(StringReplaceAll(t, ' n '#10, ' n'#13#10),
+    ' f '#10, ' f'#13#10), err);
+  CheckEqual(err, '', 'xref entries ending in CR LF');
+  NormalizePdf(StringReplaceAll(t, ' n '#10, ' n'#10), err);
+  Check(err <> '', 'an xref entry of 19 bytes');
+  NormalizePdf(StringReplaceAll(t, ' f '#10, ' f'), err);
+  Check(err <> '', 'an xref entry without its end of line');
+  NormalizePdf(StringReplaceAll(t, ' n '#10, ' n '#13#10), err);
+  Check(err <> '', 'an xref entry of 21 bytes');
   NormalizePdf(t, err);
   CheckEqual(err, '', 'the whole file');
   // empty on either side

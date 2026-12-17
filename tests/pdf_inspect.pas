@@ -814,12 +814,19 @@ begin
     end;
     Emit(FormatUtf8(#10'% %'#10, [first, count]));
     k := 0;
+    SkipWhite(s, i);
     while k < count do
     begin
-      SkipWhite(s, i);
-      if not (IsDigits(s, i, 10) and IsDigits(s, i + 11, 5) and
+      // 20 bytes each (ISO 32000-1 7.5.4), the end of line not normalized away
+      if not ((i + 19 <= length(s)) and
+              IsDigits(s, i, 10) and IsDigits(s, i + 11, 5) and
               (s[i + 10] = ' ') and (s[i + 16] = ' ') and
-              (s[i + 17] in ['n', 'f'])) then
+              (s[i + 17] in ['n', 'f']) and
+              (((s[i + 18] = ' ') and (s[i + 19] in [#13, #10])) or
+               ((s[i + 18] = #13) and (s[i + 19] = #10))) and
+              // SP CR LF is 21 bytes: CR LF is one end of line (7.2.2)
+              not ((s[i + 19] = #13) and (i + 20 <= length(s)) and
+                   (s[i + 20] = #10))) then
       begin
         Fail('xref table: bad entry for object %', [first + k]);
         exit;
@@ -835,7 +842,7 @@ begin
         Emit(s, i, i + 10);
       Emit(s, i + 10, i + 18);
       Emit(#10);
-      inc(i, 18);
+      inc(i, 20);
       inc(k);
     end;
   until false;
