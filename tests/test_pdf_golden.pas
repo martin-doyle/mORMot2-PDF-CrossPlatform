@@ -25,9 +25,11 @@ uses
   {$endif PDF_HASVCLCANVAS}
   mormot.core.base,
   mormot.core.os,
+  mormot.core.search,   // FindFiles
   mormot.core.test,
   mormot.core.text,     // FormatUtf8, FormatString
   mormot.core.unicode,  // StringToUtf8
+  mormot.lib.core,      // FontShaper, FontSubsetter
   mormot.lib.z,         // CompressZipString
   mormot.pdf,
   pdf_inspect,          // NormalizePdf, ComparePdfText
@@ -94,6 +96,37 @@ implementation
 var
   // a missing folder is reported once, not for every case
   GoldenFolderReported: boolean;
+  // the libraries of the baseline against this run's, read once:
+  // GoldenLibraries says why no case is compared, '' when they match
+  GoldenLibrariesRead: boolean;
+  GoldenLibraries: RawUtf8;
+
+const
+  // beside the baseline: whether it was recorded with shaping and subsetting
+  GOLDEN_LIBRARIES = 'libraries.txt';
+
+// the shaper and subsetter of this platform - without HarfBuzz on Linux and
+// macOS the embedded faces are whole and the Arabic unshaped
+function LibraryState: RawUtf8;
+const
+  YESNO: array[boolean] of RawUtf8 = ('no', 'yes');
+begin
+  result := FormatUtf8('shaper=% subsetter=%',
+    [YESNO[FontShaper <> nil], YESNO[FontSubsetter <> nil]]);
+end;
+
+// the libraries noted beside the baseline, '' where none is noted yet -
+// false for a note that exists but cannot be read
+function RecordedLibraries(out State: RawUtf8): boolean;
+begin
+  State := '';
+  result := true;
+  if FileExists(GoldenFolder + GOLDEN_LIBRARIES) then
+  begin
+    State := StringFromFile(GoldenFolder + GOLDEN_LIBRARIES);
+    result := State <> '';
+  end;
+end;
 
 function GoldenFolder: TFileName;
 var
@@ -112,7 +145,7 @@ procedure TPdfGoldenTestCase.CheckGolden(const Name: RawUtf8;
   const Pdf: RawByteString);
 var
   fn: TFileName;
-  expected, actual, err, diff: RawUtf8;
+  expected, actual, err, diff, recorded: RawUtf8;
   oe, oa: TPdfObjectSpans;
 begin
   fn := GoldenFolder + Utf8ToString(Name) + '.pdf';
@@ -126,10 +159,62 @@ begin
   if GoldenRecord then
   begin
     EnsureDirectoryExists(GoldenFolder);
+    // one state for the whole folder: a recording of other libraries, whole
+    // or of some cases, would leave the rest unexplained
+    err := '';
+    if not RecordedLibraries(recorded) then
+      err := FormatUtf8('% cannot be read', [GOLDEN_LIBRARIES])
+    else if recorded = '' then
+    begin
+      if FindFiles(GoldenFolder, '*.pdf') <> nil then
+        // an older baseline: the libraries of its files are unknown
+        err := FormatUtf8('the baseline notes no libraries (%)',
+          [GOLDEN_LIBRARIES])
+      else if not FileFromString(LibraryState,
+                GoldenFolder + GOLDEN_LIBRARIES) then
+        err := FormatUtf8('% not written', [GOLDEN_LIBRARIES])
+      else
+        recorded := LibraryState;
+    end;
+    if (err = '') and
+       (recorded <> LibraryState) then
+      err := FormatUtf8('the baseline was recorded with %, this run has %',
+        [recorded, LibraryState]);
+    if err <> '' then
+    begin
+      Check(false, FormatString('% not recorded: % - delete the folder to ' +
+        'record anew', [Name, err]));
+      exit;
+    end;
     Check(FileFromString(Pdf, fn), 'golden file written');
     AddConsole('recorded %', [fn]);
-  end
-  else if not FileExists(fn) then
+    exit;
+  end;
+  if DirectoryExists(GoldenFolder) then
+  begin
+    // a baseline of other libraries differs in every case: one cause named
+    if not GoldenLibrariesRead then
+    begin
+      GoldenLibrariesRead := true;
+      if not RecordedLibraries(recorded) then
+        GoldenLibraries := FormatUtf8('% cannot be read', [GOLDEN_LIBRARIES])
+      else if recorded = '' then
+        AddConsole('golden: % missing, the libraries of the baseline unknown',
+          [GOLDEN_LIBRARIES])
+      else if recorded <> LibraryState then
+        GoldenLibraries := FormatUtf8(
+          'the baseline was recorded with %, this run has %',
+          [recorded, LibraryState]);
+      if GoldenLibraries <> '' then
+        AddConsole('golden: %', [GoldenLibraries]);
+    end;
+    if GoldenLibraries <> '' then
+    begin
+      Check(false, FormatString('% not compared: %', [Name, GoldenLibraries]));
+      exit;
+    end;
+  end;
+  if not FileExists(fn) then
   begin
     // reported, or a new compiler's empty folder passes as compared
     if RequireGolden then

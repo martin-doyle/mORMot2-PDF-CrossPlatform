@@ -370,7 +370,12 @@ for a check session, not for CI.
 to `golden/<os>_<cpu>_<compiler>/` next to the executable (not versioned:
 embedded faces depend on the fonts installed); a normal run compares against
 it, and skips a case without one, reported on the console - a failure with
-`--require-golden`. Record on the commit before a change, then run on the
+`--require-golden`. The baseline notes whether a shaper and a subsetter
+were loaded (`libraries.txt`; HarfBuzz on Linux/macOS): a run with other
+libraries fails every case with that cause instead of comparing, and a
+recording with other libraries, or into an older baseline without the
+note, is refused - delete the folder first. Record on the commit
+before a change, then run on the
 change: a difference names the object, the byte and the line of each side,
 and the new file is kept as `<case>.actual.pdf`. Compared after inflating the
 streams and blanking `/ID`, subset tags, dates, `/Length` and offsets
