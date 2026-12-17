@@ -90,7 +90,11 @@ session (Windows: per compiler) does exactly this:
    `test_runner --golden-record`; at a step, `test_runner --require-golden
    --require-fonts` compares, and fails where a baseline, or a system face
    a golden case needs (`cjk_system`, `arabic_system`), is missing
-4. `pdfcheck run <compiler> <folder>` into the state's folder. It sets
+4. `pdfcheck run <compiler> <folder>` into the state's folder. A demo
+   executable older than its sources (`src/pdf`, the demo's folder, with
+   `MORMOT2` set mORMot2's `src` and `static`; for `fpc` also the Lazarus
+   project and package) fails: a build that failed or was skipped; set
+   `MORMOT2` for a Lazarus session too, or a new pin goes unchecked. It sets
    `SOURCE_DATE_EPOCH` to 2026-01-01 unless it is set, and `report_demo` and
    `mormot_demo` print that date: with the same valid value, unchanged demo
    output compares equal across days. A folder made before (Phase 1b) differs

@@ -87,6 +87,88 @@ begin
       Demo.Exe + PathDelim + Demo.Exe + '.exe';
 end;
 
+// when a file was last written, in ms: a source saved within the second
+// of its build is newer; 0 if missing
+function WriteTime(const FileName: TFileName): TUnixMSTime;
+var
+  size: Int64;
+begin
+  if not FileInfoByName(FileName, size, result) then
+    result := 0;
+end;
+
+// the newest file a demo is built from: the engine units, the demo's own
+// sources and project and, with MORMOT2 set, the mORMot2 sources - an older
+// executable is a build that failed or was skipped, and would compare equal;
+// the source folders count too: deleting or renaming a file changes only
+// theirs - not the demo's, where the IDE and pdfcheck write
+function NewestSource(const Compiler: RawUtf8; const Demo: TDemo): TUnixMSTime;
+var
+  newest: TUnixMSTime;
+
+  procedure Scan(const Dir, Mask: TFileName; Options: TFindFilesOptions;
+    Required: boolean = true; FolderTime: boolean = true);
+  var
+    f: TFindFilesDynArray;
+    i: PtrInt;
+    t: TUnixMSTime;
+  begin
+    if Required and
+       not DirectoryExists(Dir) then
+      newest := high(Int64); // a moved source folder: no build can be current
+    if FolderTime then
+    begin
+      t := WriteTime(Dir);
+      if t > newest then
+        newest := t;
+    end;
+    f := FindFiles(Dir, Mask, '', Options);
+    for i := 0 to high(f) do
+    begin
+      t := WriteTime(f[i].Name);
+      if t > newest then
+        newest := t;
+    end;
+  end;
+
+var
+  dir: TFileName;
+begin
+  newest := 0;
+  dir := RootDir + 'src' + PathDelim + 'pdf';
+  Scan(dir, '*.pas', []);
+  Scan(dir, '*.inc', []);
+  dir := RootDir + 'examples' + PathDelim + Demo.Dir;
+  // the demo folder's time does not count, so a missing main source is
+  // checked here; a deleted unit beside it still passes - accepted, as the
+  // folder's time would fail every demo the IDE wrote a session file for
+  if not FileExists(dir + PathDelim + Demo.Exe + '.lpr') and
+     not FileExists(dir + PathDelim + Demo.Exe + '.dpr') then
+    newest := high(Int64);
+  Scan(dir, '*.pas', [], true, false);
+  Scan(dir, '*.lpr', [], true, false);
+  Scan(dir, '*.dpr', [], true, false);
+  if Compiler = 'fpc' then
+  begin
+    // the Delphi builds read no Lazarus project and no LCL form
+    Scan(dir, '*.lfm', [], true, false);
+    Scan(dir, '*.lpi', [], true, false);
+  end;
+  dir := GetEnvironmentVariable('MORMOT2');
+  if dir <> '' then
+  begin
+    // a new pin changes core units and mormot.defines.inc, not only src/lib;
+    // the Lazarus package gives the FPC builds their options
+    dir := IncludeTrailingPathDelimiter(dir);
+    Scan(dir + 'src', FILES_ALL, [ffoSubFolder, ffoIncludeFolder]);
+    // the statically linked objects (zlib, SQLite); the folder is versioned
+    Scan(dir + 'static', FILES_ALL, [ffoSubFolder, ffoIncludeFolder]);
+    if Compiler = 'fpc' then
+      Scan(dir + 'packages' + PathDelim + 'lazarus', 'mormot2.lpk', []);
+  end;
+  result := newest;
+end;
+
 {$ifdef OSPOSIX}
 // the environment of this process for RunRedirect, SOURCE_DATE_EPOCH set to
 // Epoch: a child gets FPC's startup environment, which setenv() does not
@@ -125,6 +207,19 @@ begin
     Fail('unknown compiler ' + Compiler + ': fpc, d7 or d2010');
     exit;
   end;
+  // a mistyped MORMOT2 would scan nothing and pass every old executable
+  if (GetEnvironmentVariable('MORMOT2') <> '') and
+     not FileExists(IncludeTrailingPathDelimiter(
+       GetEnvironmentVariable('MORMOT2')) + 'src' + PathDelim +
+       'mormot.defines.inc') then
+  begin
+    Fail('MORMOT2 is no mORMot2 checkout: ' +
+      StringToUtf8(GetEnvironmentVariable('MORMOT2')));
+    exit;
+  end;
+  if GetEnvironmentVariable('MORMOT2') = '' then
+    Say('MORMOT2 not set: the demos are checked against this repository''s ' +
+      'sources only, not against mORMot2''s');
   EnsureDirectoryExists(OutDir);
   // the demos print the date of SOURCE_DATE_EPOCH: the same PDF on any day
   epoch := StringToUtf8(GetEnvironmentVariable('SOURCE_DATE_EPOCH'));
@@ -142,6 +237,12 @@ begin
     if not FileExists(exe) then
     begin
       Fail(Utf8(DEMOS[i].Dir) + ': not built - ' + Utf8(exe));
+      continue;
+    end;
+    if WriteTime(exe) < NewestSource(Compiler, DEMOS[i]) then
+    begin
+      Fail(Utf8(DEMOS[i].Dir) + ': older than its sources, rebuild - ' +
+        Utf8(exe));
       continue;
     end;
     cmd := '"' + exe + '"';
