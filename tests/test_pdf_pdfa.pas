@@ -15,6 +15,7 @@ uses
   mormot.core.test,
   mormot.core.unicode,  // StringToUtf8
   mormot.pdf,
+  test_pdf_crossplatform, // SystemFaceExtra
   test_pdf_subset;      // DrawUtf8Text
 
 type
@@ -34,6 +35,8 @@ type
     procedure TestXmpExtensionSchemas;
     procedure TestFacturXMetadata;
     procedure TestPdfA3UToUnicodeForEveryFont;
+    /// PDF/A and Tagged keep StandardFontsReplace off, in any order
+    procedure TestPdfAEmbedsStandardFonts;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestPdfAWithEncryptionRaises;
     {$endif NO_USE_PDFSECURITY}
@@ -223,6 +226,68 @@ begin
   fonts := CountOccurrences('/Subtype/TrueType', s) + CountOccurrences('/Subtype/Type0', s);
   Check(fonts >= 2, 'both faces are in the file');
   CheckEqual(CountOccurrences('/ToUnicode', s), fonts, 'one ToUnicode per font');
+end;
+
+procedure TPdfATests.TestPdfAEmbedsStandardFonts;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  // PDF/A forbids the unembedded base-14 faces (ISO 19005-3 6.2.11.4.1),
+  // PDF/UA too (ISO 14289-1 7.21.4.1): the flag stays off with either
+  PDF := TPdfDocument.Create(false, 0, pdfa3B);
+  try
+    PDF.StandardFontsReplace := true;
+    Check(not PDF.StandardFontsReplace, 'set under PDF/A');
+  finally
+    PDF.Free;
+  end;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    Check(PDF.StandardFontsReplace, 'allowed without PDF/A');
+    PDF.PdfA := pdfa3B;
+    Check(not PDF.StandardFontsReplace, 'cleared by a later PDF/A level');
+  finally
+    PDF.Free;
+  end;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.StandardFontsReplace := true;
+    Check(not PDF.StandardFontsReplace, 'set after Tagged');
+  finally
+    PDF.Free;
+  end;
+  // the written file: Arial embedded, no Helvetica Type1 - where installed
+  if not SystemFaceExtra(self, 'Arial') then
+  begin
+    Check(true, 'SKIP: Arial is not installed');
+    Check(true);
+    exit;
+  end;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Arial', 12, [], PDF_DEFAULT_CHARSET);
+      PDF.Canvas.TextOut(15, 800, 'Hello');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  CheckEqual(CountOccurrences('/Subtype/Type1', s), 0, 'no base-14 face');
+  Check(CountOccurrences('/FontFile2', s) > 0, 'Arial embedded');
 end;
 
 {$ifndef NO_USE_PDFSECURITY}

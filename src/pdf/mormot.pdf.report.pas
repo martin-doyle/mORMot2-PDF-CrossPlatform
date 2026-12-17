@@ -439,6 +439,8 @@ type
     procedure SetMarginTop(Value: integer);
     procedure SetMarginBottom(Value: integer);
     procedure SetExportPdfTagged(Value: boolean);
+    procedure SetExportPdfLevel(Value: TPdfALevel);
+    procedure SetExportPdfStandardFonts(Value: boolean);
   public
     /// create an empty report: REPORT_FONT_SANS at 10 pt, A4, no page yet
     constructor Create(AOwner: TComponent); override;
@@ -671,11 +673,16 @@ type
     /// include PDF outlines/bookmarks (default: false)
     property UseOutlines: boolean read fUseOutlines write fUseOutlines;
     /// PDF/A compliance level; pdfaNone = standard PDF 1.x (default)
-    property ExportPdfLevel: TPdfALevel read fExportPdfLevel write fExportPdfLevel;
+    // - a level other than pdfaNone sets ExportPdfEmbeddedTTF and clears
+    // ExportPdfStandardFonts, as ExportPdfTagged does: set it before the first
+    // page, or EPdfReport is raised where that changes the fonts
+    property ExportPdfLevel: TPdfALevel read fExportPdfLevel write SetExportPdfLevel;
     /// embed TrueType fonts in the PDF (default: true)
     property ExportPdfEmbeddedTTF: boolean read fExportPdfEmbeddedTTF write fExportPdfEmbeddedTTF;
     /// use PDF Type1 standard fonts (Helvetica/Times/Courier) instead of TTF (default: true)
-    property ExportPdfStandardFonts: boolean read fExportPdfStandardFonts write fExportPdfStandardFonts;
+    // - stays false with ExportPdfLevel or ExportPdfTagged, which forbid them
+    // - set it before the first page: a change after it raises EPdfReport
+    property ExportPdfStandardFonts: boolean read fExportPdfStandardFonts write SetExportPdfStandardFonts;
     /// PDF author field (defaults to Author property when empty)
     property ExportPdfAuthor: RawUtf8 read fExportPdfAuthor write fExportPdfAuthor;
     /// PDF subject field (defaults to Subject property when empty)
@@ -2918,6 +2925,37 @@ begin
   // PDF/UA forbids the non-embedded base-14 Type1 faces
   fExportPdfEmbeddedTTF := true;
   fExportPdfStandardFonts := false;
+end;
+
+procedure TGDIPages.SetExportPdfLevel(Value: TPdfALevel);
+begin
+  // PDF/A forbids the unembedded base-14 faces, as PDF/UA does; the font
+  // flags decide the measured layout, so they cannot change after a page
+  if (Value <> pdfaNone) and
+     (fExportPdfStandardFonts or
+      not fExportPdfEmbeddedTTF) and
+     (fPageCount > 0) then
+    EPdfReport.RaiseUtf8('%.ExportPdfLevel: set it before the first page ' +
+      'is drawn - it selects the fonts the layout is measured with', [self]);
+  fExportPdfLevel := Value;
+  if Value = pdfaNone then
+    exit;
+  fExportPdfEmbeddedTTF := true;
+  fExportPdfStandardFonts := false;
+end;
+
+procedure TGDIPages.SetExportPdfStandardFonts(Value: boolean);
+begin
+  Value := Value and
+           (fExportPdfLevel = pdfaNone) and
+           not fExportPdfTagged;
+  // the flag decides the metrics the recorded pages were measured with
+  if (Value <> fExportPdfStandardFonts) and
+     (fPageCount > 0) then
+    EPdfReport.RaiseUtf8('%.ExportPdfStandardFonts: set it before the first ' +
+      'page is drawn - it selects the fonts the layout is measured with',
+      [self]);
+  fExportPdfStandardFonts := Value;
 end;
 
 procedure TGDIPages.GetExportFonts(out SansFont, SerifFont, MonoFont: RawUtf8);

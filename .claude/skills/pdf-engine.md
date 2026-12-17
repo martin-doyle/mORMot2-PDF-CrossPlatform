@@ -980,8 +980,11 @@ its key stream again (`TestEncryptedUnicodeString` relies on it).
 | TrueType | `EmbeddedTTF := True` | OS-specific (see below) | subset (`EmbeddedWholeTtf = False`, default) or the whole face — see `fonts.md` §3 |
 
 **`Tagged := True` picks the mode for you:** it sets `EmbeddedTTF` and clears
-`StandardFontsReplace`, because PDF/UA allows no non-embedded base-14 face. It
-sets `EmbeddedWholeTtf := not PdfCanSubsetRetainingGids`: the faces are subset
+`StandardFontsReplace`, because PDF/UA allows no non-embedded base-14 face.
+A PDF/A level does the same for `StandardFontsReplace` (ISO 19005-3
+6.2.11.4.1): `StandardFontsReplace :=` stores false under PDF/A or Tagged, whichever was set
+first, and `PdfA :=` clears it, so no order of the calls writes a Type1 face.
+`Tagged := True` also sets `EmbeddedWholeTtf := not PdfCanSubsetRetainingGids`: the faces are subset
 with retained glyph IDs, which keeps `/ToUnicode` valid — by hb-subset on
 Linux/macOS, by `CreateFontPackage` with a glyph keep list on Windows. Only
 without a subsetter (no `libharfbuzz-subset`, no `FontSub.dll`) is the whole

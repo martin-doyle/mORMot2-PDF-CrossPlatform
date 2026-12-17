@@ -173,7 +173,7 @@ millimetres.
 | `ExportPdf(FileName, ShowError, Launch): boolean` | `ExportPDF(FileName, Protect, Encrypt, Title, Company)`, a procedure that raises: the two booleans are not the trunk's - nothing is shown or launched - but `Protect` and `Encrypt`, not implemented yet, so pass false (true raises `EPdfReport`) |
 | `ExportPdfStream(Stream, RaiseException)` | the same |
 | `ExportPdfEmbeddedTTF` (default false) | the same, default true |
-| - (the trunk never replaced fonts) | `ExportPdfStandardFonts`, default **true**: Arial, Times New Roman and Courier New become the unembedded Helvetica, Times and Courier, with their metrics and WinAnsi only. Set it to false before the first `NewPage` to keep the TrueType faces (`ExportPdfTagged` does that itself) |
+| - (the trunk never replaced fonts) | `ExportPdfStandardFonts`, default **true**: Arial, Times New Roman and Courier New become the unembedded Helvetica, Times and Courier, with their metrics and WinAnsi only. Set it to false before the first `NewPage` to keep the TrueType faces (`ExportPdfTagged` and `ExportPdfLevel` do that themselves) |
 | `ExportPdfGeneratePdf15File` (false: PDF 1.4) | `ExportPdfFileFormat`, default `pdf13`: `pdf14` or `pdf15` for the trunk's output; raised to what `ExportPdfLevel` and `ExportPdfTagged` need |
 | `ExportPdfApplication` (`/Creator`, the application title when empty) | `ExportPdfCreator` (the executable's name when empty) |
 | `ShowPreviewForm(Buttons)` | `ShowReportPreview(Report)`: modal, navigation and zoom, LCL only |

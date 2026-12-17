@@ -244,7 +244,7 @@ Table colours are fields of `TTableLayout`, not of a format.
 | `ExportPdfTagged` | boolean | `false` | Wrap all drawing commands in Tagged PDF struct elements on export |
 | `ExportPdfLanguage` | RawUtf8 | `'en'` | BCP-47 language tag written to `/Lang` when `ExportPdfTagged = true` |
 | `ExportPdfCreator` | RawUtf8 | `''` | `/Creator`; empty = executable name. A GUI application passes `StringToUtf8(Application.Title)` |
-| `ExportPdfLevel` | `TPdfALevel` | `pdfaNone` | PDF/A level of the export, `pdfaNone` … `pdfa3U` |
+| `ExportPdfLevel` | `TPdfALevel` | `pdfaNone` | PDF/A level of the export, `pdfaNone` … `pdfa3U`; another level than `pdfaNone` embeds every font (`ExportPdfStandardFonts` off), so set it before the first page |
 | `ExportPdfMetadataExtension` | RawUtf8 | `''` | Raw XMP for a PDF/A export, e.g. `PdfMetadataFacturX('EN 16931')` |
 
 ### PDF/A-3 Attachments

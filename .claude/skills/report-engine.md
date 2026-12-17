@@ -434,7 +434,11 @@ Report.ExportPdfPageMode := pmUseAttachments; // opens the attachments panel;
 `ExportPdfTagged := True` also sets `ExportPdfEmbeddedTTF` true and
 `ExportPdfStandardFonts` false: PDF/UA forbids the unembedded base-14
 faces, and the flags decide the measurement, hence the error after the
-first page.
+first page. `ExportPdfLevel` other than `pdfaNone` does the same, for PDF/A
+(ISO 19005-3 6.2.11.4.1): it raises after the first page only where the
+flags would change, and `ExportPdfStandardFonts := True` stays false under
+either; a change of `ExportPdfStandardFonts` itself after the first page
+raises too.
 
 **Errors:** the unit raises `EPdfReport = class(ESynException)` - the
 trunk's `mormot.ui.report` has `EReport` for the same; a name of its own,

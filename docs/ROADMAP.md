@@ -617,7 +617,17 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a paragraph, heading, caption or quote of `TGDIPages` that
   wraps lost the space at each line break in its text: a tagged export read
   the last word of a line and the first of the next as one word. Each
-  wrapped line keeps its space now (invisible, nothing moves)
+  wrapped line keeps its space now (invisible in the PDF, nothing moves; an
+  underlined paragraph underlines one more space at each line end in the
+  preview and in print)
+- **Fixed:** a PDF/A export without tagging still drew Arial, Times New
+  Roman and Courier New as the unembedded base-14 faces when
+  `StandardFontsReplace` (`ExportPdfStandardFonts`, true by default in the
+  report) was set, which PDF/A forbids; `StandardFontsReplace` set after
+  `Tagged` did the same under PDF/UA. The flag stays off under PDF/A and
+  Tagged now, in any order. `ExportPdfLevel` raises `EPdfReport` when set
+  after the first page where it changes the font flags, as `ExportPdfTagged`
+  does
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

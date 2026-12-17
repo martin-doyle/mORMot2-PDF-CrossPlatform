@@ -65,6 +65,8 @@ type
     procedure TestOutlinePerPageMargin;
     /// a call out of order or with a wrong argument raises EPdfReport
     procedure TestMisuseRaises;
+    /// PDF/A and Tagged keep the base-14 replacement off, in any order
+    procedure TestPdfAEmbedsStandardFonts;
   private
     procedure RunMisuse(const Params: array of const);
   end;
@@ -1135,9 +1137,40 @@ begin
       15:
         Report.ExportPDF(WorkDir + 'report_misuse.pdf', false, false,
           'Title', 'Company');
+      16:
+        Report.ExportPdfLevel := pdfa3B; // the page was measured with base-14
+      17:
+        Report.ExportPdfStandardFonts := false; // the same
     end;
   finally
     MS.Free;
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestPdfAEmbedsStandardFonts;
+var
+  Report: TGDIPages;
+begin
+  // PDF/A forbids the unembedded base-14 faces (ISO 19005-3 6.2.11.4.1), as
+  // PDF/UA does: the level sets the TrueType mode, as ExportPdfTagged does
+  Report := TGDIPages.Create(nil);
+  try
+    Check(Report.ExportPdfStandardFonts, 'the default replaces the fonts');
+    Report.ExportPdfLevel := pdfa3B;
+    Check(not Report.ExportPdfStandardFonts, 'PDF/A drops the replacement');
+    Check(Report.ExportPdfEmbeddedTTF, 'PDF/A embeds');
+    Report.ExportPdfStandardFonts := true;
+    Check(not Report.ExportPdfStandardFonts, 'and keeps it off when set later');
+  finally
+    Report.Free;
+  end;
+  Report := TGDIPages.Create(nil);
+  try
+    Report.ExportPdfTagged := true;
+    Report.ExportPdfStandardFonts := true;
+    Check(not Report.ExportPdfStandardFonts, 'Tagged keeps it off when set later');
+  finally
     Report.Free;
   end;
 end;
@@ -1314,14 +1347,16 @@ end;
 
 procedure TReportTests.TestMisuseRaises;
 const
-  MISUSE: array[0..15] of RawUtf8 = (
+  MISUSE: array[0..17] of RawUtf8 = (
     'drawing before NewPage', 'drawing after EndDoc', 'heading level 0',
     'heading level 7', 'empty heading', 'EndTable without BeginTable',
     'DrawTableHeader without BeginTable', 'DrawTableRow without BeginTable',
     'DrawTableFooter without BeginTable', 'AddTableRow without BeginTable',
     'BeginTable(Layout) twice', 'BeginTable(widths) twice',
     'ExportPdfTagged after the first page', 'ExportPdfStream without a page',
-    'ExportPDF with Protect', 'ExportPDF without a page');
+    'ExportPDF with Protect', 'ExportPDF without a page',
+    'ExportPdfLevel after the first page',
+    'ExportPdfStandardFonts changed after the first page');
 var
   i: integer;
 begin

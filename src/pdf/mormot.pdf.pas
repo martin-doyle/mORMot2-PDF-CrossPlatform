@@ -1915,6 +1915,8 @@ type
     // some other unicode characters, don't enable this property: all non WinAnsi
     // glyphs would be replaced by a '?' sign
     // - default value is false (i.e. not embedded standard font)
+    // - stays false under PDF/A and Tagged, set before or after them: both
+    // forbid the unembedded base-14 faces
     property StandardFontsReplace: boolean
       read fStandardFontsReplace write SetStandardFontsReplace;
     /// set if the PDF engine must shape the text with the platform's shaper:
@@ -10198,7 +10200,11 @@ procedure TPdfDocument.SetStandardFontsReplace(Value: boolean);
 begin
   // Standard PDF fonts (14 base fonts) are charset-independent: the PDF spec
   // defines them regardless of locale/codepage. Don't block them for non-ANSI charsets.
-  fStandardFontsReplace := Value;
+  // PDF/A and PDF/UA forbid them unembedded (ISO 19005-3 6.2.11.4.1, ISO
+  // 14289-1 7.21.4.1), whichever is set first
+  fStandardFontsReplace := Value and
+                           (fPdfA = pdfaNone) and
+                           not fTagged;
 end;
 
 function TPdfDocument.GetEmbeddedTtfIgnore: TRawUtf8List;
@@ -10743,6 +10749,8 @@ end;
 procedure TPdfDocument.SetPdfA(Value: TPdfALevel);
 begin
   fPdfA := Value;
+  if Value <> pdfaNone then
+    fStandardFontsReplace := false; // no unembedded base-14 face
   NewDoc;
 end;
 
