@@ -65,6 +65,27 @@ uses
   mormot.core.unicode, // TrimU
   mormot.lib.z;
 
+// the keyword, not the word in a string or a name: after the dictionary,
+// before CR LF or LF (ISO 32000-1 7.3.8.1) - returns where the data starts
+// - a heuristic for the engine's output, which writes no comment before the
+// keyword and no '>>stream' and line feed inside a string
+function StreamData(const s: RawUtf8; q: integer): integer;
+var
+  k: integer;
+begin
+  result := 0;
+  k := q + 6;
+  if (k <= length(s)) and (s[k] = #13) then
+    inc(k);
+  if (k > length(s)) or (s[k] <> #10) then
+    exit;
+  q := q - 1;
+  while (q > 0) and (s[q] in [#0, #9, #10, #12, #13, ' ']) do
+    dec(q);
+  if (q > 1) and (s[q] = '>') and (s[q - 1] = '>') then
+    result := k + 1;
+end;
+
 function InflatePdf(const s: RawUtf8): RawUtf8;
 var
   p, q, body, e: integer;
@@ -75,16 +96,12 @@ begin
   q := PosEx('stream', s, 1);
   while q > 0 do
   begin
-    if (q > 3) and (copy(s, q - 3, 3) = 'end') then
+    body := StreamData(s, q);
+    if body = 0 then
     begin
       q := PosEx('stream', s, q + 6);
       continue;
     end;
-    body := q + 6;
-    if (body <= length(s)) and (s[body] = #13) then
-      inc(body);
-    if (body <= length(s)) and (s[body] = #10) then
-      inc(body);
     e := PosEx('endstream', s, body);
     if e = 0 then
       break;

@@ -229,6 +229,21 @@ begin
     Fail('BROKEN  ' + Utf8(Source) + ': ' + err);
 end;
 
+// struct prints nothing for an untagged file, fonts for a file without
+// fonts: a mistyped path must not pass for either
+procedure PrintPdf(const FileName: TFileName; Fonts: boolean);
+var
+  pdf: RawUtf8;
+begin
+  pdf := StringFromFile(FileName);
+  if pdf = '' then
+    Fail('MISSING ' + Utf8(FileName) + ': no such file, or empty')
+  else if Fonts then
+    ConsoleWrite(PdfFonts(pdf), ccLightGray, true)
+  else
+    ConsoleWrite(PdfStructRoles(pdf), ccLightGray, true);
+end;
+
 procedure Usage;
 begin
   Say('usage:');
@@ -254,9 +269,9 @@ begin
   else if (cmd = 'normalize') and (ParamCount = 3) then
     NormalizeFile(ParamStr(2), ParamStr(3))
   else if (cmd = 'struct') and (ParamCount = 2) then
-    ConsoleWrite(PdfStructRoles(StringFromFile(ParamStr(2))), ccLightGray, true)
+    PrintPdf(ParamStr(2), {fonts=}false)
   else if (cmd = 'fonts') and (ParamCount = 2) then
-    ConsoleWrite(PdfFonts(StringFromFile(ParamStr(2))), ccLightGray, true)
+    PrintPdf(ParamStr(2), {fonts=}true)
   else
     Usage;
   if Problems > 0 then

@@ -28,6 +28,7 @@ uses
   mormot.core.test,
   mormot.core.text,     // FormatUtf8, FormatString
   mormot.core.unicode,  // StringToUtf8
+  mormot.lib.z,         // CompressZipString
   mormot.pdf,
   pdf_inspect,          // NormalizePdf, ComparePdfText
   test_pdf_crossplatform, // EnsureTestFonts, TEST_CJK, TEST_ARABIC
@@ -338,6 +339,7 @@ end;
 procedure TPdfGoldenTests.CompareSyntheticObjects;
 var
   a, b, err, diff, t, u: RawUtf8;
+  z: RawByteString;
   oa, ob: TPdfObjectSpans;
 
   function Compare(const PdfA, PdfB: RawUtf8): boolean;
@@ -471,6 +473,13 @@ begin
   Check(err <> '', 'an xref entry of 21 bytes');
   NormalizePdf(t, err);
   CheckEqual(err, '', 'the whole file');
+  // InflatePdf: 'stream' in a string is no keyword
+  z := CompressZipString('(Hello) Tj', Z_USUAL_COMPRESSION, {zlib=}true);
+  u := '<</Filter/FlateDecode>>stream'#10;
+  Append(u, PAnsiChar(pointer(z)), length(z)); // bytes: see CLAUDE.md, FPC Win32
+  Append(u, #10'endstream');
+  t := MiniPdf([1, 2], ['(Upstream report)', u]);
+  Check(PosEx('(Hello) Tj', InflatePdf(t)) > 0, 'stream in a string');
   // empty on either side
   Check(not ComparePdfText('', 'x', nil, nil, diff), 'empty a');
   Check(not ComparePdfText('x', '', nil, nil, diff), 'empty b');
