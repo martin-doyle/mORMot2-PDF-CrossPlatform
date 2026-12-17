@@ -354,6 +354,7 @@ begin
     doc.Free;
   end;
   txt := NormalizePdf(pdf, err);
+  CheckEqual(err, '');
   CheckEqual(CountOccurrences('/Mask[10 10 20 20 200 200]', txt), 2, 'the key of BGRx, R G B');
   Check(n1 <> '', 'named');
   CheckEqual(n2, n1, 'the same pixels in another buffer: one image');
@@ -2119,6 +2120,7 @@ begin
       doc.SaveToStream(ms, GOLDEN_DATE);
       FastSetRawByteString(pdf, ms.Memory, ms.Size);
       tagged := InflatePdf(NormalizePdf(pdf, err));
+      CheckEqual(err, '', 'tagged normalized');
     finally
       doc.Free;
       ms.Free;
@@ -2232,6 +2234,7 @@ begin
     doc.SaveToStream(ms, GOLDEN_DATE);
     FastSetRawByteString(pdf, ms.Memory, ms.Size);
     two := InflatePdf(NormalizePdf(pdf, err));
+    CheckEqual(err, '', 'two metafiles normalized');
   finally
     doc.Free;
     ms.Free;
