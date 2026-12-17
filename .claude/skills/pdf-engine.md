@@ -244,7 +244,7 @@ Page.PageLandscape := True;
 
 // Measure text using current font:
 W := Page.TextWidth('Hello');       // returns single (PDF points)
-N := Page.MeasureText('Long text', MaxWidth); // index in the text of what fits in MaxWidth
+N := Page.MeasureText('Long text', MaxWidth); // bytes that fit: copy(Text, 1, N)
 ```
 
 | Property | Type | Description |
@@ -653,7 +653,7 @@ FPC trunk and Delphi have the 32-bit layout (`MetaFileRecordLayout`).
 ```pascal
 W := C.TextWidth('Hello');             // width in PDF points
 W := C.UnicodeTextWidth(PW);           // Unicode version
-N := C.MeasureText('Long', MaxWidth);  // index in the text of what fits within MaxWidth
+N := C.MeasureText('Long', MaxWidth);  // bytes that fit: copy(Text, 1, N)
 ```
 
 ---

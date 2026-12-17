@@ -2084,7 +2084,10 @@ type
     function GetResources(const AName: PdfString): TPdfDictionary;
       {$ifdef HASINLINE}inline;{$endif}
     function CharWidthAt(const Text: PdfString; var Index: integer;
-      Utf8: boolean): integer;
+      Utf8: boolean; out Glyphs: integer): integer;
+    procedure AddCharWidth(const Text: PdfString; var Index: integer;
+      Utf8: boolean; var Units: Int64; var Chars: integer);
+    function SpacedWidth(Units: Int64; Chars, Spaces: integer): double;
   public
     /// create the page with its internal VCL/LCL Canvas
     constructor Create(ADoc: TPdfDocument); reintroduce; virtual;
@@ -2093,8 +2096,9 @@ type
     function TextWidth(const Text: PdfString): single;
     /// calculate the number of chars which can be displayed in the specified
     // width, according to current attributes
-    // - this function is compatible with MBCS strings, and returns
-    // the index in Text, not the glyphs index
+    // - this function is compatible with MBCS strings, and returns the
+    // byte count of the characters that fit, not their glyph count:
+    // copy(Text, 1, result) is the text that fits
     function MeasureText(const Text: PdfString; Width: single): integer;
   public
     /// retrieve or set the word Space attribute, in PDF coordinates of 1/72 inch
@@ -2583,10 +2587,9 @@ type
     function UnicodeTextWidth(PW: PWideChar): single;
     /// calculate the number of chars which can be displayed in the specified
     // width, according to current attributes
-    // - this function is compatible with MBCS strings, and returns
-    // the index in Text, not the glyphs index
-    // - note: this method only work with embedded fonts by now, not true type
-    // fonts (because text width measuring is not yet implemented for them)
+    // - this function is compatible with MBCS strings, and returns the
+    // byte count of the characters that fit, not their glyph count:
+    // copy(Text, 1, result) is the text that fits
     function MeasureText(const Text: PdfString; AWidth: single): integer;
     /// get the index of the next word in the supplied text
     // - this function is compatible with MBCS strings, and returns
@@ -10921,7 +10924,7 @@ begin
 end;
 
 function TPdfPage.CharWidthAt(const Text: PdfString; var Index: integer;
-  Utf8: boolean): integer;
+  Utf8: boolean; out Glyphs: integer): integer;
 var
   p: PUtf8Char;
   tmp: array[0..1] of WideChar;
@@ -10931,7 +10934,8 @@ begin
   begin
     // measured as ShowText draws it, from the same decoding
     p := @Text[Index];
-    if Utf8CharToUtf16(p, @tmp) = 1 then
+    Glyphs := Utf8CharToUtf16(p, @tmp);
+    if Glyphs = 1 then
       result := UnicodeCharWidth(fFont, tmp[0])
     else
       result := UnicodeCharWidth(fFont, tmp[0]) +
@@ -10940,12 +10944,34 @@ begin
   end
   else
   begin
+    Glyphs := 1;
     result := fFont.GetAnsiCharWidth(Text, Index);
     if SysLocale.FarEast then
       Index := NextCharIndex(Text, Index)
     else
       inc(Index);
   end;
+end;
+
+procedure TPdfPage.AddCharWidth(const Text: PdfString; var Index: integer;
+  Utf8: boolean; var Units: Int64; var Chars: integer);
+var
+  w, glyphs: integer;
+begin
+  w := CharWidthAt(Text, Index, Utf8, glyphs);
+  inc(Units, w);
+  inc(Chars, glyphs); // Tc follows every glyph, one of no advance too (9.4.4)
+end;
+
+// summed in font units and counted spacings, not in rounded points: a long
+// line of a row that fits exactly would otherwise not
+function TPdfPage.SpacedWidth(Units: Int64; Chars, Spaces: integer): double;
+begin
+  result := Units * fFontSize / 1000;
+  if (fHorizontalScaling <> 0) and
+     (fHorizontalScaling <> 100) then
+    result := result * fHorizontalScaling / 100;
+  result := result + Chars * fCharSpace + Spaces * fWordSpace;
 end;
 
 constructor TPdfPage.Create(ADoc: TPdfDocument);
@@ -10994,36 +11020,36 @@ end;
 function TPdfPage.MeasureText(const Text: PdfString; Width: single): integer;
 var
   ch: AnsiChar;
-  w, tot: single;
-  i, next: integer;
+  fit: single;
+  i, next, chars, spaces: integer;
+  units: Int64;
   utf8: boolean;
 begin
   utf8 := (fDoc <> nil) and
           fDoc.PdfStringIsUtf8(Text);
   result := 0;
-  tot := 0;
+  units := 0;
+  chars := 0;
+  spaces := 0;
   i := 1;
   while i <= Length(Text) do
   begin
     ch := Text[i];
     next := i;
-    w := CharWidthAt(Text, next, utf8) * fFontSize / 1000;
-    if (fHorizontalScaling <> 0) and
-       (fHorizontalScaling <> 100) then
-      w := w * fHorizontalScaling / 100;
-    if w > 0 then
-      w := w + fCharSpace
-    else
-      w := 0;
+    AddCharWidth(Text, next, utf8, units, chars);
+    // the prefix fits when its TextWidth does - no Tc and no Tw after its
+    // last character - computed the same way, 0.001 pt for the rounding
+    fit := SpacedWidth(units, chars, spaces) - fCharSpace;
+    if fit <= Width + 0.001 then
+      result := next - 1 // the bytes of the characters that fit
+    else if fCharSpace >= 0 then
+      break; // a longer prefix is no narrower: measuring it would register
+             // its characters for /ToUnicode; a negative Tc makes a glyph
+             // of no advance narrow the next prefix, so scan on there
     if (ch = ' ') and
-       (fWordSpace > 0) and
-       (i <> Length(Text)) then
-      w := w + fWordSpace;
-    tot := tot + w;
-    if tot > Width then
-      break;
+       (fWordSpace > 0) then
+      inc(spaces);
     i := next;
-    result := i;
   end;
 end;
 
@@ -11091,35 +11117,27 @@ end;
 
 function TPdfPage.TextWidth(const Text: PdfString): single;
 var
-  i, next: integer;
-  ch: AnsiChar;
-  w: single;
+  i, next, chars, spaces: integer;
+  units: Int64;
   utf8: boolean;
 begin
   utf8 := (fDoc <> nil) and
           fDoc.PdfStringIsUtf8(Text);
-  result := 0;
+  units := 0;
+  chars := 0;
+  spaces := 0;
   i := 1;
   while i <= Length(Text) do
   begin
-    ch := Text[i];
     next := i;
-    w := CharWidthAt(Text, next, utf8) * fFontSize / 1000;
-    if (fHorizontalScaling <> 0) and
-       (fHorizontalScaling <> 100) then
-      w := w * fHorizontalScaling / 100;
-    if w > 0 then
-      w := w + fCharSpace
-    else
-      w := 0;
-    if (ch = ' ') and
+    AddCharWidth(Text, next, utf8, units, chars);
+    if (Text[i] = ' ') and
        (fWordSpace > 0) and
        (i <> Length(Text)) then
-      w := w + fWordSpace;
-    result := result + w;
+      inc(spaces);
     i := next;
   end;
-  result := result - fCharSpace;
+  result := SpacedWidth(units, chars, spaces) - fCharSpace;
 end;
 
 
@@ -11781,26 +11799,16 @@ procedure TPdfCanvas.MultilineTextRect(ARect: TPdfRect; const Text: PdfString;
 var
   i, ln: integer;
   txt, s1, s2: PdfString;
-  xp, yp, xp2, w: single;
-  newline: boolean;
-
-  procedure ShowTextClip(txt: PdfString; w: single);
-  begin
-    ShowText(copy(txt, 1, MeasureText(txt, w))); // simple clipping
-  end;
-
+  yp, width: single;
+  newline, wrap: boolean;
 begin
   yp := ARect.Top - fPage.FontSize * 0.85;
-  xp := ARect.Left;
+  width := ARect.Right - ARect.Left;
   txt := Text;
   BeginText;
-  MoveTextPoint(xp, yp);
+  MoveTextPoint(ARect.Left, yp);
   i := 1;
   s2 := GetNextWord(txt, i);
-  xp := xp + TextWidth(s2);
-  if (s2 <> '') and
-     (s2[Length(s2)] = ' ') then
-    xp := xp + fPage.WordSpace;
   while i <= Length(txt) do
   begin
     ln := Length(s2);
@@ -11814,28 +11822,38 @@ begin
     else
       newline := false;
     s1 := GetNextWord(txt, i);
-    w := TextWidth(s1);
-    xp2 := xp + w;
-    if (WordWrap and (xp2 > ARect.Right)) or
-       newline then
+    // wraps where the clip below would cut: both measured by MeasureText,
+    // without the CRLF and the spaces that end the word, which it may cut -
+    // spaces or a line end alone never wrap
+    wrap := false;
+    if WordWrap then
+    begin
+      ln := Length(s1);
+      if (ln >= 2) and
+         (s1[ln] = #10) and
+         (s1[ln - 1] = #13) then
+        dec(ln, 2);
+      while (ln > 0) and
+            (s1[ln] = ' ') do
+        dec(ln);
+      if ln > 0 then
+        wrap := MeasureText(s2 + copy(s1, 1, ln), width) < Length(s2) + ln;
+    end;
+    if newline or
+       wrap then
     begin
       if s2 <> '' then
-        ShowTextClip(s2, ARect.Right - ARect.Left);
+        ShowText(copy(s2, 1, MeasureText(s2, width))); // simple clipping
       s2 := '';
       MoveToNextLine;
       ARect.Top := ARect.Top - fPage.Leading;
       if ARect.Top < ARect.Bottom + fPage.FontSize then
         break;
-      xp := ARect.Left;
     end;
-    xp := xp + w;
-    if (s1 <> '') and
-       (s1[Length(s1)] = ' ') then
-      xp := xp + fPage.WordSpace;
     s2 := s2 + s1;
   end;
   if s2 <> '' then
-    ShowTextClip(s2, ARect.Right - ARect.Left);
+    ShowText(copy(s2, 1, MeasureText(s2, width)));
   EndText;
 end;
 

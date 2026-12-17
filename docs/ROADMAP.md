@@ -637,6 +637,17 @@ v0.10.0 (2026-09-30).
   per word and per line). `UnicodeTextWidth`
   measures a base-14 font as `TextOutW` draws it: WinAnsi, `?` for the rest
   (it converted to the document code page)
+- **Fixed:** `MeasureText` returned the index after the last character that
+  fits, one more than the byte count of those characters, so
+  `MultilineTextRect` drew one character past its rectangle - in UTF-8 the
+  first byte of the next character. It returns the byte count now:
+  `copy(Text, 1, MeasureText(Text, Width))` is the text that fits, measured
+  as `TextWidth` measures it. `MultilineTextRect` wraps where that clip
+  would cut, so a word is wrapped, not dropped
+- **Fixed:** `TextWidth` left out the character spacing (`Tc`) after a
+  glyph of no advance, such as a combining accent, which the PDF applies
+  after every glyph, and summed rounded widths, so a long line that fits
+  exactly measured a little wider
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

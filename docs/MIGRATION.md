@@ -95,6 +95,9 @@ protected font DC (`GetDCWithFont`): fonts are `TFontRequest`,
   can be read, saving raises `EPdfInvalidOperation`. The trunk wrote the font
   without its file. With plain `EmbeddedTtf`, `EmbeddedTtfIgnore` writes such
   a font unembedded
+- **`MeasureText` returns the byte count** of the characters that fit, so
+  `copy(Text, 1, result)` is the text that fits; the trunk returned the
+  index after them, one more whenever anything fits
 - **New: `Tagged`** (PDF/UA): set it before the first `AddPage`; it embeds
   every font and switches `StandardFontsReplace` off. With an encryption
   it needs `epContentExtraction` in the permissions, and raises without it

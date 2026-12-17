@@ -133,6 +133,8 @@ type
     procedure TestPdfA1XrefTable;
     /// a PdfString of a UTF-8 document is drawn and measured as its characters
     procedure TestUtf8CodePageText;
+    /// MeasureText counts the bytes of the characters that fit
+    procedure TestMeasureTextCount;
   private
     procedure CheckNoSimpleCmap(const aFamily, aCmap: RawUtf8);
   end;
@@ -3249,7 +3251,7 @@ begin
     Check(PosEx(CAFE_UTF8, s) = 0, 'not as its two UTF-8 bytes');
     CheckSame(w, w1252, 1E-4, 'measured as one character');
     CheckSame(wForm, w1252, 1E-4, 'on the canvas of a form too');
-    CheckEqual(fit, length(CAFE_UTF8) + 1, 'MeasureText: the whole text fits');
+    CheckEqual(fit, length(CAFE_UTF8), 'MeasureText: the whole text fits');
   end;
   // outside WinAnsi, a base-14 font draws '?': measured as such
   PdfStringText(CP_UTF8, true, '?', 1000, wQuestion, wForm, fit);
@@ -3288,6 +3290,284 @@ begin
       'Helvetica U+0410 as ?');
   finally
     PDF.Free;
+  end;
+end;
+
+// MeasureText of Text in Courier 10 (6 pt a character), and what
+// MultilineTextRect draws into a box Width wide, in a document of CodePage
+function MeasureClip(CodePage: integer; const Text: RawUtf8; Width: single;
+  out Drawn: RawByteString; FontSize: single = 10): integer;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: PdfString;
+  i: integer;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CodePage, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', FontSize, []);
+      s := PDF.ToPdfString(Text);
+      result := PDF.Canvas.MeasureText(s, Width);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, Width, 0), s, false);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    Drawn := StreamToRaw(Stream);
+    // the text operand: from '(' to ') Tj'
+    i := PosEx(') Tj', Drawn);
+    if i = 0 then
+      Drawn := ''
+    else
+    begin
+      Drawn := copy(Drawn, 1, i);
+      while (i > 0) and
+            (Drawn[i] <> '(') do
+        dec(i);
+      Drawn := copy(Drawn, i, maxInt);
+    end;
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestMeasureTextCount;
+const
+  TWO_E_ACUTE: RawUtf8 =
+    {$ifdef HASCODEPAGE} #$00E9#$00E9 {$else} #$C3#$A9#$C3#$A9 {$endif};
+  CAFE_DECOMPOSED: RawUtf8 =
+    'Cafe' + {$ifdef HASCODEPAGE} #$0301 {$else} #$CC#$81 {$endif} + 's';
+  COMBINING_ACUTE: RawUtf8 =
+    {$ifdef HASCODEPAGE} #$0301 {$else} #$CC#$81 {$endif};
+  CRLF_BOXES: array[0..1] of integer = (84, 76);
+var
+  drawn, e9: RawByteString;
+  row, smile: RawUtf8;
+  i, box: integer;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  Check(EnsureTestFonts, 'the test fonts registered');
+  { MeasureText returned the index after the last character that fits, and
+    MultilineTextRect copied that many bytes: one character more than the
+    box holds - in UTF-8, the first byte of the next character }
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 12, drawn), 2, 'two fit in 12 pt');
+  CheckEqual(drawn, '(AB)', 'two drawn');
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 7, drawn), 1, 'one fits in 7 pt');
+  CheckEqual(drawn, '(A)', 'one drawn');
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 100, drawn), 3, 'all fit');
+  CheckEqual(drawn, '(ABC)', 'all drawn');
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 5, drawn), 0, 'none fits');
+  // UTF-8: the bytes of the characters that fit, never a part of one
+  e9 := '(?)';
+  e9[2] := AnsiChar($E9);
+  CheckEqual(MeasureClip(CP_UTF8, TWO_E_ACUTE, 7, drawn), 2, 'one e acute fits');
+  Check(drawn = e9, 'one e acute drawn');
+  CheckEqual(MeasureClip(CP_UTF8, TWO_E_ACUTE, 100, drawn), 4, 'both fit');
+  // as TextWidth, without the character spacing after the last character
+  PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Courier', 10, []);
+    PDF.Canvas.SetCharSpace(1);
+    CheckSame(PDF.Canvas.TextWidth('AB'), 13, 1E-4, 'AB with Tc 1');
+    CheckEqual(PDF.Canvas.MeasureText('AB', 13), 2, 'AB fits its TextWidth');
+    CheckEqual(PDF.Canvas.MeasureText('AB', 12.9), 1, 'A fits a bit less');
+    PDF.Canvas.SetCharSpace(-0.1);
+    CheckSame(PDF.Canvas.TextWidth('A'), 6, 1E-4, 'A with Tc -0.1');
+    CheckEqual(PDF.Canvas.MeasureText('A', PDF.Canvas.TextWidth('A')), 1,
+      'A fits its TextWidth with Tc -0.1');
+    // nor the word spacing after a space that ends the prefix
+    PDF.Canvas.SetCharSpace(0);
+    PDF.Canvas.SetWordSpace(2);
+    CheckSame(PDF.Canvas.TextWidth('A '), 12, 1E-4, 'A space with Tw 2');
+    CheckEqual(PDF.Canvas.MeasureText('A B', 12), 2, 'A space fits');
+  finally
+    PDF.Free;
+  end;
+  // MultilineTextRect wraps with the Tc after each word: 'A B' is 20 pt
+  // wide with Tc 1, so B goes to the next line of a 19 pt box, not lost
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 10, []);
+      PDF.Canvas.SetCharSpace(1);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 19, 0), 'A B', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(B) Tj', drawn) > 0, 'B wrapped, not dropped');
+  finally
+    Stream.Free;
+  end;
+  // 'A BC' is 21 pt: a sum of word widths rounded below the box while the
+  // clip, character by character, came above it and dropped BC - the wrap
+  // uses MeasureText now, which takes an exact fit
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 9, []);
+      PDF.Canvas.SetCharSpace(-0.2);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 21, 0), 'A BC', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(A BC) Tj', drawn) > 0, 'A BC on one line, BC not dropped');
+  finally
+    Stream.Free;
+  end;
+  // the CRLF that ends a word is not drawn, so not measured for the wrap:
+  // 84 pt is the width of the ten bytes with it (sums 8.4 pt exactly),
+  // 76 pt holds only the eight without it
+  for box := 0 to high(CRLF_BOXES) do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.StandardFontsReplace := true;
+        PDF.AddPage;
+        PDF.Canvas.SetFont('Courier', 14, []);
+        PDF.Canvas.SetLeading(16);
+        PDF.Canvas.MultilineTextRect(PdfRect(72, 32, 72 + CRLF_BOXES[box], 0),
+          'A BCDEFG'#13#10'Z', true);
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      drawn := StreamToRaw(Stream);
+      Check(PosEx('(A BCDEFG) Tj', drawn) > 0, 'the first line whole');
+      Check(PosEx('(Z) Tj', drawn) > 0, 'the second line');
+    finally
+      Stream.Free;
+    end;
+  end;
+  // nor the space that ends a word: 'A B' fits 26 pt with Tc 1, 'A B ' not
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 10, []);
+      PDF.Canvas.SetCharSpace(1);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 24, 26, 0), 'A B C D', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(A B) Tj', drawn) > 0, 'A B on the first line');
+    Check(PosEx('(C D) Tj', drawn) > 0, 'C D on the second line');
+  finally
+    Stream.Free;
+  end;
+  // nor the space before a CRLF, a word of its own: one break, not two
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 10, []);
+      PDF.Canvas.SetCharSpace(0.5);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 24, 41, 0),
+        'Item No '#13#10'1234', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(Item No) Tj', drawn) > 0, 'Item No on the first line');
+    Check(PosEx('(1234) Tj', drawn) > 0, '1234 on the second line');
+  finally
+    Stream.Free;
+  end;
+  // a text exactly as wide as the box fits, whatever the rounding of the sum
+  CheckEqual(MeasureClip(CP_WINANSI, '1234567890', 54, drawn, 9), 10,
+    'ten in 54 pt');
+  CheckEqual(drawn, '(1234567890)', 'ten drawn');
+  // a long row too: 160 Courier 7 characters are 672 pt
+  row := '';
+  for i := 1 to 19 do
+    row := row + '1234.56 ';
+  row := row + '23456.64';
+  CheckEqual(MeasureClip(CP_WINANSI, row, 672, drawn, 7), 160, '160 in 672 pt');
+  CheckEqual(drawn, '(' + row + ')', 'the whole row drawn');
+  // a character above U+FFFF is drawn as two glyphs, each with its Tc
+  smile := '';
+  SetLength(smile, 4);
+  SetLength(smile, Ucs4ToUtf8($1F600, pointer(smile)));
+  PDF := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Courier', 10, []);
+    PDF.Canvas.SetCharSpace(1);
+    CheckSame(PDF.Canvas.TextWidth(smile), 13, 1E-4, 'U+1F600: ?? with Tc 1');
+    CheckEqual(PDF.Canvas.MeasureText(smile, 12), 0, 'U+1F600 not in 12 pt');
+    CheckEqual(PDF.Canvas.MeasureText(smile, 13), 4, 'U+1F600 in 13 pt');
+    // a glyph of no advance gets its Tc too: Cafe, U+0301, s - six glyphs
+    // of 6, 6, 6, 6, 0 and 6 pt with Tc -0.2 are 29 pt
+    PDF.Canvas.SetFont(TEST_MONO, 10, [], TEST_FONT_CHARSET);
+    PDF.Canvas.SetCharSpace(-0.2);
+    CheckSame(PDF.Canvas.TextWidth(CAFE_DECOMPOSED), 29, 1E-4,
+      'decomposed e acute with Tc -0.2');
+    CheckEqual(PDF.Canvas.MeasureText(CAFE_DECOMPOSED, 29),
+      length(CAFE_DECOMPOSED), 'decomposed e acute fits 29 pt');
+    // and may make a prefix fit that the shorter one did not: Cafe is
+    // 23.25 pt with Tc -0.25, Cafe and U+0301 23 pt
+    PDF.Canvas.SetCharSpace(-0.25);
+    CheckEqual(PDF.Canvas.MeasureText(CAFE_DECOMPOSED, 23),
+      length(CAFE_DECOMPOSED) - 1, 'Cafe and the accent fit 23 pt');
+  finally
+    PDF.Free;
+  end;
+  // measuring registers a character for /ToUnicode: with no negative Tc,
+  // nothing after the first character that does not fit is measured
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_MONO, 10, [], TEST_FONT_CHARSET);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 6, 0),
+        'AB' + COMBINING_ACUTE, true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(A) Tj', drawn) > 0, 'A drawn');
+    Check(PosEx('<0301>', drawn) = 0, 'U+0301 not measured, not mapped');
+  finally
+    Stream.Free;
   end;
 end;
 
