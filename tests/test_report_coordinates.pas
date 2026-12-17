@@ -184,15 +184,16 @@ begin
         W := Cmd.X + Cmd.TextWidthMM;
         if W > Widest then
           Widest := W;
-        if Joined <> '' then
-          Joined := Joined + ' ';
-        Joined := Joined + Trim(Cmd.Text);
+        { joined as drawn: a line that wraps keeps its separator, or the
+          tagged text stream runs the words together (ISO 32000-1 14.8.2.5) }
+        Joined := Joined + Cmd.Text;
       end;
     end;
     Check(Lines > 1, 'the paragraph wraps');
     CheckEqual(0, Unmeasured, 'every line has its width recorded');
     Check(Widest <= Report.PageWidth, 'no line reaches past the right margin');
-    CheckEqual(Source, Joined, 'the lines hold every word, in order');
+    CheckEqual(Source, Joined,
+      'the lines hold every word, in order, with the spaces between them');
   finally
     Report.Free;
   end;

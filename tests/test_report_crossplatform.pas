@@ -523,7 +523,11 @@ begin
     CheckEqual(ExpectedLH,
       Report.Pages[2].Commands[1].Y - Report.Pages[2].Commands[0].Y,
       'line advance is FontSize x LineHeightFactor, not a widgetset height');
-    CheckEqual('Hello', Report.Pages[2].Commands[0].Text, 'first wrapped line');
+    { the wrapped line keeps its separator for the tagged text stream; the
+      width it was measured with excludes it }
+    CheckEqual('Hello ', Report.Pages[2].Commands[0].Text, 'first wrapped line');
+    CheckEqual(ExpectedW, Report.Pages[2].Commands[0].TextWidthMM,
+      'first wrapped line measured without its separator');
     CheckEqual('Hello', Report.Pages[2].Commands[1].Text, 'second wrapped line');
     Report.EndDoc;
   finally
@@ -738,9 +742,7 @@ begin
     for i := 0 to High(Report.Pages[0].Commands) do
       if Report.Pages[0].Commands[i].Kind = dckDrawText then
       begin
-        if t <> '' then
-          t := t + ' ';
-        t := t + Report.Pages[0].Commands[i].Text;
+        t := t + Report.Pages[0].Commands[i].Text; // separators drawn
         inc(lines);
       end;
     Check(lines > 1, 'the quoted part wraps like any text');

@@ -407,7 +407,10 @@ type
     function GetMeasureDPI: integer;
     procedure RecordWrappedText(X: integer; var Y: integer;
                                 const S: RawUtf8; MaxWidthMM: integer);
-    procedure EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer);
+    /// record S as one text command; Separator follows it in the text but
+    // not in its measured width
+    procedure EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer;
+      const Separator: RawUtf8 = '');
     /// the font of a table row: AFontName '' and AFontSize 0 inherit the
     // current font, each alone; AFontStyle always applies
     procedure ApplyRowFont(const AFontName: RawUtf8; AFontSize: integer;
@@ -1729,7 +1732,8 @@ end;
 
 { --- drawing helpers --- }
 
-procedure TGDIPages.EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer);
+procedure TGDIPages.EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer;
+  const Separator: RawUtf8);
 var
   Cmd: TDrawCommand;
   TextWidthMM: integer;
@@ -1737,7 +1741,7 @@ var
 begin
   Cmd := NewCommand;
   Cmd.Kind := dckDrawText;
-  Cmd.Text := S;
+  Cmd.Text := S + Separator;
   Cmd.Color := fTextColor;
   Cmd.FontName := fFontName;
   Cmd.FontSize := fFontSize;
@@ -1924,7 +1928,9 @@ begin
           NewPage;
           Y := 0;
         end;
-        EmitTextCmd(X, Y, Line, 0);
+        // the space stays in the text: a tagged paragraph needs the word
+        // separator between its lines (ISO 32000-1 14.8.2.5)
+        EmitTextCmd(X, Y, Line, 0, ' ');
         inc(Y, LH);
         Line := Words[i];
         LineW := WordW;

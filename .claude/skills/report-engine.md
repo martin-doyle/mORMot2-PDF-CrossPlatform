@@ -634,6 +634,10 @@ items and the coordinate overloads keep `BlockId = 0` (standalone). A block
 interrupted by a page break is reopened on the next page via
 `TPdfDocumentVcl.ResumeStructContent`, so it stays one element with one MCID
 per page. Any command other than `dckDrawText` closes the open block.
+Every line but the last keeps the space it was broken at (`EmitTextCmd`'s
+`Separator`: in `Text`, not in `TextWidthMM`), because the region's text
+stream must hold the word separators (ISO 32000-1 14.8.2.5); without it
+the element's text has no space between the words across the break.
 
 **Inline runs (Tagged PDF).** The coordinate-less overloads (`DrawText`,
 `DrawStrong`, `DrawEm`, `DrawCode`, `DrawLink`) advance `CurrentX` on the
