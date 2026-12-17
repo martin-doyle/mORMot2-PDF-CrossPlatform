@@ -82,8 +82,26 @@ fi
 # ---------------------------------------------------------------------------
 # Stage 1: find the library, take a reference run, then re-enter masked
 # ---------------------------------------------------------------------------
+# the summary line of a green run with at least one assertion
+GREEN='Total assertions failed for all test suits:  0 / [1-9]'
+
+subset_count() {
+  sed -nE 's/.*Total failed: [0-9]+ \/ ([0-9,]+) - Pdf subset tests.*/\1/p' | head -1 | tr -d ,
+}
+
+# the folders dlopen searches: LD_LIBRARY_PATH, the ld.so cache (which also
+# holds the folders of /etc/ld.so.conf.d), then the usual system ones
+LDCONFIG="$(command -v ldconfig || echo /sbin/ldconfig)"
+cache="$("$LDCONFIG" -p 2>/dev/null)" || die "cannot read the ld.so cache ($LDCONFIG -p)"
+cache_dirs="$(printf '%s' "$cache" |
+  sed -nE 's#.*libharfbuzz-subset[^=]*=> (.*)/[^/]*$#\1#p' | sort -u)"
+case "${LD_LIBRARY_PATH:-}$cache_dirs" in
+  *" "*) die "a library folder with a space in its name - not supported here" ;;
+esac
 libs=""
-for d in /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /usr/lib64 \
+for d in $(printf '%s' "${LD_LIBRARY_PATH:-}" | tr ':;' '  ') $cache_dirs \
+         /usr/local/lib /usr/local/lib64 \
+         /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /usr/lib64 \
          /usr/lib /lib/x86_64-linux-gnu /lib; do
   [ -d "$d" ] || continue
   for so in "$d"/libharfbuzz-subset.so*; do
@@ -92,28 +110,37 @@ for d in /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /usr/lib64 \
 done
 
 if [ -z "$libs" ]; then
-  echo "libharfbuzz-subset is not installed on this machine."
+  echo "libharfbuzz-subset is not installed on this machine (none in LD_LIBRARY_PATH,"
+  echo "the ld.so cache, /usr/local/lib or the system library folders)."
   echo "That is the very state this script creates, so just run the suite:"
   echo
-  "$RUNNER" 2>&1 | tail -3
+  out="$("$RUNNER" 2>&1)"
+  rc=$?
+  echo "$out" | tail -3
   echo
-  echo "If it is green, the fallback holds. To test the other direction,"
-  echo "install the library and run this script again."
+  n="$(printf '%s' "$out" | subset_count)"
+  if [ "$rc" != 0 ] || ! printf '%s' "$out" | grep -q "$GREEN" ||
+     [ "${n:-0}" -le 0 ]; then
+    echo "RESULT: FAIL - the suite is not green without the library (exit $rc)"
+    exit 1
+  fi
+  echo "RESULT: the suite is green, the fallback holds. To test the other"
+  echo "direction, install the library and run this script again."
   exit 0
 fi
 echo "== found: $libs"
 echo
 
-subset_count() {
-  sed -nE 's/.*Total failed: [0-9]+ \/ ([0-9]+) - Pdf subset tests.*/\1/p' | head -1
-}
-
 echo "== test_runner WITH libharfbuzz-subset (reference)"
 ref="$("$RUNNER" 2>&1)"
+ref_rc=$?
 ref_n="$(printf '%s' "$ref" | subset_count)"
-ref_green=$(printf '%s' "$ref" | grep -c 'Total assertions failed for all test suits:  0 /' || true)
+ref_green=$(printf '%s' "$ref" | grep -c "$GREEN" || true)
 echo "   subset suite assertions: ${ref_n:-?}"
-[ "$ref_green" = 1 ] || die "the suite is not green even WITH the library - fix that first"
+[ "$ref_rc" = 0 ] && [ "$ref_green" = 1 ] ||
+  die "the suite is not green even WITH the library (exit $ref_rc) - fix that first"
+# without the count the masked run cannot be told from an unmasked one
+[ "${ref_n:-0}" -gt 0 ] || die "no 'Pdf subset tests' count in the runner output - update subset_count"
 echo
 
 command -v unshare >/dev/null 2>&1 || die "unshare not found (package util-linux)"
@@ -166,15 +193,18 @@ fi
 echo "$out" | head -2
 echo "$out" | tail -3
 out_n="$(printf '%s' "$out" | subset_count)"
-green=$(printf '%s' "$out" | grep -c 'Total assertions failed for all test suits:  0 /' || true)
+green=$(printf '%s' "$out" | grep -c "$GREEN" || true)
 echo
 echo "   subset suite assertions: ${out_n:-?}  (reference: ${ref_n:-?})"
 
 status=0
-if [ "$green" != 1 ]; then
-  echo "   RESULT: FAIL - the suite did not come out green without the library"
+if [ "$rc" != 0 ] || [ "$green" != 1 ]; then
+  echo "   RESULT: FAIL - the suite did not come out green without the library (exit $rc)"
   status=1
-elif [ -n "$ref_n" ] && [ "$out_n" = "$ref_n" ]; then
+elif [ "${out_n:-0}" -le 0 ]; then
+  echo "   RESULT: FAIL - no 'Pdf subset tests' count in the masked run"
+  status=1
+elif [ "$out_n" -ge "$ref_n" ]; then
   echo "   RESULT: FAIL - the subset tests still ran in full, so the loader"
   echo "           reached libharfbuzz-subset anyway"
   status=1
