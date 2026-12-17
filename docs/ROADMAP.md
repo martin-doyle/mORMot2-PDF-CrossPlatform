@@ -614,6 +614,10 @@ v0.10.0 (2026-09-30).
   `RenderMetaFile` on it, sees 96 instead of 120 or 144. Set it before the first page; a value of 0 or
   less raises `EPdfInvalidValue` - also when Windows gives no screen
   resolution, where a division by zero followed before
+- **Fixed:** a paragraph, heading, caption or quote of `TGDIPages` that
+  wraps lost the space at each line break in its text: a tagged export read
+  the last word of a line and the first of the next as one word. Each
+  wrapped line keeps its space now (invisible, nothing moves)
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 
