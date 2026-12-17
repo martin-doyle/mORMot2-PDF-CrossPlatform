@@ -362,6 +362,11 @@ type
     fError: RawUtf8;
     // file offsets of the xref tables and XRef stream objects parsed so far
     fXRefOffsets: TInt64DynArray;
+    // the offset of the xref table or XRef stream read after the last object,
+    // -1 if none: what the startxref of the last revision has to point to
+    fLastXRef: Int64;
+    // the last startxref points to fLastXRef
+    fStartXRef: boolean;
     // where the objects are in fOut (Start/Stop 1-based), and those of the
     // object stream Stream() last normalized, relative to its result
     fSpans, fStreamSpans: TPdfObjectSpans;
@@ -975,6 +980,7 @@ var
   found: boolean;
   tok, lastKey, dict, data, head, typ: RawByteString;
   inId: boolean;
+  depth: integer; // of << and [: the keywords below stand outside them
 begin
   i := 1;
   lastKey := '';
@@ -992,6 +998,7 @@ begin
   num2Out := 0;
   spanStart := 0;
   inStm := false;
+  depth := 0;
   while (i <= length(s)) and (fError = '') do
     case s[i] of
       '%':
@@ -1025,6 +1032,7 @@ begin
         begin
           Emit('<<');
           inc(i, 2);
+          inc(depth);
         end
         else
         begin // a hex string
@@ -1047,12 +1055,28 @@ begin
           inId := lastKey = '/ID';
           Emit('[');
           inc(i);
+          inc(depth);
         end;
       ']':
         begin
           inId := false;
           Emit(']');
           inc(i);
+          dec(depth);
+        end;
+      '>':
+        begin
+          if (i < length(s)) and (s[i + 1] = '>') then
+          begin
+            Emit('>>');
+            inc(i, 2);
+            dec(depth);
+          end
+          else
+          begin
+            Emit('>');
+            inc(i);
+          end;
         end;
       '/':
         begin // a name
@@ -1107,8 +1131,23 @@ begin
           lastKey := '';
           if not TopLevel then
             Emit(tok)
+          else if (depth <> 0) and ((tok = 'obj') or (tok = 'endobj') or
+                  (tok = 'xref') or (tok = 'startxref')) then
+          begin
+            Fail('% inside a dictionary or an array not closed', [tok]);
+            exit;
+          end
           else if tok = 'obj' then
           begin
+            if objNum >= 0 then
+            begin
+              Fail('object % % not closed before object % %',
+                [objNum, objGen, num1, num2]);
+              exit;
+            end;
+            // an update needs its own xref and startxref
+            fLastXRef := -1;
+            fStartXRef := false;
             objNum := num1;
             objGen := num2;
             objPos := num1Pos;
@@ -1120,10 +1159,16 @@ begin
           end
           else if tok = 'endobj' then
           begin
+            if objNum < 0 then
+            begin
+              Fail('endobj without obj', []);
+              exit;
+            end;
             Emit(tok);
             // an object stream gave its objects already
             if not inStm then
               AddSpan(fSpans, objNum, objGen, spanStart + 1, fOut.Position + 1);
+            objNum := -1;
           end
           else if tok = 'stream' then
           begin
@@ -1169,7 +1214,10 @@ begin
             data := Stream(dict, copy(s, i, len), objNum);
             typ := DictValue(dict, '/Type');
             if typ = '/XRef' then
+            begin
               AddInt64(fXRefOffsets, objPos);
+              fLastXRef := objPos;
+            end;
             if (typ = '/XRef') or
                (typ = '/ObjStm') then
             begin
@@ -1213,7 +1261,14 @@ begin
           end
           else if tok = 'xref' then
           begin
+            if objNum >= 0 then
+            begin
+              Fail('xref inside object % %', [objNum, objGen]);
+              exit;
+            end;
+            fStartXRef := false; // an update needs its own startxref
             AddInt64(fXRefOffsets, i - 5); // 0-based offset of the keyword
+            fLastXRef := i - 5;
             Emit(tok);
             XRefTable(s, i);
           end
@@ -1221,12 +1276,18 @@ begin
           begin
             SkipWhite(s, i);
             off := ReadInt(s, i);
+            if (i <= length(s)) and not (s[i] in PDF_WHITE + PDF_DELIM) then
+              Fail('startxref: no integer offset', []);
             found := false;
             for k := 0 to high(fXRefOffsets) do
               if fXRefOffsets[k] = off then
                 found := true;
             if not found then
               Fail('startxref % points to neither xref nor an XRef stream', [off]);
+            if objNum >= 0 then
+              Fail('startxref inside object % %', [objNum, objGen]);
+            // the last revision points to its own xref
+            fStartXRef := (fLastXRef >= 0) and (off = fLastXRef);
             Emit(tok);
             Emit(#10'0');
           end
@@ -1241,14 +1302,39 @@ begin
     end;
 end;
 
+// the file ends with the end-of-file marker on a line of its own, white
+// space after it allowed
+function EndsWithEof(const s: RawByteString): boolean;
+var
+  e: PtrInt;
+begin
+  e := length(s);
+  while (e > 0) and (s[e] in PDF_WHITE) do
+    dec(e);
+  result := (e >= 5) and (copy(s, e - 4, 5) = '%%EOF') and
+    ((e = 5) or (s[e - 5] in [#10, #13]));
+end;
+
 function TPdfNormalizer.Normalize(const Pdf: RawByteString;
   out Error: RawUtf8): RawByteString;
 begin
   fPdf := Pdf;
   fError := '';
+  fLastXRef := -1;
+  fStartXRef := false;
   fOut := TRawByteStringStream.Create;
   try
     Syntax(Pdf, {TopLevel=}true);
+    // what is no complete PDF must not normalize: two broken files - empty,
+    // cut, or no PDF at all - would compare equal
+    if copy(Pdf, 1, 5) <> '%PDF-' then
+      Fail('no PDF header', [])
+    else if fSpans = nil then
+      Fail('no object', [])
+    else if not fStartXRef then
+      Fail('no startxref that points to the xref of the last revision', [])
+    else if not EndsWithEof(Pdf) then
+      Fail('no end-of-file marker at the end', []);
     result := fOut.DataString;
   finally
     FreeAndNil(fOut);

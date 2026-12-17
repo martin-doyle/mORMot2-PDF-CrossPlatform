@@ -315,7 +315,7 @@ end;
 
 procedure TPdfGoldenTests.CompareSyntheticObjects;
 var
-  a, b, err, diff: RawUtf8;
+  a, b, err, diff, t, u: RawUtf8;
   oa, ob: TPdfObjectSpans;
 
   function Compare(const PdfA, PdfB: RawUtf8): boolean;
@@ -382,6 +382,63 @@ begin
   NormalizePdf(MiniPdf([1], ['<</Type/XRef/Subtype/Image/Filter/DCTDecode' +
     '/Length 3>>'#10'stream'#10'abc'#10'endstream']), err);
   Check(err <> '', 'no JPEG xref stream that claims to be an image');
+  // what is no complete PDF is refused: two broken files of a check session
+  // must not compare equal
+  NormalizePdf('', err);
+  Check(err <> '', 'empty input');
+  NormalizePdf('hello', err);
+  Check(err <> '', 'no PDF');
+  t := MiniPdf([1], ['(x)']);
+  NormalizePdf(copy(t, 1, PosEx('xref', t) - 1), err);
+  Check(err <> '', 'cut after the last object');
+  NormalizePdf(copy(t, 1, length(t) - 6), err);
+  Check(err <> '', 'cut before the end-of-file marker');
+  NormalizePdf(StringReplaceAll(t, '%PDF-', '%XYZ-'), err);
+  Check(err <> '', 'no header');
+  NormalizePdf(StringReplaceAll(t, 'startxref', 'startxrex'), err);
+  Check(err <> '', 'no startxref');
+  NormalizePdf(StringReplaceAll(t, '%%EOF', '% x %%EOF'), err);
+  Check(err <> '', 'the marker inside a comment');
+  b := '%PDF-1.4'#10'endobj'#10; // valid but for the endobj
+  NormalizePdf(b + 'xref'#10'0 1'#10'0000000000 65535 f '#10'trailer'#10 +
+    '<</Size 1>>'#10'startxref'#10 + Int32ToUtf8(length(b)) + #10'%%EOF'#10, err);
+  Check(err <> '', 'endobj without an object');
+  b := '%PDF-1.4'#10; // valid but for the missing object
+  NormalizePdf(b + 'xref'#10'0 1'#10'0000000000 65535 f '#10'trailer'#10 +
+    '<</Size 1>>'#10'startxref'#10 + Int32ToUtf8(length(b)) + #10'%%EOF'#10, err);
+  Check(err <> '', 'no object');
+  NormalizePdf(t + '2 0 obj'#10'(y)'#10'%%EOF'#10, err);
+  Check(err <> '', 'an object open at the end');
+  // an update whose startxref points to the xref of the revision before
+  u := Int32ToUtf8(length(t)); // the offset of object 2
+  while length(u) < 10 do
+    u := '0' + u;
+  b := t + '2 0 obj'#10'(y)'#10'endobj'#10'xref'#10'2 1'#10 + u + ' 00000 n '#10 +
+    'trailer'#10'<</Size 3>>'#10'startxref'#10;
+  NormalizePdf(b + Int32ToUtf8(PosEx('xref', b, length(t)) - 1) + #10'%%EOF'#10, err);
+  CheckEqual(err, '', 'an update that points to its own xref');
+  NormalizePdf(b + Int32ToUtf8(PosEx('xref', t) - 1) + #10'%%EOF'#10, err);
+  Check(err <> '', 'startxref of the revision before');
+  NormalizePdf(b + Int32ToUtf8(PosEx('xref', b, length(t)) - 1) + #10'%%EOF'#10 +
+    'startxref'#10 + Int32ToUtf8(PosEx('xref', t) - 1) + #10'%%EOF'#10, err);
+  Check(err <> '', 'a last startxref of the revision before');
+  NormalizePdf(t + '2 0 obj'#10'(y)'#10'endobj'#10'startxref'#10 +
+    Int32ToUtf8(PosEx('xref', t) - 1) + #10'%%EOF'#10, err);
+  Check(err <> '', 'an update without its own xref');
+  b := MiniPdf([1, 2], ['(x)', '(y)']);
+  NormalizePdf(StringReplaceAll(b, ')'#10'endobj'#10'xref', ')'#10'      '#10'xref'), err);
+  Check(err <> '', 'the last object not closed');
+  NormalizePdf(t + 'xref'#10'1 1'#10'0000000000 00001 f '#10'trailer'#10 +
+    '<</Size 2>>'#10'%%EOF'#10, err);
+  Check(err <> '', 'an xref of an update without its startxref');
+  NormalizePdf(StringReplaceAll(t, '>>'#10'startxref', #10'startxref'), err);
+  Check(err <> '', 'the trailer not closed');
+  NormalizePdf(StringReplaceAll(t, #10'%%EOF', '.5'#10'%%EOF'), err);
+  Check(err <> '', 'no integer after startxref');
+  NormalizePdf(t + '2 0 obj'#10'(y)'#10'endobj'#10'%%EOF'#10, err);
+  Check(err <> '', 'an update without its startxref');
+  NormalizePdf(t, err);
+  CheckEqual(err, '', 'the whole file');
   // empty on either side
   Check(not ComparePdfText('', 'x', nil, nil, diff), 'empty a');
   Check(not ComparePdfText('x', '', nil, nil, diff), 'empty b');
