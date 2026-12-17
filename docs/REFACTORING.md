@@ -87,7 +87,9 @@ session (Windows: per compiler) does exactly this:
    the trunk's `mormot.ui.pdf` into the output folder it shares with
    `mormot2`
 3. `test_runner`: the expected count, no failure. At a baseline also
-   `test_runner --golden-record`; at a step, the plain run compares
+   `test_runner --golden-record`; at a step, `test_runner --require-golden
+   --require-fonts` compares, and fails where a baseline, or a system face
+   a golden case needs (`cjk_system`, `arabic_system`), is missing
 4. `pdfcheck run <compiler> <folder>` into the state's folder. It sets
    `SOURCE_DATE_EPOCH` to 2026-01-01 unless it is set, and `report_demo` and
    `mormot_demo` print that date: with the same valid value, unchanged demo

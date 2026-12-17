@@ -77,6 +77,15 @@ begin
   SetExecutableVersion(SYNOPSE_FRAMEWORK_VERSION);
   GoldenRecord := Executable.Command.Option('golden-record',
     'write the golden PDF baseline of this machine instead of comparing');
+  RequireGolden := Executable.Command.Option('require-golden',
+    'fail where a golden case has no baseline, instead of skipping it');
+  if GoldenRecord and RequireGolden then
+  begin
+    // recording compares nothing: the strict run would pass unchecked
+    ConsoleWrite('--golden-record and --require-golden exclude each other',
+      ccLightRed);
+    Halt(2);
+  end;
   RequireSystemFaces := Executable.Command.Option('require-fonts',
     'fail where a typical system face of this OS is missing, instead of '+
     'skipping the test that needs it');

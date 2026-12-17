@@ -36,6 +36,9 @@ uses
 var
   /// set by the runner from --golden-record: write the baseline, compare nothing
   GoldenRecord: boolean;
+  /// set by the runner from --require-golden: a case without its baseline
+  // fails instead of being skipped
+  RequireGolden: boolean;
 
 const
   /// creation and modification date of every golden document
@@ -87,6 +90,10 @@ function GoldenFolder: TFileName;
 
 implementation
 
+var
+  // a missing folder is reported once, not for every case
+  GoldenFolderReported: boolean;
+
 function GoldenFolder: TFileName;
 var
   key: RawUtf8;
@@ -122,7 +129,22 @@ begin
     AddConsole('recorded %', [fn]);
   end
   else if not FileExists(fn) then
-    Check(true, 'SKIP: no golden baseline - run test_runner --golden-record')
+  begin
+    // reported, or a new compiler's empty folder passes as compared
+    if RequireGolden then
+      Check(false, FormatString('% has no golden baseline (--require-golden)',
+        [Name]))
+    else
+      Check(true, 'SKIP: no golden baseline - run test_runner --golden-record');
+    if not DirectoryExists(GoldenFolder) then
+    begin
+      if not GoldenFolderReported then
+        AddConsole('golden: no baseline folder %', [GoldenFolder]);
+      GoldenFolderReported := true;
+    end
+    else if not RequireGolden then
+      AddConsole('golden skipped: no baseline %', [fn]);
+  end
   else
   begin
     expected := NormalizePdf(StringFromFile(fn), err, oe);
