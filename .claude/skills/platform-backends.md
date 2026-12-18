@@ -391,10 +391,14 @@ symbol fonts) gets no charmap from FreeType, and `FT_Load_Char` then reads
 a code as a glyph index. `CreateFace` selects `FT_ENCODING_MS_SYMBOL` for
 it (`TFreeTypeFont.IsSymbol`), and `GetCharAbcWidths` looks a byte up at
 U+00xx, then U+F0xx, F1xx and F2xx (`FT_Get_Char_Index`) - the ranges ISO
-32000-1 9.6.6.4 lets a PDF viewer look in. GDI reads F0xx-F2xx but not
-00xx: a symbol font mapping the bytes as they are gets the `.notdef` advance
-there (`mORMot Test Symbol Low`), so `TestRegisteredSymbol` checks that
-variant on POSIX only. The engine's own lookup (`FindOrAddUsedWideChar`)
+32000-1 9.6.6.4 lets a PDF viewer look in. On Windows `GetGlyphIndicesA`
+maps a symbol font's bytes in F0xx-F2xx but found no glyph for a cmap at
+00xx (`mORMot Test Symbol Low`: `TestRegisteredSymbol` measured `.notdef`
+there): the GDI backend looks such a byte up again at U+00xx through
+`GetGlyphIndicesW` - where its WinAnsi character is the byte, so not the
+27 remapped codes of 128..159, which the engine and the subset look up as
+WinAnsi (U+20AC for 128) - and
+the test checks all three variants on every platform. The engine's own lookup (`FindOrAddUsedWideChar`)
 tries the code, then U+F000, F100 and F200 + the WinAnsi byte
 (`WideCharToWinAnsi`, the byte the simple path writes); a character with no
 WinAnsi byte keeps glyph 0 and goes to the fallback font. It matters once a
@@ -521,7 +525,7 @@ GDI API mapping:
 | (face DC) | `CreateCompatibleDC(0)` + `SelectObject`, when first needed |
 | `GetTextMetrics` | `GetTextMetricsW` |
 | `GetOutlineMetrics` | `GetOutlineTextMetricsW` |
-| `GetCharAbcWidths` | `GetCharABCWidthsA` for the bearings (ANSI — maps the byte through the charset of the selected font, so with `ANSI_CHARSET` bytes 128..159 resolve to their WinAnsi characters; code points above 255 are not reachable through this call); the advance is the `hmtx` of the glyph (`FontHmtxAdvance`, `mormot.lib.core`): the WinAnsi character through `GetGlyphIndicesW`, a symbol face (the charset GDI selected, `GetTextCharset`) the byte through `GetGlyphIndicesA` - one result per byte, or GDI's values; unmapped: glyph 0 - scaled once to the size of the font, the bearings of the same glyphs through `GetCharABCWidthsI`. GDI's own widths are hinted at that size (Verdana i: 272 at -1000, hmtx 274) and include a synthesized bold, while the regular program is embedded (#109, PDF/A 6.2.11.5); GDI's values when the tables are missing, the font has a cell height or a width, a code above 255 is asked for, or not every byte maps to one glyph; if only `GetCharABCWidthsI` fails, the advance is still `hmtx` and the bearings stay those of `GetCharABCWidthsA` |
+| `GetCharAbcWidths` | `GetCharABCWidthsA` for the bearings (ANSI — maps the byte through the charset of the selected font, so with `ANSI_CHARSET` bytes 128..159 resolve to their WinAnsi characters; code points above 255 are not reachable through this call); the advance is the `hmtx` of the glyph (`FontHmtxAdvance`, `mormot.lib.core`): the WinAnsi character through `GetGlyphIndicesW`, a symbol face (the charset GDI selected, `GetTextCharset`) the byte through `GetGlyphIndicesA`, a byte it leaves unmapped at U+00xx through `GetGlyphIndicesW` (where its WinAnsi character is the byte) - one result per byte, or GDI's values; unmapped: glyph 0 - scaled once to the size of the font, the bearings of the same glyphs through `GetCharABCWidthsI`. GDI's own widths are hinted at that size (Verdana i: 272 at -1000, hmtx 274) and include a synthesized bold, while the regular program is embedded (#109, PDF/A 6.2.11.5); GDI's values when the tables are missing, the font has a cell height or a width, a code above 255 is asked for, or not every byte maps to one glyph; if only `GetCharABCWidthsI` fails, the advance is still `hmtx` and the bearings stay those of `GetCharABCWidthsA` |
 | `GetFontData` | `GetFontData` |
 | `GetGlyphAdvance` | `hmtx` of the glyph, scaled once, as `GetCharAbcWidths` (`GetCharABCWidthsI` checks the glyph, and gives the value without the tables) |
 | `GetFaceFile` | `GetFontData` (`'ttcf'`, the table directory) + `TtcFaceIndex` + `ExtractSfntFromTtc` |

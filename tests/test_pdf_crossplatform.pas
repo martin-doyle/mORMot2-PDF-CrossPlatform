@@ -1520,8 +1520,7 @@ const
   SAMPLE: array[0..2] of AnsiChar = (' ', 'A', 'a');
   ADVANCE: array[0..2] of integer = (260, 639, 561);
   // the cmap at U+F020-F07E, as Wingdings has it, at U+F220-F27E, and at
-  // U+0020-007E - where GDI finds nothing: it gives the .notdef advance
-  // (measured)
+  // U+0020-007E
   FILES: array[0..2] of TFileName = (
     'mORMotTestSymbol-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
     'mORMotTestSymbolLow-Regular.ttf');
@@ -1541,7 +1540,7 @@ begin
   req.Weight := 400;
   req.CharSet := 2; // SYMBOL_CHARSET
   try
-    for n := 0 to {$ifdef OSWINDOWS} 1 {$else} high(FILES) {$endif} do
+    for n := 0 to high(FILES) do
     begin
       data := StringFromFile(TestFontFile(FILES[n]));
       Check(data <> '', FILES[n]);

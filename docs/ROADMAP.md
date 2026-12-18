@@ -695,6 +695,9 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed (Windows):** a symbol font whose (3,0) cmap maps the bytes at
+  U+0020-00FF got the `.notdef` width in `/Widths`, not the advance of
+  the glyph its cmap maps the byte to
 - **Fixed (Linux, macOS):** a shaped glyph out of the cmap whose `hmtx`
   advance is 0 got the shaper's positioned advance in `/W` instead, a
   negative one as 65496 - a width that disagrees with the embedded font;
