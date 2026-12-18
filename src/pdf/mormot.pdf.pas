@@ -5180,13 +5180,35 @@ begin
   result := self;
 end;
 
+const
+  /// the largest real the float writers write: below the 3.403e38 of
+  // ISO 32000-1 Annex C, and below the magnitude where Str() of Delphi
+  // writes an exponent (TestWriterRealNumbers)
+  PDF_MAX_REAL = 1E35;
+  /// the decimals a float writer writes at most: its text stays within a
+  // ShortString
+  PDF_MAX_DECIMALS = 64;
+
+// a number the float writers can write: Inf and NaN are no PDF number
+// (7.3.3), and a bounded value keeps its text short (fTmp, DoubleToAscii)
+function PdfReal(Value: double): double;
+begin
+  if (PInt64(@Value)^ shr 52) and $7ff = $7ff then // Inf or NaN
+    result := 0
+  else if Value > PDF_MAX_REAL then
+    result := PDF_MAX_REAL
+  else if Value < -PDF_MAX_REAL then
+    result := -PDF_MAX_REAL
+  else
+    result := Value;
+end;
+
 function TPdfWrite.Add(Value: double): TPdfWrite;
 var
   Buffer: ShortString;
   L: PtrInt;
 begin
-  if fBEnd - fB <= 32 then
-    Save;
+  Value := PdfReal(Value);
   {$ifdef DOUBLETOSHORT_USEGRISU}
   DoubleToAscii(0, 2, Value, @Buffer);
   {$else}
@@ -5199,6 +5221,8 @@ begin
       dec(L, 3)
     else
       dec(L); // '3.40' -> '3.4'
+  if fBEnd - fB <= L then // the text formatted first: its real length
+    Save;
   MoveFast(Buffer[1], fB^, L);
   inc(fB, L);
   result := self;
@@ -5413,8 +5437,7 @@ var
   tmp: ShortString;
   L: integer;
 begin
-  if fBEnd - fB <= 32 then
-    Save;
+  Value := PdfReal(Value);
   // Value := Trunc(Value * 100 + 0.5) / 100; // 2 decim rounding done by str()
   if abs(Value) < 1E-2 then
     Add('0 ')
@@ -5433,6 +5456,8 @@ begin
     else
       inc(L);  // '3.45' -> '3.45 '
     tmp[L] := ' '; // append space at the end
+    if fBEnd - fB <= L then
+      Save;
     MoveFast(tmp[1], fB^, L);
     inc(fB, L);
   end;
@@ -5456,8 +5481,9 @@ var
   tmp: ShortString;
   L: integer;
 begin
-  if fBEnd - fB <= 32 then
-    Save;
+  Value := PdfReal(Value);
+  if Decimals > PDF_MAX_DECIMALS then
+    Decimals := PDF_MAX_DECIMALS;
   {$ifdef DOUBLETOSHORT_USEGRISU}
   DoubleToAscii(0, Decimals, Value, @tmp);
   {$else}
@@ -5465,6 +5491,8 @@ begin
   {$endif DOUBLETOSHORT_USEGRISU}
   L := ord(tmp[0]) + 1;
   tmp[L] := ' '; // append space at the end
+  if fBEnd - fB <= L then
+    Save;
   MoveFast(tmp[1], fB^, L);
   inc(fB, L);
   result := self;

@@ -91,6 +91,8 @@ type
     // strings, streams and /Perms decrypt with it
     procedure TestEncryptionAES256;
     {$endif NO_USE_PDFSECURITY}
+    /// the float writers write PDF numbers: no Inf or NaN, no exponent
+    procedure TestWriterRealNumbers;
     /// a WinAnsi ToUnicode CMap holds at most 100 entries per bfchar block
     procedure TestWinAnsiToUnicodeBlocks;
     /// an outline entry refused before the first page leaves the document sound
@@ -2310,6 +2312,115 @@ begin
 end;
 
 {$endif NO_USE_PDFSECURITY}
+
+procedure TPdfSmokeTests.TestWriterRealNumbers;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  W: TPdfWrite;
+  inf, nan: double;
+  s, up, fill: RawByteString;
+  words: array of RawByteString;
+  i, j, n, digits: integer;
+  zero, plain: boolean;
+  {$ifndef DOUBLETOSHORT_USEGRISU}
+  str35, str38: ShortString;
+  {$endif DOUBLETOSHORT_USEGRISU}
+begin
+  {$ifndef DOUBLETOSHORT_USEGRISU}
+  // why the writers clamp to 1E35: Str() of Delphi writes an exponent above
+  str35 := '';
+  str38 := '';
+  Str(1E35:0:2, str35);
+  Str(3.4E38:0:2, str38);
+  Check(Pos('E', str35) = 0, 'Str: 1E35 in fixed notation');
+  Check(Pos('E', str38) > 0, 'Str: 3.4E38 with an exponent');
+  {$endif DOUBLETOSHORT_USEGRISU}
+  // from their bits: no FPU operation, whatever the exception mask
+  PInt64(@inf)^ := $7FF0000000000000;
+  PInt64(@nan)^ := $7FF8000000000000;
+  // 41 bytes left after 470: the first number needs 49, where the writers
+  // checked for 33 before they formatted it
+  SetLength(fill, 470);
+  FillChar(pointer(fill)^, 470, ord(' '));
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      W := TPdfWrite.Create(PDF, Stream);
+      try
+        W.Add(fill);
+        W.AddWithSpace(-1E30, 15);
+        W.AddWithSpace(inf).AddWithSpace(-inf).AddWithSpace(nan);
+        W.Add(inf).Add(' ').Add(nan).Add(' ');
+        W.AddWithSpace(inf, 6).AddWithSpace(nan, 6);
+        W.AddWithSpace(1, 100).AddWithSpace(1E-16, 16);
+        W.AddWithSpace(1E300).AddWithSpace(-1E300, 6);
+        W.AddWithSpace(3.4E38, 2).Add(1E300);
+        W.Save;
+      finally
+        W.Free;
+      end;
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  up := UpperCase(s);
+  Check((PosEx('INF', up) = 0) and
+        (PosEx('NAN', up) = 0), 'no Inf or NaN: ' + string(s));
+  // the numbers, split at the spaces
+  n := 0;
+  SetLength(words, 20);
+  for i := 1 to length(s) do
+    if n >= length(words) then
+      break
+    else if s[i] <> ' ' then
+      words[n] := words[n] + s[i]
+    else if words[n] <> '' then
+      inc(n);
+  if (n < length(words)) and
+     (words[n] <> '') then
+    inc(n);
+  if CheckFailed(n = 14, 'fourteen numbers: ' + string(s)) then
+    exit;
+  // a PDF number is a sign, digits and a point (7.3.3): no exponent
+  for i := 0 to n - 1 do
+  begin
+    plain := words[i] <> '';
+    for j := 1 to length(words[i]) do
+      if not (words[i][j] in ['0'..'9', '.', '-']) then
+        plain := false;
+    Check(plain, 'a PDF number: ' + string(words[i]));
+  end;
+  // its digits differ by compiler: the length is the same
+  Check((copy(words[0], 1, 2) = '-1') and
+        (PosEx('.', words[0]) = 33) and
+        (length(words[0]) = 33 + 15), 'the long number, whole');
+  for i := 1 to 7 do
+  begin
+    zero := true;
+    for j := 1 to length(words[i]) do
+      if not (words[i][j] in ['0', '.', '-']) then
+        zero := false;
+    Check(zero, 'Inf and NaN written as 0: ' + string(words[i]));
+  end;
+  CheckEqual(length(words[8]), 2 + 64, 'at most 64 decimals');
+  CheckEqual(words[9], '0.0000000000000001', 'the decimals asked for');
+  // at most 1E35: 36 digits before the point
+  for i := 10 to 13 do
+  begin
+    digits := 0;
+    for j := 1 to length(words[i]) do
+      if words[i][j] = '.' then
+        break
+      else if words[i][j] in ['0'..'9'] then
+        inc(digits);
+    Check(digits <= 36, 'clamped: ' + string(words[i]));
+  end;
+end;
 
 procedure TPdfSmokeTests.TestWinAnsiToUnicodeBlocks;
 var

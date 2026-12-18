@@ -665,6 +665,12 @@ v0.10.0 (2026-09-30).
   (`IntersectClipRect`, `SelectClipRgn`) ended with `q ... re W Q n`, a
   clip path closed by `Q` instead of its painting operator (ISO 32000-1
   8.5.4), with no effect on the clip; it is no longer written
+- **Fixed:** a coordinate or matrix value of infinity or NaN was written
+  as `+Inf` or `Nan`, which is no PDF number; a very large value, or
+  `ConcatToCTM` with many decimals, could write past the writer's buffer,
+  or, on Delphi Win32, be written with an exponent. Infinity and NaN are
+  written as 0 now, a finite value at most as 1e35, with at most 64
+  decimals
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 
