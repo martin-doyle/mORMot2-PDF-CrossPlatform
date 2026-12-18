@@ -695,6 +695,9 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed (Windows):** `/ItalicAngle` of an italic TrueType face was
+  written in tenths of a degree, as GDI states it - Times New Roman
+  Italic as -164 instead of -16.4
 - **Fixed:** a simple TrueType font was symbolic in its `/Flags` only when
   `SYMBOL_CHARSET` was asked for, and a symbolic one still had
   `/Encoding /WinAnsiEncoding`, which PDF/A-2/3 and PDF/UA-1 forbid. A

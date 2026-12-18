@@ -60,6 +60,8 @@ type
     procedure TestRegisteredSymbol;
     /// a glyph the rasterizer refuses still has its hmtx advance
     procedure TestBrokenGlyphAdvance;
+    /// /ItalicAngle in degrees, not as the outline metrics state it
+    procedure TestItalicAngleDegrees;
   end;
 
 /// the full name of a font of tests/fonts, '' if it is not found
@@ -1313,6 +1315,89 @@ begin
   finally
     doc.Free;
   end;
+end;
+
+procedure TPdfCrossPlatTests.TestItalicAngleDegrees;
+var
+  doc: TPdfDocument;
+  ms: TMemoryStream;
+  pdf, num: RawByteString;
+  req: TFontRequest;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+  p, e: PtrInt;
+  err: integer;
+  angle: double;
+begin
+  { TFontOutlineMetrics.otmItalicAngle is in tenths of a degree, as
+    OUTLINETEXTMETRIC has it; /ItalicAngle is in degrees (ISO 32000-1
+    table 122) - Times New Roman Italic was written as -164 }
+  if not SystemFaceExtra(self, 'Times New Roman') then
+  begin
+    Check(true, 'SKIP: no Times New Roman');
+    Check(true, 'SKIP: no Times New Roman');
+    exit;
+  end;
+  // the angle of the face the backend selects: a synthesized italic has none
+  FillChar(req, SizeOf(req), 0);
+  req.FaceName := 'Times New Roman';
+  req.Height := -1000;
+  req.Weight := 400;
+  req.Italic := 1;
+  req.CharSet := TEST_FONT_CHARSET;
+  FillChar(otm, SizeOf(otm), 0);
+  f := FontProvider.CreateFace(req);
+  if f <> nil then
+    f.GetOutlineMetrics(otm);
+  f := nil;
+  {$ifdef OSWINDOWS}
+  // GDI states tenths: -164 for the italic face of Windows
+  Check((otm.otmItalicAngle = 0) or
+        (otm.otmItalicAngle = -164), 'GDI: tenths of a degree');
+  if otm.otmItalicAngle = 0 then
+    AddConsole('Times New Roman Italic is synthesized here: the tenths are not shown');
+  {$else}
+  Check(otm.otmItalicAngle = 0, 'FreeType: the angle is not read');
+  {$endif OSWINDOWS}
+  doc := TPdfDocument.Create;
+  try
+    doc.CompressionMethod := cmNone;
+    doc.AddPage;
+    doc.Canvas.SetFont('Times New Roman', 12, [pfsItalic]);
+    doc.Canvas.TextOut(40, 700, 'Italic');
+    ms := TMemoryStream.Create;
+    try
+      doc.SaveToStream(ms);
+      SetLength(pdf, ms.Size);
+      ms.Position := 0;
+      ms.Read(pointer(pdf)^, ms.Size);
+    finally
+      ms.Free;
+    end;
+  finally
+    doc.Free;
+  end;
+  // the whole number token: a PDF number has no exponent
+  num := '';
+  p := PosEx('/ItalicAngle ', pdf);
+  if p > 0 then
+  begin
+    inc(p, 13);
+    e := p;
+    while (e <= length(pdf)) and
+          (pdf[e] in ['-', '.', '0'..'9']) do
+      inc(e);
+    if (e <= length(pdf)) and
+       not (pdf[e] in ['A'..'Z', 'a'..'z']) then
+      num := copy(pdf, p, e - p);
+  end;
+  angle := 1000;
+  err := 1;
+  if num <> '' then
+    angle := GetExtended(pointer(num), err);
+  Check((err = 0) and
+        (abs(angle - otm.otmItalicAngle / 10) < 0.001),
+    'the angle in degrees: ' + Utf8ToString(num));
 end;
 
 procedure TPdfCrossPlatTests.TestRegisteredFont;

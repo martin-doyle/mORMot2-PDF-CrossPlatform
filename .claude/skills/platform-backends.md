@@ -462,7 +462,7 @@ TFontOutlineMetrics = record
   otmAscent:       integer;
   otmDescent:      integer;
   otmLineGap:      integer;
-  otmItalicAngle:  integer;
+  otmItalicAngle:  integer;  // tenths of a degree; /ItalicAngle = value / 10
   otmrcFontBox:    record Left, Top, Right, Bottom: integer; end;
   otmMacAscent, otmMacDescent: integer;
   otmMacLineGap:   cardinal;
@@ -532,7 +532,7 @@ GDI API mapping:
 | face destructor | `SelectObject` back, `DeleteDC`, `DeleteObject` |
 | (face DC) | `CreateCompatibleDC(0)` + `SelectObject`, when first needed |
 | `GetTextMetrics` | `GetTextMetricsW` |
-| `GetOutlineMetrics` | `GetOutlineTextMetricsW` |
+| `GetOutlineMetrics` | `GetOutlineTextMetricsW`; `otmItalicAngle` in tenths of a degree (Times New Roman Italic: -164, `TestItalicAngleDegrees`) |
 | `GetCharAbcWidths` | `GetCharABCWidthsA` for the bearings (ANSI — maps the byte through the charset of the selected font, so with `ANSI_CHARSET` bytes 128..159 resolve to their WinAnsi characters; code points above 255 are not reachable through this call); the advance is the `hmtx` of the glyph (`FontHmtxAdvance`, `mormot.lib.core`): the WinAnsi character through `GetGlyphIndicesW`, a symbol face (the charset GDI selected, `GetTextCharset`) the byte through `GetGlyphIndicesA`, a byte it leaves unmapped at U+00xx through `GetGlyphIndicesW` (where its WinAnsi character is the byte) - one result per byte, or GDI's values; unmapped: glyph 0 - scaled once to the size of the font, the bearings of the same glyphs through `GetCharABCWidthsI`. GDI's own widths are hinted at that size (Verdana i: 272 at -1000, hmtx 274) and include a synthesized bold, while the regular program is embedded (#109, PDF/A 6.2.11.5); GDI's values when the tables are missing, the font has a cell height or a width, a code above 255 is asked for, or not every byte maps to one glyph; if only `GetCharABCWidthsI` fails, the advance is still `hmtx` and the bearings stay those of `GetCharABCWidthsA` |
 | `GetFontData` | `GetFontData` |
 | `GetGlyphAdvance` | `hmtx` of the glyph, scaled once, as `GetCharAbcWidths` (`GetCharABCWidthsI` checks the glyph, and gives the value without the tables) |
@@ -553,7 +553,7 @@ FreeType2 API mapping:
 | `CreateFace` | a registered font: `FT_New_Memory_Face` at its face index; a file: `FT_New_Face`, face 0 of the file (the face: `TFreeTypeFontFace`) |
 | face destructor | `FT_Done_Face` |
 | `GetTextMetrics` | `FT_FaceRec.ascender/descender/height`, scaled |
-| `GetOutlineMetrics` | `FT_FaceRec.bbox` + scaled values |
+| `GetOutlineMetrics` | `FT_FaceRec.bbox` + scaled values; `otmItalicAngle` 0 |
 | `GetCharAbcWidths` | `WinAnsiConvert.AnsiToWide[]`, then `FT_Get_Char_Index` (the code itself without a charmap, as `FT_Load_Char`) + `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) for the bearings (`horiBearingX`/`width`); a symbol face: `FT_Get_Char_Index` at U+00xx, F0xx, F1xx, F2xx. The advance is the glyph's `hmtx` (`FontHmtxAdvance`): `horiAdvance` takes that of a component marked `USE_MY_METRICS` (Verdana's glyph 380: 1296, its hmtx 1291); `horiAdvance` only without the tables; a glyph `FT_Load_Glyph` refuses keeps its `hmtx` advance, bearings 0 (`TestBrokenGlyphAdvance`) |
 | `GetFontData` | `FT_Load_Sfnt_Table` (tag byte-swapped); tag 0 of a `.ttc`: the face extracted (`ExtractSfntFromTtc`) |
 | `GetGlyphAdvance` | the glyph's `hmtx` (`FontHmtxAdvance`), false past the glyph count - an outline `FT_Load_Glyph` refuses keeps it; without the tables `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) and its `horiAdvance` |
