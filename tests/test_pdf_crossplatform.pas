@@ -62,6 +62,8 @@ type
     procedure TestBrokenGlyphAdvance;
     /// /ItalicAngle in degrees, not as the outline metrics state it
     procedure TestItalicAngleDegrees;
+    /// negative design units scaled to 1000 round half away from zero
+    procedure TestScaledNegativeMetrics;
   end;
 
 /// the full name of a font of tests/fonts, '' if it is not found
@@ -1398,6 +1400,66 @@ begin
   Check((err = 0) and
         (abs(angle - otm.otmItalicAngle / 10) < 0.001),
     'the angle in degrees: ' + Utf8ToString(num));
+end;
+
+procedure TPdfCrossPlatTests.TestScaledNegativeMetrics;
+const
+  // upem 1000 and 256
+  FAMILIES: array[0..1] of RawUtf8 = (TEST_SANS, TEST_CJK_GLYF);
+var
+  n: PtrInt;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+  {$ifndef OSWINDOWS}
+  fr: PFT_FaceRec;
+
+  function Scaled(v: integer): integer;
+  var
+    upem: integer;
+  begin
+    upem := fr^.units_per_EM;
+    if v < 0 then
+      result := -((int64(-v) * 1000 + upem div 2) div upem)
+    else
+      result := (int64(v) * 1000 + upem div 2) div upem;
+  end;
+  {$endif OSWINDOWS}
+
+begin
+  { the FreeType backend scales design units to 1000 with a division that
+    truncates: a negative value came out one unit toward zero (Test Sans:
+    descender -293 as -292) - /Descent, /FontBBox }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for n := 0 to high(FAMILIES) do
+  begin
+    f := TestFace(FAMILIES[n]);
+    if not Check(f <> nil, FAMILIES[n]) or
+       not f.GetOutlineMetrics(otm) then
+      FillChar(otm, SizeOf(otm), 0);
+    {$ifdef OSWINDOWS}
+    Check(true, 'SKIP: the FreeType backend only');
+    Check(true, 'SKIP: the FreeType backend only');
+    Check(true, 'SKIP: the FreeType backend only');
+    {$else}
+    fr := nil;
+    if f <> nil then
+      fr := PFT_FaceRec(PFreeTypeFont(f.Handle)^.Face);
+    if fr = nil then
+    begin
+      Check(false, 'no FreeType face');
+      Check(false, 'no FreeType face');
+      Check(false, 'no FreeType face');
+      continue;
+    end;
+    CheckEqual(otm.otmDescent, Scaled(fr^.descender),
+      Utf8ToString(FAMILIES[n]) + ': descent');
+    CheckEqual(otm.otmrcFontBox.Left, Scaled(fr^.bbox.xMin),
+      Utf8ToString(FAMILIES[n]) + ': FontBBox left');
+    CheckEqual(otm.otmrcFontBox.Bottom, Scaled(fr^.bbox.yMin),
+      Utf8ToString(FAMILIES[n]) + ': FontBBox bottom');
+    {$endif OSWINDOWS}
+    f := nil;
+  end;
 end;
 
 procedure TPdfCrossPlatTests.TestRegisteredFont;
