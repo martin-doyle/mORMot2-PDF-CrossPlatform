@@ -546,9 +546,9 @@ FreeType2 API mapping:
 | face destructor | `FT_Done_Face` |
 | `GetTextMetrics` | `FT_FaceRec.ascender/descender/height`, scaled |
 | `GetOutlineMetrics` | `FT_FaceRec.bbox` + scaled values |
-| `GetCharAbcWidths` | `WinAnsiConvert.AnsiToWide[]`, then `FT_Get_Char_Index` (the code itself without a charmap, as `FT_Load_Char`) + `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) for the bearings (`horiBearingX`/`width`); a symbol face: `FT_Get_Char_Index` at U+00xx, F0xx, F1xx, F2xx. The advance is the glyph's `hmtx` (`FontHmtxAdvance`): `horiAdvance` takes that of a component marked `USE_MY_METRICS` (Verdana's glyph 380: 1296, its hmtx 1291); `horiAdvance` only without the tables |
+| `GetCharAbcWidths` | `WinAnsiConvert.AnsiToWide[]`, then `FT_Get_Char_Index` (the code itself without a charmap, as `FT_Load_Char`) + `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) for the bearings (`horiBearingX`/`width`); a symbol face: `FT_Get_Char_Index` at U+00xx, F0xx, F1xx, F2xx. The advance is the glyph's `hmtx` (`FontHmtxAdvance`): `horiAdvance` takes that of a component marked `USE_MY_METRICS` (Verdana's glyph 380: 1296, its hmtx 1291); `horiAdvance` only without the tables; a glyph `FT_Load_Glyph` refuses keeps its `hmtx` advance, bearings 0 (`TestBrokenGlyphAdvance`) |
 | `GetFontData` | `FT_Load_Sfnt_Table` (tag byte-swapped); tag 0 of a `.ttc`: the face extracted (`ExtractSfntFromTtc`) |
-| `GetGlyphAdvance` | `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) checks the glyph; the advance is its `hmtx` (`FontHmtxAdvance`), `horiAdvance` only without the tables |
+| `GetGlyphAdvance` | the glyph's `hmtx` (`FontHmtxAdvance`), false past the glyph count - an outline `FT_Load_Glyph` refuses keeps it; without the tables `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) and its `horiAdvance` |
 | `GetFaceFile` | `GetFontData(0)`: the loaded face; fails on a collection it could not extract |
 | `EnumTrueTypeFonts` | filesystem scan + `FT_New_Face`, plus `AddRegisteredFontNames` |
 

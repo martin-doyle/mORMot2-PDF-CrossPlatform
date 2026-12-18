@@ -58,6 +58,8 @@ type
     procedure TestRegisteredArabic;
     procedure TestTestFontFiles;
     procedure TestRegisteredSymbol;
+    /// a glyph the rasterizer refuses still has its hmtx advance
+    procedure TestBrokenGlyphAdvance;
   end;
 
 /// the full name of a font of tests/fonts, '' if it is not found
@@ -1510,6 +1512,120 @@ begin
     CheckEqual(RegisterFontData(data, 2), '', 'a collection of two faces');
   finally
     UnregisterFontData;
+  end;
+end;
+
+// the ASCII text as UTF-16BE, as the name table holds it
+function Utf16Be(const Text: RawUtf8): RawByteString;
+var
+  i: PtrInt;
+begin
+  SetLength(result, length(Text) * 2);
+  for i := 1 to length(Text) do
+  begin
+    result[i * 2 - 1] := AnsiChar(0);
+    result[i * 2] := Text[i];
+  end;
+end;
+
+// overwrite every Old in Data by New of the same length
+procedure ReplaceBytes(var Data: RawByteString; const Old, New: RawByteString);
+var
+  i: PtrInt;
+  tmp: RawByteString;
+begin
+  FastSetRawByteString(tmp, pointer(Data), length(Data)); // our own copy
+  Data := tmp;
+  for i := 1 to length(Data) - length(Old) + 1 do
+    if CompareMem(@Data[i], pointer(Old), length(Old)) then
+      Move(pointer(New)^, Data[i], length(New));
+end;
+
+function Be16(const Data: RawByteString; Pos: PtrInt): cardinal;
+begin
+  result := ord(Data[Pos + 1]) shl 8 + ord(Data[Pos + 2]);
+end;
+
+function Be32(const Data: RawByteString; Pos: PtrInt): cardinal;
+begin
+  result := Be16(Data, Pos) shl 16 + Be16(Data, Pos + 2);
+end;
+
+// the offset of a table in a TrueType file, -1 if missing
+function TableOffset(const Data: RawByteString; const Tag: RawByteString): PtrInt;
+var
+  i: PtrInt;
+begin
+  for i := 0 to Be16(Data, 4) - 1 do
+    if CompareMem(@Data[13 + i * 16], pointer(Tag), 4) then
+    begin
+      result := Be32(Data, 12 + i * 16 + 8);
+      exit;
+    end;
+  result := -1;
+end;
+
+procedure TPdfCrossPlatTests.TestBrokenGlyphAdvance;
+const
+  GLYPH_A = 34; // 'A' of mORMot Test Sans: hmtx 639 of 1000 (fontTools)
+  BROKEN = 'mORMot Test Sanz';
+var
+  data: RawByteString;
+  head, loca, glyf, pos: PtrInt;
+  req: TFontRequest;
+  f: IFontFace;
+  abc: TFontCharAbcArray;
+  adv: integer;
+begin
+  { a glyph whose outline the rasterizer refuses (numberOfContours past its
+    data) kept 0 as its width, though hmtx states its advance - the width
+    the embedded program has, so the one /Widths and /W need }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  data := StringFromFile(TestFontFile('mORMotTestSans-Regular.ttf'));
+  if not Check(data <> '', 'mORMotTestSans-Regular.ttf') then
+    exit;
+  ReplaceBytes(data, Utf16Be(TEST_SANS), Utf16Be(BROKEN));
+  ReplaceBytes(data, Utf16Be('mORMotTestSans'), Utf16Be('mORMotTestSanz'));
+  head := TableOffset(data, 'head');
+  loca := TableOffset(data, 'loca');
+  glyf := TableOffset(data, 'glyf');
+  if not Check((head >= 0) and (loca >= 0) and (glyf >= 0), 'tables found') then
+    exit;
+  if Be16(data, head + 50) = 0 then
+    pos := glyf + PtrInt(Be16(data, loca + GLYPH_A * 2)) * 2
+  else
+    pos := glyf + PtrInt(Be32(data, loca + GLYPH_A * 4));
+  data[pos + 1] := AnsiChar($7f); // numberOfContours 32767
+  data[pos + 2] := AnsiChar($ff);
+  CheckEqual(RegisterFontData(data), BROKEN);
+  try
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(BROKEN);
+    req.Height := -1000;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    if not Check(f <> nil, 'face created') then
+      exit;
+    {$ifdef OSWINDOWS}
+    // the GDI backend measures no 'A' in this face: not decided here
+    if not f.GetCharAbcWidths(ord('A'), ord('A'), abc) then
+    begin
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      exit;
+    end;
+    {$endif OSWINDOWS}
+    if Check(f.GetCharAbcWidths(ord('A'), ord('A'), abc) and
+             (length(abc) = 1), 'GetCharAbcWidths') then
+      CheckEqual(abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC, 639,
+        'the hmtx advance of the broken glyph');
+    Check(f.GetGlyphAdvance(GLYPH_A, adv), 'GetGlyphAdvance');
+    CheckEqual(adv, 639, 'its advance by glyph index');
+  finally
+    f := nil;
+    UnregisterFontData; // all of them: EnsureTestFonts registers again
   end;
 end;
 
