@@ -691,6 +691,10 @@ v0.10.0 (2026-09-30).
   a page of another aspect than the paper came out distorted. One scale
   fits the page now, from the top left; its geometry keeps its aspect on
   paper also where the printer's resolution differs across and down
+- **Fixed (Linux, macOS):** with `UseUniscribe` and `RightToLeftText`, a
+  number came out reversed - `123` as `321`, alone or inside Arabic text.
+  HarfBuzz shapes a number in right-to-left text as a left-to-right run of
+  its own now, ordered by its bidi level
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

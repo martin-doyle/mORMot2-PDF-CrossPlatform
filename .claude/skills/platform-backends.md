@@ -192,10 +192,23 @@ The two shapers:
   a run HarfBuzz gives nothing for is `fskPlain` + `fsoFailed`. The face is
   sized to 1000 units per em first (`FreeTypeSetEmSize1000`), because
   `hb_ft_font_create` copies the scale of the `FT_Face` - unsized, every
-  advance is 0. Visual order by two levels only: the base is RTL with
-  `RightToLeft`, LTR otherwise (as Uniscribe's `uBidiLevel`); a sequence of
-  runs against the base is reversed - no full bidi (no FriBidi), so digits
-  inside an Arabic run still come out reversed
+  advance is 0. Visual order by bidi levels (UAX #9 L2), the base RTL with
+  `RightToLeft`, LTR otherwise (as Uniscribe's `uBidiLevel`): an RTL run 1,
+  an LTR run 0 on an LTR base and 2 on an RTL one; a number in RTL text is
+  an LTR run of its own at level 2 (UAX #9 I2), its script that of the text
+  around it (`HbNumbers`): Arabic numbers (AN) are U+0660-0669 with
+  U+066B/066C, and European digits (U+0030-0039, U+06F0-06F9) after an
+  Arabic, Syriac, Thaana or Hanifi Rohingya letter (W2); the others are
+  European (EN). A single `. , : /` or no-break space joins two numbers of
+  one class, `+ -` two European ones only (W4); `%`, currency and degree
+  signs next to a European number join it (W5); a mark after a number (a
+  keycap, a variation selector) stays with it. No full bidi (no FriBidi):
+  no explicit embeddings, and a number before the first letter takes the
+  direction of that letter's script, not the base direction (it can land on
+  the wrong side of the word). `TestShaperRtlDigits` checks a number alone,
+  Arabic numbers apart and with U+066B, digits in Arabic text on both bases
+  and after an Arabic letter, `1.5%` in Hebrew and a keycap; Uniscribe
+  passes the same cases
 
 **The one caller**, `TPdfWrite.AddUnicodeHexTextShaped`: checks every run
 before writing anything - `TextStart`/`TextLen` inside the text, at least one
@@ -294,8 +307,9 @@ package builds every unit on every target.
   on both platforms; each run takes its own from its script. Glyphs come back
   in visual order. Code that sets only `RightToLeftText` draws unshaped on
   every platform; `TestShapingSwitch` guards it
-- Limit: two levels only on Linux/macOS (no full bidi algorithm): digits and
-  neutral characters join the script run before them
+- Limit on Linux/macOS (no full bidi algorithm): neutral characters join
+  the script run before them; numbers in RTL text are kept left to right
+  (above)
 
 ---
 

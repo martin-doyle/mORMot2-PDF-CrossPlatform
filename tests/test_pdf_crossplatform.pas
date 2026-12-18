@@ -37,6 +37,8 @@ type
     procedure TestUnhintedAdvances;
     procedure TestTextShaperAdvances;
     procedure TestTextShaperYOffsets;
+    /// a number in right to left text keeps its digits left to right
+    procedure TestShaperRtlDigits;
     {$ifdef OSWINDOWS}
     /// embedded and overridden runs come out in their visual order
     procedure TestBidiEmbeddingOrder;
@@ -858,6 +860,168 @@ begin
     // and it must be a plausible 1000/em width, not a raw or mis-scaled value
     Check(advances[i] < 4000, 'shaped advance must be in 1000/em units');
   end;
+end;
+
+// the code units of Text in the order the runs draw them: by their
+// clusters, or by the direction of a run without
+function VisualUnits(const Runs: TFontShapedRuns): TIntegerDynArray;
+var
+  i, j, n: integer;
+begin
+  result := nil;
+  n := 0;
+  for i := 0 to high(Runs) do
+    if Runs[i].Clusters <> nil then
+      for j := 0 to high(Runs[i].Clusters) do
+      begin
+        if (n > 0) and
+           (result[n - 1] = Runs[i].Clusters[j]) then
+          continue; // a cluster of several glyphs
+        SetLength(result, n + 1);
+        result[n] := Runs[i].Clusters[j];
+        inc(n);
+      end
+    else
+      for j := 0 to Runs[i].TextLen - 1 do
+      begin
+        SetLength(result, n + 1);
+        if Runs[i].Rtl then
+          result[n] := Runs[i].TextStart + Runs[i].TextLen - 1 - j
+        else
+          result[n] := Runs[i].TextStart + j;
+        inc(n);
+      end;
+end;
+
+// the code units From..To_ of Units drawn left to right, one after the other
+function AscendingAt(const Units: TIntegerDynArray; From, To_: integer): boolean;
+var
+  i, k: integer;
+begin
+  result := false;
+  k := -1;
+  for i := 0 to high(Units) do
+    if Units[i] = From then
+      k := i;
+  if (k < 0) or
+     (k + To_ - From > high(Units)) then
+    exit;
+  for i := From to To_ do
+    if Units[k + i - From] <> i then
+      exit;
+  result := true;
+end;
+
+// the position of code unit Index in Units, -1 if not there
+function UnitAt(const Units: TIntegerDynArray; Index: integer): integer;
+begin
+  for result := 0 to high(Units) do
+    if Units[result] = Index then
+      exit;
+  result := -1;
+end;
+
+// the code units From..To_ in one run of Runs
+function OneRun(const Runs: TFontShapedRuns; From, To_: integer): boolean;
+var
+  i: integer;
+begin
+  result := false;
+  for i := 0 to high(Runs) do
+    if (Runs[i].TextStart <= From) and
+       (Runs[i].TextStart + Runs[i].TextLen > To_) then
+      result := true;
+end;
+
+procedure TPdfCrossPlatTests.TestShaperRtlDigits;
+const
+  // 1-1 in a face with the ASCII digit: European numbers, joined by -
+  EUROPEAN: array[0..2] of WideChar = ('1', '-', '1');
+  // 10-01 in Arabic-Indic digits: two Arabic numbers, - does not join them
+  ARABIC_NUMBERS: array[0..4] of WideChar = (#$0661, #$0660, '-', #$0660, #$0661);
+  // 10.01 with the Arabic decimal separator: one number
+  ARABIC_DECIMAL: array[0..4] of WideChar = (#$0661, #$0660, #$066B, #$0660, #$0661);
+  // 'marhaba 123 marhaba'
+  MIXED: array[0..14] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, ' ', '1', '2', '3', ' ',
+    #$0645, #$0631, #$062D, #$0628, #$0627);
+  // 'marhaba 1-1': after an Arabic letter the digits are Arabic numbers
+  AFTER_ARABIC: array[0..8] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, ' ', '1', '-', '1');
+  // 'shalom 1.5%': a European number in Hebrew, its separator and sign
+  HEBREW: array[0..8] of WideChar = (
+    #$05E9, #$05DC, #$05D5, #$05DD, ' ', '1', '.', '5', '%');
+  // 'marhaba' and the keycap 1: digit, variation selector, enclosing keycap
+  KEYCAP: array[0..8] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, ' ', '1', #$FE0F, #$20E3);
+var
+  sans, arabic: IFontFace;
+
+  // the code units in drawing order, or nil if Shape gave nothing
+  function Visual(const Text: array of WideChar; Face: IFontFace;
+    Rtl: boolean; out Runs: TFontShapedRuns): TIntegerDynArray;
+  {$ifdef OSWINDOWS}
+  var
+    i: integer;
+  {$endif OSWINDOWS}
+  begin
+    Runs := nil;
+    if FontShaper.Shape(@Text[0], length(Text), Face.Handle, Rtl, Runs) then
+      result := VisualUnits(Runs)
+    else
+    begin
+      result := nil;
+      {$ifdef OSWINDOWS}
+      // nothing to shape (Uniscribe): the simple path draws it as given
+      SetLength(result, length(Text));
+      for i := 0 to high(result) do
+        result[i] := i;
+      {$endif OSWINDOWS}
+    end;
+  end;
+
+var
+  runs: TFontShapedRuns;
+  u: TIntegerDynArray;
+begin
+  if FontShaper = nil then
+  begin
+    Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)');
+    exit;
+  end;
+  sans := TestFace(TEST_SANS);
+  arabic := TestFace(TEST_ARABIC);
+  if not Check((sans <> nil) and (arabic <> nil), 'the test faces') then
+    exit;
+  u := Visual(EUROPEAN, sans, true, runs);
+  Check(AscendingAt(u, 0, 2), 'a number alone, right to left: 1-1');
+  u := Visual(ARABIC_NUMBERS, arabic, true, runs);
+  Check(AscendingAt(u, 0, 1) and
+        AscendingAt(u, 3, 4) and
+        (UnitAt(u, 3) < UnitAt(u, 2)) and
+        (UnitAt(u, 2) < UnitAt(u, 0)), 'Arabic numbers apart: 01-10');
+  u := Visual(ARABIC_DECIMAL, arabic, true, runs);
+  Check(AscendingAt(u, 0, 4), 'the Arabic decimal separator joins: 10.01');
+  u := Visual(MIXED, arabic, true, runs);
+  Check(AscendingAt(u, 6, 8), 'a number in Arabic: 123');
+  // the second word left of the number, the first right of it
+  Check((length(u) > 0) and
+        (u[0] >= 10) and
+        (u[high(u)] <= 4), 'the words around it right to left');
+  u := Visual(MIXED, arabic, false, runs);
+  Check(AscendingAt(u, 6, 8), 'a number in Arabic, left to right base: 123');
+  Check((length(u) > 0) and
+        (u[0] >= 10) and
+        (u[high(u)] <= 4), 'the Arabic sequence right to left as a whole');
+  u := Visual(AFTER_ARABIC, arabic, true, runs);
+  Check((UnitAt(u, 8) >= 0) and
+        (UnitAt(u, 8) < UnitAt(u, 7)) and
+        (UnitAt(u, 7) < UnitAt(u, 6)), 'after an Arabic letter: 1-1 apart');
+  u := Visual(HEBREW, arabic, true, runs);
+  Check(AscendingAt(u, 5, 8) and
+        (UnitAt(u, 5) < UnitAt(u, 0)), 'in Hebrew: 1.5% left of the word');
+  u := Visual(KEYCAP, arabic, true, runs);
+  Check(OneRun(runs, 6, 8), 'the keycap one run with its digit');
 end;
 
 procedure TPdfCrossPlatTests.TestTextShaperYOffsets;
