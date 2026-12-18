@@ -695,6 +695,10 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed:** a change of the font's charset alone kept the font
+  registered for the other charset - its `/Flags`, and the charset the
+  font backend was asked for - in the
+  TCanvas bridge (`Font.Charset`) and in metafiles (`lfCharSet`)
 - **Fixed:** the TCanvas bridge kept its font after a change through
   `TPdfCanvas` (`GRestore`, `SetFont`, `SetPage`, `TPdfDocument.AddPage`):
   its next text came out in the wrong font, or raised an access violation

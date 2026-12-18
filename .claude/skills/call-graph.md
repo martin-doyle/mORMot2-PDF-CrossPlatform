@@ -615,7 +615,8 @@ with it on, both shapers leave such text to this path.
 
 ```
 TPdfVclCanvas.SyncFont                              (mormot.pdf.canvas)
-│  skipped while name, size and style are unchanged (fill color reapplied)
+│  skipped while name, size, style and charset are unchanged (fill color
+│  reapplied) - the charset keys the registered font as the name does
 │  and the page still has the TPdfFont and size it selected, or the Unicode
 │  twin: when GRestore, a direct SetFont or SetPage below the bridge left
 │  another font or size, it selects its own again; when they left the same

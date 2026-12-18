@@ -45,6 +45,7 @@ uses
   mormot.pdf.canvas,
   {$endif PDF_HASVCLCANVAS}
   pdf_inspect,
+  test_pdf_crossplatform, // the test fonts
   test_pdf_golden;
 
 type
@@ -124,6 +125,8 @@ type
     /// MM_ISOTROPIC maps as GDI does: the recorded extents, the larger ratio
     // shrunk to the smaller, each sign kept
     procedure MetaFileIsotropic;
+    /// two fonts that differ in lfCharSet alone are two fonts
+    procedure MetaFileFontCharset;
     procedure MetaFileWorldBoxes;
     procedure MetaFileBitmapBounds;
     /// a bitmap after an empty clip region is clipped by a valid empty path
@@ -4144,6 +4147,64 @@ begin
   end;
 end;
 
+procedure TPdfImageGoldenTests.MetaFileFontCharset;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  lf: TLogFontW;
+  fnt, old: HFONT;
+  face, txt: SynUnicode;
+  i, cs: integer;
+  doc: TPdfDocument;
+  s: RawByteString;
+begin
+  { the font cache of the metafile path compared weight, italic and face
+    name: the second font reused the first one, registered for the other
+    charset }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  face := SynUnicode(TEST_SYMBOL);
+  txt := 'AB';
+  mf := TMetaFile.Create;
+  doc := TPdfDocument.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 200;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      for cs := 0 to 1 do
+      begin
+        FillChar(lf, SizeOf(lf), 0);
+        lf.lfHeight := -20;
+        lf.lfWeight := FW_NORMAL;
+        if cs = 0 then
+          lf.lfCharSet := ANSI_CHARSET
+        else
+          lf.lfCharSet := SYMBOL_CHARSET;
+        for i := 1 to length(face) do
+          lf.lfFaceName[i - 1] := face[i];
+        fnt := CreateFontIndirectW(lf);
+        old := SelectObject(mc.Handle, fnt);
+        ExtTextOutW(mc.Handle, 20, 20 + cs * 50, 0, nil, pointer(txt),
+          length(txt), nil);
+        SelectObject(mc.Handle, old);
+        DeleteObject(fnt);
+      end;
+    finally
+      mc.Free;
+    end;
+    doc.CompressionMethod := cmNone;
+    doc.EmbeddedTTF := true;
+    doc.AddPage;
+    RenderMetaFile(doc.Canvas, mf);
+    s := SaveToString(doc);
+  finally
+    doc.Free;
+    mf.Free;
+  end;
+  CheckEqual(CountOccurrences('/Type/FontDescriptor', s), 2,
+    'one font for each charset');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileWorldBoxes;
 const
   WORLD: array[0..4] of single = (1, 2, 0.5, 3, 1.5);
@@ -4972,6 +5033,12 @@ var
 begin
   for i := 1 to 30 do
     Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileFontCharset;
+begin
+  Check(true, 'SKIP: metafiles are Windows only');
+  Check(true, 'SKIP: metafiles are Windows only');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileWorldBoxes;

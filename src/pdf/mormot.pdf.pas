@@ -10237,8 +10237,10 @@ end;
 function CompareLogFontW(const L1: TFontRequest; const L2: TLogFontW): boolean;
   {$ifdef HASINLINE} inline;{$endif}
 begin
+  // the charset keys the font as in the other GetRegisteredTrueTypeFont
   if (L1.Weight <> L2.lfWeight) or
-     (L1.Italic <> L2.lfItalic) then
+     (L1.Italic <> L2.lfItalic) or
+     (L1.CharSet <> L2.lfCharSet) then
     // ignore lfHeight/lfUnderline/lfStrikeOut:
     // font size/underline/strike are internal to PDF graphics state
     result := false

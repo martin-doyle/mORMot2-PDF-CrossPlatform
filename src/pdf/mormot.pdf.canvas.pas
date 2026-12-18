@@ -104,6 +104,7 @@ type
     fLastFontName: string;
     fLastFontSize: integer;
     fLastFontStyle: TFontStyles;
+    fLastFontCharset: TFontCharset; // keys the registered font, as the name
     fLastFontColor: TColor;
     // the WinAnsi instance SetFont selected: compared, never dereferenced
     fLastPdfWinAnsi: pointer;
@@ -567,6 +568,7 @@ begin
   fLastFontName := 'Helvetica';
   fLastFontSize := 10;
   fLastFontStyle := [];
+  fLastFontCharset := DEFAULT_CHARSET;
   fLastFontColor := clBlack;
   fLastPdfWinAnsi := nil;
   fStateValid := false;
@@ -623,7 +625,8 @@ begin
     fStateValid := false;
   // Always reapply fill color for text: SyncBrush may have overwritten it
   if fStateValid and (Font.Name = fLastFontName) and
-     (Font.Size = fLastFontSize) and (Font.Style = fLastFontStyle) then
+     (Font.Size = fLastFontSize) and (Font.Style = fLastFontStyle) and
+     (Font.Charset = fLastFontCharset) then
   begin
     // SetFont is expensive - skip it when font attributes are unchanged,
     // but always reapply the fill color because shape draws may have changed it
@@ -635,6 +638,7 @@ begin
   fLastFontName := Font.Name;
   fLastFontSize := Font.Size;
   fLastFontStyle := Font.Style;
+  fLastFontCharset := Font.Charset;
   fLastFontColor := Font.Color;
   byte(style) := 0;
   if fsBold in Font.Style then

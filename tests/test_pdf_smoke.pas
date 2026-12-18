@@ -52,6 +52,8 @@ type
     procedure TestVclCanvasPenAfterText;
     /// the bridge selects its font again after a layer 1 font change
     procedure TestVclCanvasFontAfterPdfCanvas;
+    /// a change of Font.Charset alone selects the font of that charset
+    procedure TestVclCanvasFontCharset;
     /// the bridge's Ellipse fills the box Rectangle fills with the same corners
     procedure TestVclCanvasEllipseBox;
     {$ifndef NO_USE_PDFSECURITY}
@@ -3916,6 +3918,40 @@ begin
     Check(PDF.Canvas.Page.Font = courier, 'after the AddPage of TPdfDocument');
   finally
     PDF.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasFontCharset;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { SyncFont compared name, size and style: a change of the charset alone
+    kept the font registered for the other one (its /Flags; on Windows the
+    face GDI resolves for it) }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := true;
+      PDF.AddPage;
+      PDF.VclCanvas.Font.Name := TEST_SYMBOL;
+      PDF.VclCanvas.Font.Charset := DEFAULT_CHARSET;
+      PDF.VclCanvas.TextOut(40, 40, 'AB');
+      PDF.VclCanvas.Font.Charset := SYMBOL_CHARSET;
+      PDF.VclCanvas.TextOut(40, 80, 'AB');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences('/Type/FontDescriptor', s), 2,
+      'one font for each charset');
+  finally
+    Stream.Free;
   end;
 end;
 
