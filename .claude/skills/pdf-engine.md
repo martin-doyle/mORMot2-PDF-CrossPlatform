@@ -864,6 +864,9 @@ region, so a group element and a container emit none.
 
 When `Tagged = true`:
 - The catalog gains `/MarkInfo << /Marked true >>`, `/Lang`, and `/StructTreeRoot`
+- A character neither the font nor the fallback font has raises
+  `EPdfInvalidOperation` ('PDF/UA: ...'), as under PDF/A: ISO 14289-1 7.21.8
+  forbids `.notdef` (`NotdefRefusedBy`)
 - Each page gains `/StructParents N`
 - A `StructTreeRoot` with `Document` root, leaf StructElems, and `ParentTree` number tree is serialized at `SaveToStreamDirectEnd`
 - The catalog gets `/ViewerPreferences <</DisplayDocTitle true>>`, and the XMP packet (`pdfuaid:part` 1, `dc:title` = `Info.Title`) is written at `SaveToStreamDirectEnd`. Set `Info.Title`: PDF/UA needs one

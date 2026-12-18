@@ -101,7 +101,8 @@ protected font DC (`GetDCWithFont`): fonts are `TFontRequest`,
 - **New: `Tagged`** (PDF/UA): set it before the first `AddPage`; it embeds
   every font and switches `StandardFontsReplace` off. With an encryption
   it needs `epContentExtraction` in the permissions, and raises without it
-  (`elRC4_40` always grants it)
+  (`elRC4_40` always grants it). A character neither the font nor the
+  fallback font has raises `EPdfInvalidOperation`, as under PDF/A
 - **New: fonts from memory** with `RegisterFontData`, before the document is
   created
 - **New: `elAES_128` and `elAES_256`** encryption, AES-128 (revision 4) and

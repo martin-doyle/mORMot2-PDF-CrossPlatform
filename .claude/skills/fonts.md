@@ -595,7 +595,7 @@ if Glyph = 0 and doc.fUseFontFallBack and doc.fFontFallBackIndex >= 0:
 else:
   fnt := Ttf
   (a switch between main and fallback face flushes the open string first)
-if Glyph = 0 and Canvas.fDoc.fPdfA <> pdfaNone: raise EPdfInvalidOperation — PDF/A forbids .notdef
+if Glyph = 0 and Canvas.fDoc.NotdefRefusedBy <> '': raise EPdfInvalidOperation — PDF/A and PDF/UA (Tagged) forbid .notdef
 
 Canvas.SetPdfFont(fnt.UnicodeFont, size)  — switch page font to CID font for output
 '<' (or '[<' for a TJ with word spacing, §3) when a new string starts
@@ -614,12 +614,14 @@ from the face's own cmap (`TPdfTtf.CreateCmap` + `GlyphOf`, the reader of
 `TPdfTtf.Create` on its own), never through the Unicode instance, which
 would add a font object to every document. It applies only where a missing
 character has a way out - `UseFontFallBack` with a fallback face, or PDF/A
-(which raises) - and not to symbol fonts or an unreadable cmap; elsewhere
+or `Tagged` (which raise) - and not to symbol fonts or an unreadable cmap; elsewhere
 the simple font draws it. `ShowText(PdfString)` sends such a text
 the Unicode way (`WinAnsiTextMissing`), and `GetWideCharWidth` gives 0 for
-it, so `UnicodeTextWidth` measures it in the fallback face. PDF/A raises for
-every glyph left 0 - fallback off, none registered, or the fallback face
-lacking it too (ISO 19005-2 6.2.11.8).
+it, so `UnicodeTextWidth` measures it in the fallback face. PDF/A and
+PDF/UA (`Tagged`, which claims PDF/UA-1) raise for every glyph left 0 -
+fallback off, none registered, or the fallback face lacking it too (ISO
+19005-2 6.2.11.8, ISO 14289-1 7.21.8); `TPdfDocument.NotdefRefusedBy` names
+the standard for the message.
 
 ### `GetAndMarkGlyphAsUsed(aGlyph)` — `TPdfFontTrueType`
 

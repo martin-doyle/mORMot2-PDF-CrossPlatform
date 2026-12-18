@@ -433,7 +433,8 @@ TPdfWrite.AddGlyphFromChar(ch, Canvas, Ttf, NextLine):
   glyph 0 of a default-ignorable code point → nothing drawn
   glyph 0 and font fallback on → the fallback font (Canvas.SetFont with a
     forced index, page font kept), its glyph; a font change flushes the string
-  glyph 0 under PDF/A → EPdfInvalidOperation (no .notdef, ISO 19005-2 6.2.11.8)
+  glyph 0 under PDF/A or Tagged (PDF/UA) → EPdfInvalidOperation (no .notdef,
+    ISO 19005-2 6.2.11.8, ISO 14289-1 7.21.8; NotdefRefusedBy)
   SetPdfFont(fnt.UnicodeFont)
   new string: '<', or '[<' for a Type0Only face with word spacing (each space
     then followed by a TJ adjustment, as Tw applies to code 32 only)
@@ -486,7 +487,7 @@ TPdfWrite.AddUnicodeHexText — UseUniscribe gates the one shaper:
                ShapeRun with the fallback face; fsoDone → AddShapedRun(r,
                fallback), done
              fskPlain or fsoUnknown → AddUnicodeHexTextNoUniScribe(copy + #0)
-             fskShaped              → (fsoMissingGlyphs under PDF/A: raise)
+             fskShaped              → (fsoMissingGlyphs under PDF/A or PDF/UA: raise)
                                       AddShapedRun(Run, WinAnsiTtf)
              fskSkip                → nothing
 

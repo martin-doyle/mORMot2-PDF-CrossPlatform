@@ -695,6 +695,14 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed:** a tagged document (`Tagged`, which claims PDF/UA-1) without a
+  PDF/A level drew `.notdef` for a character neither the font nor the
+  fallback font has; ISO 14289-1 7.21.8 forbids it as PDF/A does. It raises
+  `EPdfInvalidOperation` now, as under PDF/A - **a new error** for tagged
+  callers: `TGDIPages.ExportPDF` raises it, `ExportPdfStream` returns
+  false unless `aRaiseException`; at layers 1-2, `UseFontFallBack` with a
+  `FontFallBackName` that has the character avoids it, in a report only
+  another font
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 
@@ -1327,7 +1335,7 @@ The used characters are keyed by code point (step 1, "Done"), but the text
 paths still look up one UTF-16 unit, so a character beyond the BMP - emoji,
 CJK Extension B, mathematical alphanumerics - is never found in the plain
 path, on any face: each surrogate is looked up alone, then in the fallback
-font the same way, then `.notdef` (a raise under PDF/A). The format 12
+font the same way, then `.notdef` (a raise under PDF/A or PDF/UA). The format 12
 reader keeps only the BMP part of a cmap for this reason. Shaped text may
 draw such glyphs, without a real `/ToUnicode` ("Shaped Text: Real
 /ToUnicode").

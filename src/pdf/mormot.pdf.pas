@@ -1664,6 +1664,8 @@ type
     procedure CheckFontProgram(aFont: TPdfFontTrueType);
     /// true if the TrueType font of index aFontIndex is to be embedded
     function FontEmbedded(aFontIndex: integer): boolean;
+    /// 'PDF/A' or 'PDF/UA' if the document may not draw .notdef, else ''
+    function NotdefRefusedBy: RawUtf8;
     /// the version written to the header by SaveToStreamDirectBegin
     property HeaderFileFormat: TPdfFileFormat
       read fHeaderFileFormat;
@@ -5541,8 +5543,11 @@ var
   tmp: TSynTempBuffer;
 begin
   ToWideChar(Text, tmp);
-  AddUnicodeHexText(tmp.buf, tmp.len, NextLine, Canvas);
-  tmp.Done;
+  try
+    AddUnicodeHexText(tmp.buf, tmp.len, NextLine, Canvas);
+  finally
+    tmp.Done; // a character refused under PDF/A or PDF/UA raises
+  end;
   result := self;
 end;
 
@@ -5806,18 +5811,21 @@ begin
       begin
         // the simple path reads up to a #0, and falls back per character
         tmp.Init(PW + Runs[i].TextStart, Runs[i].TextLen * 2);
-        PWordArray(tmp.buf)[Runs[i].TextLen] := 0;
-        AddUnicodeHexTextNoUniScribe(tmp.buf, WinAnsiTtf, false, Canvas);
-        tmp.Done;
+        try
+          PWordArray(tmp.buf)[Runs[i].TextLen] := 0;
+          AddUnicodeHexTextNoUniScribe(tmp.buf, WinAnsiTtf, false, Canvas);
+        finally
+          tmp.Done; // a character refused under PDF/A or PDF/UA raises
+        end;
       end
       else if Runs[i].Kind = fskShaped then
       begin
-        // PDF/A forbids a reference to .notdef (ISO 19005-2 6.2.11.8)
         if (Runs[i].Outcome = fsoMissingGlyphs) and
-           (Canvas.fDoc.fPdfA <> pdfaNone) then
-          EPdfInvalidOperation.RaiseUtf8('PDF/A: "%" lacks a glyph of the ' +
+           (Canvas.fDoc.NotdefRefusedBy <> '') then
+          EPdfInvalidOperation.RaiseUtf8('%: "%" lacks a glyph of the ' +
             'shaped text at % and no fallback font has it - set ' +
             'FontFallBackName to a font that has it', [
+            Canvas.fDoc.NotdefRefusedBy,
             Canvas.fDoc.fTrueTypeFonts[WinAnsiTtf.fTrueTypeFontsIndex - 1],
             Runs[i].TextStart]);
         AddShapedRun(Runs[i], WinAnsiTtf, Canvas);
@@ -5890,12 +5898,11 @@ begin
     fAddGlyphFont := fMain;
     fnt := Ttf;
   end;
-  // PDF/A forbids a reference to .notdef (ISO 19005-2 6.2.11.8)
   if (Glyph = 0) and
-     (Canvas.fDoc.fPdfA <> pdfaNone) then
-    EPdfInvalidOperation.RaiseUtf8('PDF/A: U+% is in neither "%" nor the ' +
+     (Canvas.fDoc.NotdefRefusedBy <> '') then
+    EPdfInvalidOperation.RaiseUtf8('%: U+% is in neither "%" nor the ' +
       'fallback font - set FontFallBackName to a font that has it', [
-      IntToHex(ord(Char), 4),
+      Canvas.fDoc.NotdefRefusedBy, IntToHex(ord(Char), 4),
       Canvas.fDoc.fTrueTypeFonts[Ttf.fTrueTypeFontsIndex - 1]]);
   if (Canvas.fPage.Font <> fnt.UnicodeFont) and
      (fnt.UnicodeFont = nil) then
@@ -8395,7 +8402,7 @@ begin
   end;
   if not ((fDoc.fUseFontFallBack and
            (fDoc.fFontFallBackIndex >= 0)) or
-          (fDoc.fPdfA <> pdfaNone)) then
+          (fDoc.NotdefRefusedBy <> '')) then
     exit; // no way out: the simple font draws it, as it always did
   if aAnsi = 160 then
     aAnsi := 32; // written as a space
@@ -10107,6 +10114,17 @@ begin
         exit;
       end;
     end;
+end;
+
+function TPdfDocument.NotdefRefusedBy: RawUtf8;
+begin
+  // ISO 19005-2 6.2.11.8 and ISO 14289-1 7.21.8: no reference to .notdef
+  if fPdfA <> pdfaNone then
+    result := 'PDF/A'
+  else if fTagged then
+    result := 'PDF/UA'
+  else
+    result := '';
 end;
 
 function TPdfDocument.FontEmbedded(aFontIndex: integer): boolean;

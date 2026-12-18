@@ -226,7 +226,8 @@ positioning when the run has `Advances`; `fskSkip` -> nothing. **Fallback**
 font lacks), is shaped again with the fallback face through `IFontRunShaper`
 and drawn from it when that gives `fsoDone`; otherwise the simple path falls
 back per character, and a missing-glyph run is drawn as it is - or raises
-`EPdfInvalidOperation` under PDF/A (ISO 19005-2 6.2.11.8). **`YOffsets` are
+`EPdfInvalidOperation` under PDF/A or PDF/UA (ISO 19005-2 6.2.11.8, ISO
+14289-1 7.21.8). **`YOffsets` are
 not drawn yet:** `TJ` moves horizontally only; placing marks vertically
 needs a text rise (`Ts`) per glyph, and Uniscribe `ScriptPlace` first
 (ROADMAP "Shaped Text: Real `/ToUnicode` and Vertical Offsets").

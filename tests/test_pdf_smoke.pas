@@ -71,6 +71,8 @@ type
     procedure TestShapingSwitch;
     procedure TestShapedAfterFallback;
     procedure TestPlainFallback;
+    /// PDF/UA without PDF/A refuses .notdef as PDF/A does
+    procedure TestTaggedNotdef;
     /// fallback text in a form XObject drawn before the first page
     procedure TestFormFallback;
     /// a face whose only cmap is (0,3) draws its WinAnsi text as glyphs
@@ -1362,7 +1364,7 @@ const
   ZWNJ: RawUtf8 = {$ifdef HASCODEPAGE} #$200C {$else} #$E2#$80#$8C {$endif};
 
 function PlainFallbackPdf(aFallBack, aPdfString: boolean;
-  aPdfA: TPdfALevel = pdfaNone): RawByteString;
+  aPdfA: TPdfALevel = pdfaNone; aTagged: boolean = false): RawByteString;
 var
   PDF: TPdfDocument;
   Stream: TMemoryStream;
@@ -1375,6 +1377,7 @@ begin
       PDF.EmbeddedTTF := true;
       PDF.FontFallBackName := TEST_SANS;
       PDF.UseFontFallBack := aFallBack;
+      PDF.Tagged := aTagged;
       PDF.AddPage;
       PDF.Canvas.SetFont(ARABIC_FONT, 24, [], PDF_DEFAULT_CHARSET);
       if aPdfString then
@@ -1388,6 +1391,20 @@ begin
     result := StreamToRaw(Stream);
   finally
     Stream.Free;
+  end;
+end;
+
+// PlainFallbackPdf(false, PdfString, pdfaNone, true) raises the PDF/UA
+// error for the Latin A the Arabic face lacks
+function TaggedNotdefRaises(PdfString: boolean): boolean;
+begin
+  result := false;
+  try
+    PlainFallbackPdf(false, PdfString, pdfaNone, true);
+  except
+    on E: EPdfInvalidOperation do
+      result := (Pos('PDF/UA', E.Message) = 1) and
+                (Pos('U+0041', E.Message) > 0);
   end;
 end;
 
@@ -1861,6 +1878,57 @@ begin
     Runs[1].TextLen := 0;
   end;
   result := true;
+end;
+
+procedure TPdfSmokeTests.TestTaggedNotdef;
+var
+  saved: IFontShaper;
+  fixed: TFixedRunShaper;
+
+  // the Arabic line, tagged without a fallback font: '' if nothing raised
+  function ShapedError(aOutcome: TFontShapeOutcome): string;
+  var
+    PDF: TPdfDocument;
+  begin
+    result := '';
+    fixed.Outcome := aOutcome;
+    try
+      PDF := TPdfDocument.Create;
+      try
+        PDF.EmbeddedTTF := true;
+        PDF.UseFontFallBack := false;
+        PDF.Tagged := true;
+        PDF.AddPage;
+        PDF.UseUniscribe := true;
+        PDF.Canvas.SetFont(ARABIC_FONT, 24, [], PDF_DEFAULT_CHARSET);
+        DrawUtf8Text(PDF, 40, 650, ARABIC_TEXT);
+      finally
+        PDF.Free;
+      end;
+    except
+      on E: EPdfInvalidOperation do
+        result := E.Message;
+    end;
+  end;
+
+begin
+  // a tagged document claims PDF/UA-1, which forbids .notdef as PDF/A does
+  // (ISO 14289-1 7.21.8)
+  Check(EnsureTestFonts, 'the test fonts registered');
+  Check(TaggedNotdefRaises(false), 'tagged, no fallback: DrawUtf8Text raises');
+  Check(TaggedNotdefRaises(true), 'tagged, no fallback: TextOut raises');
+  { the shaped path: a run the shaper reports with missing glyphs, in a face
+    that has every character - only the guard of shaped runs can raise }
+  saved := FontShaper;
+  fixed := TFixedRunShaper.Create;
+  FontShaper := fixed;
+  try
+    Check(ShapedError(fsoDone) = '', 'tagged, shaped, all glyphs: no raise');
+    Check(Pos('PDF/UA: ', ShapedError(fsoMissingGlyphs)) = 1,
+      'tagged, shaped, a glyph missing: raises');
+  finally
+    FontShaper := saved;
+  end;
 end;
 
 procedure TPdfSmokeTests.TestShapedRunOutcomeUnset;
