@@ -695,6 +695,8 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed (Linux, macOS):** an italic face got `/ItalicAngle 0`: the
+  FreeType backend reads `post.italicAngle` now
 - **Fixed (Linux, macOS):** the FreeType backend scaled a negative
   metric one unit toward zero - `/Descent` and the lower left corner of
   `/FontBBox` (Test Sans: descender -293 written as -292), and the text

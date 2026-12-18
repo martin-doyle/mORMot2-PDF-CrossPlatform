@@ -64,6 +64,8 @@ type
     procedure TestItalicAngleDegrees;
     /// negative design units scaled to 1000 round half away from zero
     procedure TestScaledNegativeMetrics;
+    /// the FreeType backend states post.italicAngle in tenths of a degree
+    procedure TestFreeTypeItalicAngle;
   end;
 
 /// the full name of a font of tests/fonts, '' if it is not found
@@ -1359,7 +1361,12 @@ begin
   if otm.otmItalicAngle = 0 then
     AddConsole('Times New Roman Italic is synthesized here: the tenths are not shown');
   {$else}
-  Check(otm.otmItalicAngle = 0, 'FreeType: the angle is not read');
+  // FreeType: only the range here - the conversion itself is checked by
+  // TestFreeTypeItalicAngle, the face found may be a regular one
+  Check((otm.otmItalicAngle <= 0) and
+        (otm.otmItalicAngle > -900), 'FreeType: tenths of a degree');
+  if otm.otmItalicAngle = 0 then
+    AddConsole('Times New Roman Italic has no slanted face here: the tenths are not shown');
   {$endif OSWINDOWS}
   doc := TPdfDocument.Create;
   try
@@ -1777,6 +1784,62 @@ begin
     f := nil;
     UnregisterFontData; // all of them: EnsureTestFonts registers again
   end;
+end;
+
+procedure TPdfCrossPlatTests.TestFreeTypeItalicAngle;
+const
+  SLANTED = 'mORMot Test Sanz';
+var
+  data: RawByteString;
+  post: PtrInt;
+  req: TFontRequest;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+begin
+  { the FreeType backend stated 0 for every face: /ItalicAngle 0 for an
+    italic one. mORMot Test Sans with post.italicAngle $FFF3BFFF (16.16,
+    just past -12.25) built in code; the metrics carry tenths of a degree,
+    as for GDI }
+  {$ifdef OSWINDOWS}
+  Check(true, 'SKIP: the FreeType backend only');
+  Check(true, 'SKIP: the FreeType backend only');
+  Check(true, 'SKIP: the FreeType backend only');
+  Check(true, 'SKIP: the FreeType backend only');
+  {$else}
+  Check(EnsureTestFonts, 'the test fonts registered');
+  data := StringFromFile(TestFontFile('mORMotTestSans-Regular.ttf'));
+  ReplaceBytes(data, Utf16Be(TEST_SANS), Utf16Be(SLANTED));
+  ReplaceBytes(data, Utf16Be('mORMotTestSans'), Utf16Be('mORMotTestSanz'));
+  post := -1;
+  if data <> '' then
+    post := TableOffset(data, 'post');
+  if not Check(post >= 0, 'the post table') then
+  begin
+    Check(false, 'not registered');
+    Check(false, 'no angle');
+    exit;
+  end;
+  data[post + 5] := AnsiChar($ff);
+  data[post + 6] := AnsiChar($f3);
+  data[post + 7] := AnsiChar($bf);
+  data[post + 8] := AnsiChar($ff);
+  CheckEqual(RegisterFontData(data), SLANTED);
+  try
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(SLANTED);
+    req.Height := -1000;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    FillChar(otm, SizeOf(otm), 0);
+    if f <> nil then
+      f.GetOutlineMetrics(otm);
+    // -122.5002 tenths: the low bytes are read and rounded, not truncated
+    CheckEqual(otm.otmItalicAngle, -123, 'post.italicAngle in tenths');
+  finally
+    f := nil;
+    UnregisterFontData; // all of them: EnsureTestFonts registers again
+  end;
+  {$endif OSWINDOWS}
 end;
 
 procedure TPdfCrossPlatTests.TestRegisteredSymbol;
