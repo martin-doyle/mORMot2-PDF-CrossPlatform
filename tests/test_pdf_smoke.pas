@@ -50,6 +50,8 @@ type
     procedure TestVclCanvasScreenLogPixels;
     /// a line after text on a new page writes the pen width
     procedure TestVclCanvasPenAfterText;
+    /// the bridge's Ellipse fills the box Rectangle fills with the same corners
+    procedure TestVclCanvasEllipseBox;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestVclCanvasEncryption;
     {$endif NO_USE_PDFSECURITY}
@@ -3598,6 +3600,38 @@ begin
     end;
     s := StreamToRaw(Stream);
     Check(PosEx('0.75 w', s) > 0, 'the 1 px pen written as 0.75 pt');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasEllipseBox;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  // pixels 220..380 x 120..200 at 96 dpi on A4 (842 pt): x 165..285, y 692..752
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.ScreenLogPixels := 96;
+      PDF.AddPage;
+      PDF.VclCanvas.Rectangle(220, 120, 380, 200);
+      PDF.VclCanvas.Ellipse(220, 120, 380, 200);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('165 692 120 60 re', s) > 0, 'the rectangle');
+    Check(PosEx('165 722 m', s) > 0, 'the ellipse starts at the left middle');
+    Check(PosEx(' 225 692 c', s) > 0, 'its bottom');
+    Check(PosEx(' 285 722 c', s) > 0, 'its right');
+    Check(PosEx(' 225 752 c', s) > 0, 'its top');
   finally
     Stream.Free;
   end;

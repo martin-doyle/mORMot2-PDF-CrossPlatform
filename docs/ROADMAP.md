@@ -648,6 +648,10 @@ v0.10.0 (2026-09-30).
   glyph of no advance, such as a combining accent, which the PDF applies
   after every glyph, and summed rounded widths, so a long line that fits
   exactly measured a little wider
+- **Fixed:** the bridge's `Ellipse` drew half its size, in the upper right
+  quarter of its box: it passed the centre and the radii where
+  `TPdfCanvas.Ellipse` takes the corner and the size. It fills the box now,
+  as `Rectangle` with the same corners does
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

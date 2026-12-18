@@ -769,16 +769,12 @@ begin
 end;
 
 procedure TPdfVclCanvas.Ellipse(X1, Y1, X2, Y2: integer);
-var
-  cx, cy, rx, ry: single;
 begin
   SyncPen;
   SyncBrush;
-  cx := PxToPtX((X1 + X2) div 2);
-  cy := PxToPtY((Y1 + Y2) div 2);
-  rx := (X2 - X1) * fScale.ScaleX / 2;
-  ry := (Y2 - Y1) * fScale.ScaleY / 2;
-  fPdfCanvas.Ellipse(cx, cy, rx, ry);
+  // TPdfCanvas.Ellipse takes the box as Rectangle does: lower-left and size
+  fPdfCanvas.Ellipse(PxToPtX(X1), PxToPtY(Y2),
+    (X2 - X1) * fScale.ScaleX, (Y2 - Y1) * fScale.ScaleY);
   FillAndStroke;
 end;
 
