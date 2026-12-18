@@ -73,6 +73,8 @@ type
     procedure TestPlainFallback;
     /// PDF/UA without PDF/A refuses .notdef as PDF/A does
     procedure TestTaggedNotdef;
+    /// a text ending on a fallback glyph leaves the page font as it was
+    procedure TestFallbackFontRestored;
     /// fallback text in a form XObject drawn before the first page
     procedure TestFormFallback;
     /// a face whose only cmap is (0,3) draws its WinAnsi text as glyphs
@@ -1408,6 +1410,48 @@ begin
   end;
 end;
 
+procedure TPdfSmokeTests.TestFallbackFontRestored;
+var
+  PDF: TPdfDocument;
+  main: TPdfFontTrueType;
+
+  // the page font is still the one SetFont chose (or its Unicode twin)
+  function MainSelected: boolean;
+  var
+    f: TPdfFont;
+  begin
+    f := PDF.Canvas.Page.Font;
+    result := (f is TPdfFontTrueType) and
+              (TPdfFontTrueType(f).WinAnsiFont = main);
+  end;
+
+begin
+  // the Latin A is not in the Arabic face: drawn by the fallback font, which
+  // must not stay selected for the next text
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create;
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.FontFallBackName := TEST_SANS;
+    PDF.UseFontFallBack := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont(ARABIC_FONT, 24, [], PDF_DEFAULT_CHARSET);
+    main := TPdfFontTrueType(PDF.Canvas.Page.Font).WinAnsiFont;
+    DrawUtf8Text(PDF, 40, 650, ARABIC_TEXT + ' A');
+    Check(MainSelected, 'the main font is selected again after the fallback');
+    if FontShaper = nil then
+      Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)')
+    else
+    begin
+      PDF.UseUniscribe := true;
+      DrawUtf8Text(PDF, 40, 600, ARABIC_TEXT + ' A');
+      Check(MainSelected, 'and after shaped text ending on the fallback');
+    end;
+  finally
+    PDF.Free;
+  end;
+end;
+
 procedure TPdfSmokeTests.TestPlainFallback;
 var
   s: RawByteString;
@@ -1602,8 +1646,8 @@ begin
   xobj := Copy(s, i, PosEx('endstream', s, i + 1) - i);
   Check((i > 0) and
         (PosEx('> Tj', xobj) > 0), 'the glyphs in the form stream');
-  CheckEqual(CountOccurrences(' 24 Tf', xobj), 2,
-    'its font and the fallback font selected there');
+  CheckEqual(CountOccurrences(' 24 Tf', xobj), 3,
+    'its font, the fallback font and its font again selected there');
   // the page object, up to its endobj, lists no font
   i := Pos(RawByteString('/Type/Page/'), s);
   Check((i > 0) and

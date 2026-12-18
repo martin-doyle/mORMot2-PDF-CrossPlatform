@@ -6043,7 +6043,7 @@ end;
 function TPdfWrite.AddUnicodeHexText(PW: PWideChar; PWLen: integer; NextLine: boolean;
   Canvas: TPdfCanvas): TPdfWrite;
 var
-  ttf: TPdfFontTrueType;
+  ttf, cur: TPdfFontTrueType;
   shaped: boolean;
 begin
   if PW <> nil then
@@ -6059,6 +6059,15 @@ begin
               AddUnicodeHexTextShaped(PW, PWLen, ttf.WinAnsiFont, NextLine, Canvas);
     if not shaped then
       AddUnicodeHexTextNoUniScribe(PW, ttf, NextLine, Canvas);
+    // a text ending on a fallback glyph left the fallback font selected: the
+    // next text and its measure belong to the caller's font again
+    if ttf <> nil then
+    begin
+      cur := TPdfFontTrueType(Canvas.fPage.fFont);
+      if (cur <> ttf) and
+         (cur.WinAnsiFont <> ttf.WinAnsiFont) then
+        Canvas.SetPdfFont(ttf, Canvas.fPage.FontSize);
+    end;
   end;
   result := self;
 end;

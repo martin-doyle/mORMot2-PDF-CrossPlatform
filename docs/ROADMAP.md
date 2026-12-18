@@ -695,6 +695,11 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed:** after a text that ended on a character of the fallback font,
+  the next text with the same font was drawn in the fallback font - at
+  layer 1 and through the TCanvas bridge and `TGDIPages`, whose unchanged
+  font is not selected again; characters the fallback font lacks came out
+  as `.notdef`. The caller's font is selected again after each text
 - **Fixed:** a tagged document (`Tagged`, which claims PDF/UA-1) without a
   PDF/A level drew `.notdef` for a character neither the font nor the
   fallback font has; ISO 14289-1 7.21.8 forbids it as PDF/A does. It raises

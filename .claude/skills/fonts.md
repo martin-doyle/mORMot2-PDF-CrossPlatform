@@ -606,6 +606,11 @@ AddHex4(fnt.GlyphCode(Glyph))             — the code of the face drawing it
 XObject's canvas has a page of its own, the document's canvas none before
 the first `AddPage` - never choose the fallback font through
 `TPdfDocument.Canvas` (`TestFormFallback`).
+**The caller's font is selected again** at the end of
+`AddUnicodeHexText` when a text ends in the fallback face (its own Unicode
+twin needs no `Tf`): the next text and its measure belong to the font the
+caller chose, and the bridge's `SyncFont`, which skips an unchanged font,
+relies on it (`TestFallbackFontRestored`).
 **A WinAnsi character the face lacks takes this path too:**
 `AddUnicodeHexTextNoUniScribe` writes WinAnsi
 text as a `(...)` string in the simple font only while
