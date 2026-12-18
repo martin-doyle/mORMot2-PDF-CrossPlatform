@@ -13322,15 +13322,52 @@ end;
 
 { TPdfImage }
 
+type
+  /// the lookup string of an /Indexed color space, written as hex
+  // - a string of the file: encrypted with the document (ISO 32000-1 7.6.2)
+  TPdfPaletteHex = class(TPdfObject)
+  protected
+    fPalette: RawByteString;
+    procedure InternalWriteTo(W: TPdfWrite); override;
+  end;
+
+procedure TPdfPaletteHex.InternalWriteTo(W: TPdfWrite);
+var
+  {$ifdef USE_PDFSECURITY}
+  enc: RawByteString;
+  {$endif USE_PDFSECURITY}
+  i: PtrInt;
+begin
+  {$ifdef USE_PDFSECURITY}
+  if W.fDoc.fEncryption <> nil then
+  begin
+    SetLength(enc, W.fDoc.fEncryption.GetEncryptedSize(length(fPalette)));
+    W.fDoc.fEncryption.EncodeBuffer(pointer(fPalette)^, pointer(enc)^,
+      length(fPalette));
+    W.Add('<').AddHex(enc).Add('>');
+    exit;
+  end;
+  {$endif USE_PDFSECURITY}
+  // '<rrggbb rrggbb ... >', each entry followed by a space
+  W.Add('<');
+  for i := 1 to length(fPalette) do
+  begin
+    W.Add(HexChars[ord(fPalette[i]) shr 4]).
+      Add(HexChars[ord(fPalette[i]) and $F]);
+    if i mod 3 = 0 then
+      W.Add(' ');
+  end;
+  W.Add('>');
+end;
+
 
 constructor TPdfImage.CreatePixels(aDoc: TPdfDocument;
   const aPixels: TPdfImagePixels; DontAddToFXref: boolean);
 var
-  pal: PdfString;
+  pal: TPdfPaletteHex;
   ca: TPdfArray;
   row: PAnsiChar;
-  y, i: integer;
-  P: PAnsiChar;
+  y: integer;
 begin
   CheckPixels(aPixels);
   inherited Create(aDoc, DontAddToFXref);
@@ -13341,28 +13378,13 @@ begin
   row := aPixels.Data;
   if aPixels.Format = ipfIndexed8 then
   begin
-    // '<rrggbb rrggbb ... >', each entry followed by a space
-    SetLength(pal, 7 * 256 + 2);
-    P := pointer(pal);
-    P^ := '<';
-    inc(P);
-    for i := 0 to 767 do
-    begin
-      P[0] := HexChars[ord(aPixels.Palette[i + 1]) shr 4];
-      P[1] := HexChars[ord(aPixels.Palette[i + 1]) and $F];
-      inc(P, 2);
-      if i mod 3 = 2 then
-      begin
-        P^ := ' ';
-        inc(P);
-      end;
-    end;
-    P^ := '>';
+    pal := TPdfPaletteHex.Create;
+    pal.fPalette := aPixels.Palette;
     ca := TPdfArray.Create(nil);
     ca.AddItem(TPdfName.Create('Indexed'));
     ca.AddItem(TPdfName.Create('DeviceRGB'));
     ca.AddItem(TPdfNumber.Create(255));
-    ca.AddItem(TPdfRawText.Create(pal));
+    ca.AddItem(pal);
     fAttributes.AddItem('ColorSpace', ca);
     for y := 0 to fPixelHeight - 1 do
     begin

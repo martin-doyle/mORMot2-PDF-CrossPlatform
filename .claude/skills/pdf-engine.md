@@ -969,6 +969,10 @@ inside a content stream is not encrypted on its own - the stream is, as a
 whole - so `AddUnicodeHex` and `AddEscape` never encrypt; `AddEscapeContent`
 does, for an object's string. With RC4 every string of one object starts
 its key stream again (`TestEncryptedUnicodeString` relies on it).
+The lookup string of an `/Indexed` image is such a string (`TPdfPaletteHex`,
+hex; `PaletteEncrypted`): a `TPdfRawText` is written as it is, never
+encrypted, so it must hold no string that needs encrypting; its only
+strings are the `/ID` of the trailer, which stays in clear (7.6.1).
 
 ---
 

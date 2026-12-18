@@ -652,6 +652,11 @@ v0.10.0 (2026-09-30).
   quarter of its box: it passed the centre and the radii where
   `TPdfCanvas.Ellipse` takes the corner and the size. It fills the box now,
   as `Rectangle` with the same corners does
+- **Fixed:** the palette of an 8-bit palette image (`/Indexed`: a palette
+  `TBitmap`, a gray LCL bitmap, `ipfIndexed8`) was written in clear in an
+  encrypted document, beside its encrypted pixels, though the file's
+  strings are decrypted before use (ISO 32000-1 7.6.2). It is encrypted
+  with the document now
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

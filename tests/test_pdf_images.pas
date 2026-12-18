@@ -53,6 +53,10 @@ type
   published
     procedure PixelFormats;
     procedure PixelReuse;
+    {$ifndef NO_USE_PDFSECURITY}
+    /// the palette of an /Indexed image is encrypted with the document
+    procedure PaletteEncrypted;
+    {$endif NO_USE_PDFSECURITY}
     procedure PixelChecks;
     procedure JpegData;
     procedure FormFonts;
@@ -313,6 +317,76 @@ begin
   CheckEqual(CountOccurrences('/Mask[10 10 20 20 200 200]', txt), 1, 'the color key');
   CheckGolden('images_raw', pdf);
 end;
+
+{$ifndef NO_USE_PDFSECURITY}
+procedure TPdfImageRawTests.PaletteEncrypted;
+var
+  doc: TPdfDocument;
+  buf, pdf, lut: RawByteString;
+  px: TPdfImagePixels;
+  b: TPdfBox;
+  p, i: integer;
+  ok: boolean;
+begin
+  doc := TPdfDocument.Create(false, 0, pdfaNone,
+    TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
+  try
+    doc.CompressionMethod := cmNone;
+    doc.StandardFontsReplace := true;
+    doc.AddPage;
+    px := RawPixels(ipfIndexed8, buf);
+    b := Box(40, 700, RAW_W * 10, RAW_H * 10);
+    doc.CreateOrGetImage(px, @b);
+    pdf := SaveToString(doc);
+  finally
+    doc.Free;
+  end;
+  Check(PosEx('00070E 151C23', pdf) = 0, 'no plain palette');
+  p := PosEx('/Indexed/DeviceRGB 255 <', pdf);
+  if CheckFailed(p > 0, 'the color space') then
+    exit;
+  inc(p, length('/Indexed/DeviceRGB 255 <'));
+  i := PosEx('>', pdf, p);
+  lut := HexToBin(copy(pdf, p, i - p)); // empty if it holds no plain hex
+  p := i;
+  CheckEqual(length(lut), 768, 'the 768 bytes, encrypted as one string');
+  // RC4 starts its key stream anew for the pixel stream of the same object:
+  // its pixels 0..11 give the stream that decrypts the first palette bytes
+  p := PosEx('stream', pdf, p);
+  if CheckFailed(p > 0, 'the pixel stream') then
+    exit;
+  inc(p, length('stream'));
+  if pdf[p] = #13 then
+    inc(p);
+  inc(p); // the line feed
+  ok := length(lut) = 768;
+  if ok then
+    for i := 0 to RAW_W * RAW_H - 1 do
+      if ord(lut[i + 1]) xor ord(pdf[p + i]) xor i <> (i * 7) and 255 then
+        ok := false;
+  Check(ok, 'the palette decrypts with the key of its image');
+  // AES: the IV and the padded 768 bytes, 800 in all
+  doc := TPdfDocument.Create(false, 0, pdfaNone,
+    TPdfEncryption.New(elAES_128, '', 'owner', PDF_PERMISSION_ALL));
+  try
+    doc.CompressionMethod := cmNone;
+    doc.StandardFontsReplace := true;
+    doc.AddPage;
+    px := RawPixels(ipfIndexed8, buf);
+    doc.CreateOrGetImage(px, @b);
+    pdf := SaveToString(doc);
+  finally
+    doc.Free;
+  end;
+  Check(PosEx('00070E 151C23', pdf) = 0, 'no plain palette with AES');
+  p := PosEx('/Indexed/DeviceRGB 255 <', pdf);
+  if CheckFailed(p > 0, 'the AES color space') then
+    exit;
+  inc(p, length('/Indexed/DeviceRGB 255 <'));
+  i := PosEx('>', pdf, p);
+  CheckEqual(length(HexToBin(copy(pdf, p, i - p))), 800, 'IV and padded palette');
+end;
+{$endif NO_USE_PDFSECURITY}
 
 procedure TPdfImageRawTests.PixelReuse;
 var
