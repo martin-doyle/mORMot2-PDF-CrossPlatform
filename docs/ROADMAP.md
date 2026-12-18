@@ -695,6 +695,11 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed (Linux, macOS):** a symbol font with a Unicode platform cmap
+  beside its (3,0) one, holding the symbol codes U+F0xx only, got the
+  `.notdef` width in `/Widths` for its bytes: the FreeType backend looked
+  them up in that cmap. It reads the (3,0) cmap now where the engine
+  takes its glyphs from it: format 4, no (3,1) beside it
 - **Fixed (Linux, macOS):** a glyph whose outline FreeType refuses was
   measured 0 by the FreeType backend - the width `/Widths` is built from -
   and got no advance by glyph index, though its `hmtx` states the advance

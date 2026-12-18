@@ -1483,19 +1483,22 @@ end;
 
 procedure TPdfCrossPlatTests.TestTestFontFiles;
 const
-  FILES: array[0..11] of TFileName = (
+  FILES: array[0..12] of TFileName = (
     'mORMotTestSans-Regular.ttf', 'mORMotTestArabic-Regular.ttf',
     'mORMotTestCJK-Regular.otf', 'mORMotTestSymbol-Regular.ttf',
     'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
     'mORMotTestCJKGlyf-Regular.ttf', 'mORMotTestUnicodeOnly-Regular.ttf',
     'mORMotTestFormat12-Regular.ttf', 'mORMotTestMono-Regular.ttf',
+    'mORMotTestSymbolUni-Regular.ttf',
+    // the collection last: the check after the loop reads its data
     'mORMotTestCollection.ttc', 'mORMotTestCollection.ttc');
-  FACES: array[0..11] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-  FAMILIES: array[0..11] of RawUtf8 = (
+  FACES: array[0..12] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  FAMILIES: array[0..12] of RawUtf8 = (
     'mORMot Test Sans', 'mORMot Test Arabic', 'mORMot Test CJK',
     'mORMot Test Symbol', 'mORMot Test Symbol Low', 'mORMot Test Symbol F2',
     'mORMot Test CJK Glyf', 'mORMot Test Unicode Only', 'mORMot Test Format12',
-    'mORMot Test Mono', 'mORMot Test TTC A', 'mORMot Test TTC B');
+    'mORMot Test Mono', 'mORMot Test Symbol Uni', 'mORMot Test TTC A',
+    'mORMot Test TTC B');
 var
   data: RawByteString;
   i: PtrInt;
@@ -1635,13 +1638,14 @@ const
   // glyph indexes 32, 65, 97 the codes would give 434, 281 and 350
   SAMPLE: array[0..2] of AnsiChar = (' ', 'A', 'a');
   ADVANCE: array[0..2] of integer = (260, 639, 561);
-  // the cmap at U+F020-F07E, as Wingdings has it, at U+F220-F27E, and at
-  // U+0020-007E
-  FILES: array[0..2] of TFileName = (
+  // the cmap at U+F020-F07E, as Wingdings has it, at U+F220-F27E, at
+  // U+0020-007E, and at U+F020-F07E with a (0,3) copy beside the (3,0) one
+  FILES: array[0..3] of TFileName = (
     'mORMotTestSymbol-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
-    'mORMotTestSymbolLow-Regular.ttf');
-  FAMILIES: array[0..2] of RawUtf8 = (
-    'mORMot Test Symbol', 'mORMot Test Symbol F2', 'mORMot Test Symbol Low');
+    'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolUni-Regular.ttf');
+  FAMILIES: array[0..3] of RawUtf8 = (
+    'mORMot Test Symbol', 'mORMot Test Symbol F2', 'mORMot Test Symbol Low',
+    'mORMot Test Symbol Uni');
 var
   data: RawByteString;
   req: TFontRequest;
@@ -1649,8 +1653,8 @@ var
   abc: TFontCharAbcArray;
   i, n: PtrInt;
 begin
-  // a symbol font maps the bytes in its (3,0) cmap; FreeType selects no
-  // charmap for such a face by itself
+  // a symbol font maps the bytes in its (3,0) cmap, whichever charmap
+  // FreeType selects for such a face by itself
   FillChar(req, SizeOf(req), 0);
   req.Height := -1000;
   req.Weight := 400;

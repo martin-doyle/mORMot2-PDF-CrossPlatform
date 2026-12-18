@@ -386,11 +386,19 @@ face of another OS is skipped silently. The golden cases `cjk_system` and
 `mORMot Test CJK Glyf` - TrueType outlines, so FontSub subsets it on
 Windows, where the CFF of Test CJK is embedded whole.
 
-**Symbol faces.** A face whose only cmap is (3,0) (Wingdings, the test
-symbol fonts) gets no charmap from FreeType, and `FT_Load_Char` then reads
-a code as a glyph index. `CreateFace` selects `FT_ENCODING_MS_SYMBOL` for
-it (`TFreeTypeFont.IsSymbol`), and `GetCharAbcWidths` looks a byte up at
-U+00xx, then U+F0xx, F1xx and F2xx (`FT_Get_Char_Index`) - the ranges ISO
+**Symbol faces.** A face whose only cmap is (3,0) (Wingdings; of the test
+fonts all symbol ones but `mORMot Test Symbol Uni`) gets no charmap from
+FreeType, and `FT_Load_Char` then reads a code as a glyph index. `CreateFace` selects `FT_ENCODING_MS_SYMBOL` for
+it (`TFreeTypeFont.IsSymbol`). A symbol face with a Unicode platform cmap
+beside its (3,0) one gets that one selected; `mORMot Test Symbol Uni`,
+whose (0,3) cmap holds U+F020-F07E only, was measured `.notdef` for its
+bytes (`TestRegisteredSymbol`). So `CreateFace` looks in
+`FT_FaceRec.charmaps` for the (3,0) cmap the engine's `TPdfTtf.LoadCmap`
+takes its glyphs from - the last one, of format 4, no (3,1) beside it
+(`TFreeTypeFont.SymbolMap`) - and `GetCharAbcWidths` selects it for its
+lookups only: the shaper (`hb_ft_font_create`) keeps the charmap FreeType
+chose. `GetCharAbcWidths` looks a byte up at U+00xx, then U+F0xx, F1xx
+and F2xx (`FT_Get_Char_Index`) - the ranges ISO
 32000-1 9.6.6.4 lets a PDF viewer look in. On Windows `GetGlyphIndicesA`
 maps a symbol font's bytes in F0xx-F2xx but found no glyph for a cmap at
 00xx (`mORMot Test Symbol Low`: `TestRegisteredSymbol` measured `.notdef`
