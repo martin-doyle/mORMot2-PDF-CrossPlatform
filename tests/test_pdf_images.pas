@@ -3846,6 +3846,8 @@ begin
         [kind, SCALE[s], VIEW[s]]));
       txt := ClipBoxEmf(kind, SCALE[s], VIEW[s]);
       paths := PaintedPaths(txt);
+      // a clip path ends with its painting operator, not with Q (8.5.4)
+      Check(PosEx(#10'W'#10'Q'#10, txt) = 0, msg + ': W then Q');
       if CheckFailed(length(paths) > 0, msg) then
         continue;
       poly := PathBox(paths[0]);
@@ -4751,7 +4753,7 @@ procedure TPdfImageGoldenTests.MetaFileClipBoxes;
 var
   i: integer;
 begin
-  for i := 1 to 45 do
+  for i := 1 to 66 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

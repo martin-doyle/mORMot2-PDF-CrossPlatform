@@ -4644,20 +4644,6 @@ begin
         if hscale <> 100 then
           fCanvas.SetHorizontalScaling(100); // reset horizontal scaling
     end;
-    if not fCanvas.fNewPath then
-    begin
-      if clipped then
-        if not fDC[fDCIndex].ClipRgnNull then
-        begin
-          clip := GetClipRect;
-          fCanvas.GSave;
-          fCanvas.Rectangle(
-            clip.Left, clip.Top, clip.Width, clip.Height);
-          fCanvas.Clip;
-          fCanvas.GRestore;
-          fCanvas.NewPath;
-        end;
-    end;
     if (fDC[fDCIndex].Font.align and TA_UPDATECP) = TA_UPDATECP then
     begin
       fDC[fDCIndex].position.X := posi.X + trunc(ww);

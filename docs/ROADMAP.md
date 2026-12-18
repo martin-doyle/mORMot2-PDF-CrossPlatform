@@ -661,6 +661,10 @@ v0.10.0 (2026-09-30).
   at all, or a `TTableLayout` without `ColumnAligns` - wrote past the end
   of its alignment array; the columns without one are left-aligned now, as
   documented
+- **Fixed:** EMF text clipped to its box under a clip region
+  (`IntersectClipRect`, `SelectClipRgn`) ended with `q ... re W Q n`, a
+  clip path closed by `Q` instead of its painting operator (ISO 32000-1
+  8.5.4), with no effect on the clip; it is no longer written
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 
