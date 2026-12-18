@@ -60,6 +60,8 @@ type
     {$ifdef FPC}
     /// PrintReport without an LCL printer backend raises EPdfReport
     procedure TestPrintWithoutPrinter;
+    /// PrintReport calls Abort, not EndDoc, when a page raises
+    procedure TestPrintAbortsOnError;
     {$endif FPC}
     /// BeginTable with fewer alignments than columns: the rest left-aligned
     procedure TestTableFewerAligns;
@@ -1308,6 +1310,58 @@ begin
     end;
     Check(raised, 'EPdfReport for a range beyond the last page');
   finally
+    Report.Free;
+  end;
+end;
+
+type
+  // counts how the jobs end
+  TEndDocPrinter = class(TPrinter)
+  protected
+    procedure DoEndDoc(aAborted: boolean); override;
+  public
+    EndDocs, Aborted: integer;
+  end;
+
+procedure TEndDocPrinter.DoEndDoc(aAborted: boolean);
+begin
+  inc(EndDocs);
+  if aAborted then
+    inc(Aborted);
+end;
+
+procedure TReportTests.TestPrintAbortsOnError;
+var
+  Report: TGDIPages;
+  fake: TEndDocPrinter;
+  raised: boolean;
+begin
+  if Printer <> nil then
+  begin
+    Check(true, 'SKIP: a printer backend is linked');
+    exit;
+  end;
+  Report := TGDIPages.Create(nil);
+  fake := TEndDocPrinter.Create;
+  try
+    Report.NewPage;
+    Report.DrawText(0, Report.CurrentY, 'Page');
+    Report.EndDoc;
+    fake.RawMode := true; // its Canvas raises EPrinter: a page that fails
+    Printer := fake;
+    raised := false;
+    try
+      PrintReport(Report);
+    except
+      on EPrinter do
+        raised := true;
+    end;
+    Check(raised, 'the error of the page reaches the caller');
+    CheckEqual(fake.EndDocs, 1, 'the job ended once');
+    CheckEqual(fake.Aborted, 1, 'ended as aborted');
+  finally
+    Printer := nil;
+    fake.Free;
     Report.Free;
   end;
 end;

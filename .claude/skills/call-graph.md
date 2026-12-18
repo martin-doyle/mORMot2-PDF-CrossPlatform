@@ -341,6 +341,7 @@ PrintReport(Report, From = 0, To_ = all)        (mormot.pdf.report.preview)
   │  for PageIndex := From to To_ do
   │    Printer.NewPage  (except first page)
   │    TGDIPages.RenderPageToCanvas(Printer.Canvas, PageIndex, PageWidth, PageHeight)   ← SourceDPI=0
+  │  a page raises → Printer.Abort instead of EndDoc, the exception re-raised
   └─ Printer.EndDoc
 ```
 

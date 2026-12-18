@@ -50,6 +50,8 @@ procedure ShowReportPreview(Report: TGDIPages);
 // them all
 // - the program links the LCL's printer backend, the osprinters unit of the
 // package Printer4Lazarus: without it, Printer is nil and this raises EPdfReport
+// - a page that raises ends the job with Printer.Abort, not EndDoc, and the
+// exception reaches the caller
 procedure PrintReport(Report: TGDIPages; From: integer = 0;
   To_: integer = MaxInt);
 
@@ -456,9 +458,17 @@ begin
       Report.RenderPageToCanvas(Printer.Canvas, i, Printer.PageWidth,
         Printer.PageHeight);
     end;
-  finally
-    Printer.EndDoc;
+  except
+    // EndDoc would end the job as complete, Abort ends it as aborted; the
+    // error of the page, not one of Abort, reaches the caller
+    if Printer.Printing then
+      try
+        Printer.Abort;
+      except
+      end;
+    raise;
   end;
+  Printer.EndDoc;
 end;
 
 end.

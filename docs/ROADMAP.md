@@ -683,6 +683,9 @@ v0.10.0 (2026-09-30).
   `osprinters` unit of the package `Printer4Lazarus`, which neither GUI
   demo linked - ended in an access violation on a nil `Printer`. It raises
   `EPdfReport` with that hint now, and both demos link the backend
+- **Fixed:** `PrintReport` ended the print job as complete (`EndDoc`)
+  when a page raised. It calls `Printer.Abort` instead now and passes the
+  exception on
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 
