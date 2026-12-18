@@ -2104,6 +2104,8 @@ type
     // after it in a text render mode
     fPathText: TPdfStream;
     fPathTextBuf: RawByteString;
+    // the reference device of the header: MM_ISOTROPIC starts from it
+    fDevicePx, fDeviceMm: TSize;
   public
     constructor Create(ACanvas: TPdfCanvas);
     procedure SaveDC;
@@ -2137,6 +2139,8 @@ type
     // EMR_EXTTEXTOUTA/W between EMR_BEGINPATH and EMR_ENDPATH
     procedure PathTextOut(var R: TEMRExtTextOut);
     procedure ScaleMatrix(Custom: PXForm; iMode: integer);
+    // the extents of a record, or of EMR_SETMAPMODE (Mode <> 0)
+    procedure SetExtents(Window: boolean; const Size: TSize; Mode: integer = 0);
     procedure HandleComment(Kind: TPdfGdiComment; P: PAnsiChar; Len: integer);
     procedure CreateFont(ALogFont: PEMRExtCreateFontIndirect);
     // Source as the reference DC selects it: its pitch and metrics
@@ -2230,6 +2234,8 @@ begin
     EMR_HEADER:
       begin
         SetLength(E.fObj, PEnhMetaHeader(R)^.nHandles);
+        E.fDevicePx := PEnhMetaHeader(R)^.szlDevice;
+        E.fDeviceMm := PEnhMetaHeader(R)^.szlMillimeters;
         st^.WinOrg.X := 0;
         st^.WinOrg.Y := 0;
         st^.ViewOrg.X := 0;
@@ -2246,11 +2252,11 @@ begin
         E.SelectObjectFromIndex(integer(cardinal($80000000) or SYSTEM_FONT));
       end;
     EMR_SETWINDOWEXTEX:
-      st^.WinSize := PEMRSetWindowExtEx(R)^.szlExtent;
+      E.SetExtents(true, PEMRSetWindowExtEx(R)^.szlExtent);
     EMR_SETWINDOWORGEX:
       st^.WinOrg := PEMRSetWindowOrgEx(R)^.ptlOrigin;
     EMR_SETVIEWPORTEXTEX:
-      st^.ViewSize := PEMRSetViewPortExtEx(R)^.szlExtent;
+      E.SetExtents(false, PEMRSetViewPortExtEx(R)^.szlExtent);
     EMR_SETVIEWPORTORGEX:
       st^.ViewOrg := PEMRSetViewPortOrgEx(R)^.ptlOrigin;
     EMR_SETBKMODE:
@@ -2853,7 +2859,7 @@ begin
     EMR_INTERSECTCLIPRECT:
       E.IntersectClip(TRect(PEMRIntersectClipRect(R)^.rclClip));
     EMR_SETMAPMODE:
-      st^.MappingMode := PEMRSetMapMode(R)^.iMode;
+      E.SetExtents(false, st^.ViewSize, PEMRSetMapMode(R)^.iMode);
     EMR_BEGINPATH:
       begin
         E.fCanvas.NewPath;
@@ -3018,7 +3024,7 @@ begin
     A.fKerningHScaleTop := KerningHScaleTop;
     if (TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch.X <= 0) or
        (TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch.Y <= 0) then
-      // caching for major speedup; MM_ISOTROPIC divides by both
+      // caching for major speedup; the metric map modes scale by both
       TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch := CurrentPrinterRes;
     A.fPrinterPxPerInch := TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch;
     Int64(E.fDC[0].WinSize) := PInt64(@R.Right)^;
@@ -3577,11 +3583,75 @@ begin
   inc(fDCIndex);
 end;
 
+procedure TPdfEnum.SetExtents(Window: boolean; const Size: TSize; Mode: integer);
+var
+  st: ^TPdfEnumState;
+  c: integer;
+  win, view: TSize;
+begin
+  // the playback of GDI, measured by MetaFileIsotropic
+  st := @fDC[fDCIndex];
+  win := st^.WinSize;
+  view := st^.ViewSize;
+  if Mode <> 0 then
+  begin
+    if Mode = st^.MappingMode then
+      exit;
+    if (Mode = MM_ISOTROPIC) and
+       (fDevicePx.cx > 0) and
+       (fDevicePx.cy > 0) then
+    begin
+      // it starts from MM_LOMETRIC on the reference device
+      st^.WinSize.cx := fDeviceMm.cx * 10;
+      st^.WinSize.cy := fDeviceMm.cy * 10;
+      st^.ViewSize.cx := fDevicePx.cx;
+      st^.ViewSize.cy := -fDevicePx.cy;
+    end;
+    st^.MappingMode := Mode;
+  end
+  else if (Size.cx = 0) or
+          (Size.cy = 0) then
+    exit // refused, the mapping stays
+  else if Window then
+    st^.WinSize := Size
+  else
+    st^.ViewSize := Size;
+  if (st^.MappingMode <> MM_ISOTROPIC) or
+     (st^.WinSize.cx = 0) or
+     (st^.WinSize.cy = 0) then
+    exit;
+  // one unit as wide as high: the viewport extent of the larger ratio shrinks
+  // and stays so; the rounded height decides, an equal one keeps both
+  c := MulDiv(abs(st^.ViewSize.cx), abs(st^.WinSize.cy), abs(st^.WinSize.cx));
+  if c <= 0 then // shrunk to nothing, or an overflow: the mapping stays
+  begin
+    st^.WinSize := win;
+    st^.ViewSize := view;
+  end
+  else if c < abs(st^.ViewSize.cy) then
+  begin
+    if st^.ViewSize.cy < 0 then
+      c := -c;
+    st^.ViewSize.cy := c;
+  end
+  else if c > abs(st^.ViewSize.cy) then
+  begin
+    c := MulDiv(abs(st^.ViewSize.cy), abs(st^.WinSize.cx), abs(st^.WinSize.cy));
+    if c <= 0 then
+    begin
+      st^.WinSize := win;
+      st^.ViewSize := view;
+      exit;
+    end;
+    if st^.ViewSize.cx < 0 then
+      c := -c;
+    st^.ViewSize.cx := c;
+  end;
+end;
+
 procedure TPdfEnum.ScaleMatrix(Custom: PXForm; iMode: integer);
 var
   xf: XForm;
-  xdim, ydim: single;
-  mx, my: integer;
 begin
   fCanvas.fViewSize := fDC[fDCIndex].ViewSize;
   fCanvas.fViewOrg := fDC[fDCIndex].ViewOrg;
@@ -3630,39 +3700,9 @@ begin
         fCanvas.fWinSize.cx := MulDiv(14400, fDC[fDCIndex].WinSize.cx, 254);
         fCanvas.fWinSize.cy := MulDiv(14400, fDC[fDCIndex].WinSize.cy, 254);
       end;
-    MM_ISOTROPIC:
-      begin
-        fCanvas.fViewSize.cx := fCanvas.fPrinterPxPerInch.X;
-        fCanvas.fViewSize.cy := -fCanvas.fPrinterPxPerInch.Y;
-        fCanvas.fWinSize.cx := fDC[fDCIndex].WinSize.cx * 10;
-        fCanvas.fWinSize.cy := fDC[fDCIndex].WinSize.cy * 10;
-        xdim := abs(fCanvas.fViewSize.cx * fDC[fDCIndex].WinSize.cx /
-          (fCanvas.fPrinterPxPerInch.X * fCanvas.fWinSize.cx));
-        ydim := abs(fCanvas.fViewSize.cy * fDC[fDCIndex].WinSize.cy /
-          (fCanvas.fPrinterPxPerInch.Y * fCanvas.fWinSize.cy));
-        if xdim > ydim then
-        begin
-          if fCanvas.fViewSize.cx >= 0 then
-            mx := 1
-          else
-            mx := -1;
-          fCanvas.fViewSize.cx := trunc(fCanvas.fViewSize.cx * ydim / xdim + 0.5);
-          if fCanvas.fViewSize.cx = 0 then
-            fCanvas.fViewSize.cx := mx;
-        end
-        else
-        begin
-          if fCanvas.fViewSize.cy >= 0 then
-            my := 1
-          else
-            my := -1;
-          fCanvas.fViewSize.cy := trunc(fCanvas.fViewSize.cy * xdim / ydim + 0.5);
-          if fCanvas.fViewSize.cy = 0 then
-            fCanvas.fViewSize.cy := my;
-        end;
-      end;
+    MM_ISOTROPIC,
     MM_ANISOTROPIC:
-      ;  // TBD
+      ; // the recorded extents, SetExtents made MM_ISOTROPIC ones isotropic
   end;
   if fCanvas.fWinSize.cx = 0 then // avoid EZeroDivide
     fCanvas.fFactorX := 1.0

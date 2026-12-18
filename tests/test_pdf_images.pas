@@ -121,6 +121,9 @@ type
     // exclusive for the fills, the corners of EMR_ROUNDRECT mapped
     procedure MetaFileBoxes;
     procedure MetaFileClipBoxes;
+    /// MM_ISOTROPIC maps as GDI does: the recorded extents, the larger ratio
+    // shrunk to the smaller, each sign kept
+    procedure MetaFileIsotropic;
     procedure MetaFileWorldBoxes;
     procedure MetaFileBitmapBounds;
     /// a bitmap after an empty clip region is clipped by a valid empty path
@@ -3552,18 +3555,16 @@ var
   auto, zero: RawUtf8;
   raised: boolean;
 begin
-  { MM_ISOTROPIC divides by the printer resolution: one of 0 - a printer DC
-    that failed - was kept, as only its X was checked }
+  { the metric map modes scale by the printer resolution: one of 0 - a
+    printer DC that failed - was kept, as only its X was checked }
   mf := TMetaFile.Create;
   try
     mf.Width := 400;
     mf.Height := 400;
     mc := TMetaFileCanvas.Create(mf, 0);
     try
-      SetMapMode(mc.Handle, MM_ISOTROPIC);
-      SetWindowExtEx(mc.Handle, 1000, 1000, nil);
-      SetViewportExtEx(mc.Handle, 300, 300, nil);
-      Windows.Rectangle(mc.Handle, 100, 100, 600, 400);
+      SetMapMode(mc.Handle, MM_LOMETRIC);
+      Windows.Rectangle(mc.Handle, 100, -100, 600, -400);
     finally
       mc.Free;
     end;
@@ -3880,6 +3881,214 @@ begin
               SameBox(clip, poly) and
               ClipHolds(txt, at, paint), msg);
     end;
+end;
+
+const
+  // the steps of MetaFileIsotropic: SetMapMode, SetWindowExtEx,
+  // SetViewportExtEx, SetViewportOrgEx, SaveDC, RestoreDC; 0 ends
+  ISO_MAP = 1;
+  ISO_WIN = 2;
+  ISO_VIEW = 3;
+  ISO_ORG = 4;
+  ISO_SAVE = 5;
+  ISO_RESTORE = 6;
+  ISO_STEPS: array[0..14, 0..5, 0..2] of integer = (
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 300),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 600, 300),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, -300),
+     (ISO_ORG, 0, 300), (0, 0, 0), (0, 0, 0)),
+    // the rounded height decides: 4 * 3 / 9 rounds to 1, both kept
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 9, 3), (ISO_VIEW, 4, 1),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    // the viewport made isotropic stays so for the next window
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_WIN, 1000, 2000), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_SAVE, 0, 0), (ISO_RESTORE, 0, 0), (ISO_WIN, 1000, 2000)),
+    // a zero extent is refused
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_WIN, 0, 1000), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_VIEW, 0, 300), (0, 0, 0), (0, 0, 0)),
+    // no extents: those of MM_LOMETRIC on the reference device
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_ORG, 0, 300), (0, 0, 0),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    // set again: no new start
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_MAP, MM_ISOTROPIC, 0), (0, 0, 0), (0, 0, 0)),
+    // set after MM_ANISOTROPIC: the start of MM_LOMETRIC again
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_MAP, MM_ANISOTROPIC, 0), (ISO_MAP, MM_ISOTROPIC, 0), (ISO_ORG, 0, 300)),
+    // RestoreDC brings back the extents before SaveDC
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 300),
+     (ISO_SAVE, 0, 0), (ISO_WIN, 1000, 2000), (ISO_RESTORE, 0, 0)),
+    // the width shrinks, its sign kept
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, -1000, 1000), (ISO_VIEW, -600, 300),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    // a height shrunk to 0: the mapping before stays
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 300),
+     (ISO_WIN, 30000, 10), (0, 0, 0), (0, 0, 0)));
+  // the window and viewport extents the playback of GDI keeps; 0: the ones of
+  // MM_LOMETRIC on the reference device
+  ISO_EXPECTED: array[0..14, 0..3] of integer = (
+    (1000, 1000, 300, 300), (1000, 1000, 300, 300), (1000, 1000, 300, 300),
+    (1000, 1000, 300, -300), (9, 3, 4, 1), (1000, 2000, 150, 300),
+    (1000, 2000, 150, 300), (1000, 1000, 300, 300), (1000, 1000, 300, 300),
+    (0, 0, 0, 0), (1000, 1000, 300, 300), (0, 0, 0, 0), (1000, 1000, 300, 300),
+    (-1000, 1000, -300, 300), (1000, 1000, 300, 300));
+
+// the square 100,100,300,300 after the steps of ISO_STEPS[Index], or under
+// MM_ANISOTROPIC with the extents of ISO_EXPECTED[Index] (Ref: the steps)
+function IsoEmf(Index: integer; Ref: TMetaFile = nil): TMetaFile;
+var
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  i: integer;
+  expected: boolean;
+  hdr: TEnhMetaHeader;
+  pts: array[0..3] of TPoint;
+begin
+  expected := Ref <> nil;
+  result := TMetaFile.Create;
+  result.Width := 400;
+  result.Height := 400;
+  mc := TMetaFileCanvas.Create(result, 0);
+  try
+    dc := mc.Handle;
+    for i := 0 to 5 do
+      case ISO_STEPS[Index, i, 0] of
+        ISO_MAP:
+          if expected then
+            SetMapMode(dc, MM_ANISOTROPIC)
+          else
+            SetMapMode(dc, ISO_STEPS[Index, i, 1]);
+        ISO_WIN:
+          if not expected then
+            SetWindowExtEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
+        ISO_VIEW:
+          if not expected then
+            SetViewportExtEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
+        ISO_ORG:
+          SetViewportOrgEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
+        ISO_SAVE:
+          if not expected then
+            SaveDC(dc);
+        ISO_RESTORE:
+          if not expected then
+            RestoreDC(dc, -1);
+      end;
+    if expected then
+      if ISO_EXPECTED[Index, 0] = 0 then
+      begin
+        // the reference device of the header of the steps
+        FillChar(hdr, SizeOf(hdr), 0);
+        GetEnhMetaFileHeader(Ref.Handle, SizeOf(hdr), @hdr);
+        SetWindowExtEx(dc, hdr.szlMillimeters.cx * 10, hdr.szlMillimeters.cy * 10, nil);
+        SetViewportExtEx(dc, hdr.szlDevice.cx, -hdr.szlDevice.cy, nil);
+      end
+      else
+      begin
+        SetWindowExtEx(dc, ISO_EXPECTED[Index, 0], ISO_EXPECTED[Index, 1], nil);
+        SetViewportExtEx(dc, ISO_EXPECTED[Index, 2], ISO_EXPECTED[Index, 3], nil);
+      end;
+    // a polygon, not Rectangle: the recording DC keeps the viewport asked for,
+    // and records a rectangle one of its device pixels inside
+    pts[0] := Point(100, 100);
+    pts[1] := Point(300, 100);
+    pts[2] := Point(300, 300);
+    pts[3] := Point(100, 300);
+    Windows.Polygon(dc, pts, 4);
+  finally
+    mc.Free;
+  end;
+end;
+
+// the box of the pixels GDI itself draws, playing Mf on 400 x 400
+function PlayedBox(Mf: TMetaFile): TRect;
+var
+  mem: HDC;
+  bmp, old: HBITMAP;
+  bi: TBitmapInfo;
+  bits: PCardinalArray;
+  r: Windows.TRect;
+  x, y: integer;
+begin
+  result := Rect(MaxInt, MaxInt, -1, -1);
+  FillChar(bi, SizeOf(bi), 0);
+  bi.bmiHeader.biSize := SizeOf(bi.bmiHeader);
+  bi.bmiHeader.biWidth := 400;
+  bi.bmiHeader.biHeight := -400; // top-down
+  bi.bmiHeader.biPlanes := 1;
+  bi.bmiHeader.biBitCount := 32;
+  mem := CreateCompatibleDC(0);
+  bmp := CreateDIBSection(mem, bi, DIB_RGB_COLORS, pointer(bits), 0, 0);
+  old := SelectObject(mem, bmp);
+  try
+    PatBlt(mem, 0, 0, 400, 400, WHITENESS);
+    r.Left := 0;
+    r.Top := 0;
+    r.Right := 400;
+    r.Bottom := 400;
+    PlayEnhMetaFile(mem, Mf.Handle, r);
+    GdiFlush;
+    for y := 0 to 399 do
+      for x := 0 to 399 do
+        if bits[y * 400 + x] and $ffffff <> $ffffff then
+        begin
+          if x < result.Left then
+            result.Left := x;
+          if y < result.Top then
+            result.Top := y;
+          if x > result.Right then
+            result.Right := x;
+          if y > result.Bottom then
+            result.Bottom := y;
+        end;
+  finally
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileIsotropic;
+var
+  i: integer;
+  mf: array[boolean] of TMetaFile;
+  b: boolean;
+  played: array[boolean] of TRect;
+  iso, ani: TRawUtf8DynArray;
+  msg: string;
+begin
+  for i := 0 to high(ISO_STEPS) do
+  begin
+    mf[false] := IsoEmf(i);
+    mf[true] := IsoEmf(i, mf[false]);
+    try
+      for b := false to true do
+        played[b] := PlayedBox(mf[b]);
+      msg := Utf8ToString(FormatUtf8('case %', [i]));
+      // the oracle: GDI plays the steps with the extents of ISO_EXPECTED
+      Check((played[false].Right >= 0) and
+            (played[false].Left = played[true].Left) and
+            (played[false].Top = played[true].Top) and
+            (played[false].Right = played[true].Right) and
+            (played[false].Bottom = played[true].Bottom),
+            msg + ', GDI playback');
+      iso := PaintedPaths(RenderedEmf(mf[false]));
+      ani := PaintedPaths(RenderedEmf(mf[true]));
+      Check((length(iso) = 1) and
+            (length(ani) = 1) and
+            SameBox(PathBox(iso[0]), PathBox(ani[0])), msg);
+    finally
+      for b := false to true do
+        mf[b].Free;
+    end;
+  end;
 end;
 
 // a polygon on 10..50 and four shapes on the same box under a world scale
@@ -4754,6 +4963,14 @@ var
   i: integer;
 begin
   for i := 1 to 66 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileIsotropic;
+var
+  i: integer;
+begin
+  for i := 1 to 30 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

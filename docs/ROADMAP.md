@@ -671,6 +671,14 @@ v0.10.0 (2026-09-30).
   or, on Delphi Win32, be written with an exponent. Infinity and NaN are
   written as 0 now, a finite value at most as 1e35, with at most 64
   decimals
+- **Fixed:** an EMF in `MM_ISOTROPIC` was mapped with the printer
+  resolution instead of its recorded window and viewport extents: its
+  shapes came out at the wrong size, always mirrored, often off the page.
+  It maps as the playback of GDI does now, which `MetaFileIsotropic`
+  compares with: the recorded extents, the viewport extent of the larger
+  ratio shrunk and kept so for the extents that follow, a zero extent
+  refused, and without extents those of `MM_LOMETRIC` on the reference
+  device
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 
