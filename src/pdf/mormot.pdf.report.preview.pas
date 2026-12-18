@@ -50,6 +50,9 @@ procedure ShowReportPreview(Report: TGDIPages);
 // them all
 // - the program links the LCL's printer backend, the osprinters unit of the
 // package Printer4Lazarus: without it, Printer is nil and this raises EPdfReport
+// - the geometry of each page keeps its aspect on paper (Printer.XDPI and
+// YDPI): one scale fits the page into the printable area, from its top left
+// corner; the orientation is the printer's
 // - a page that raises ends the job with Printer.Abort, not EndDoc, and the
 // exception reaches the caller
 procedure PrintReport(Report: TGDIPages; From: integer = 0;
@@ -438,6 +441,8 @@ end;
 procedure PrintReport(Report: TGDIPages; From, To_: integer);
 var
   i: integer;
+  w, h, dw, dh, xdpi, ydpi: Int64;
+  page: TPageData;
 begin
   // the LCL creates no printer itself: the program links the OS backend
   if Printer = nil then
@@ -455,8 +460,30 @@ begin
     begin
       if i > From then
         Printer.NewPage;
-      Report.RenderPageToCanvas(Printer.Canvas, i, Printer.PageWidth,
-        Printer.PageHeight);
+      // one scale for both axes, as RenderPageToCanvas sizes the fonts by the
+      // height: the page fits the printable area, its aspect kept in inches
+      page := Report.Pages[i];
+      w := page.PageWidth + page.MarginLeft + page.MarginRight;
+      h := page.PageHeight + page.MarginTop + page.MarginBottom;
+      dw := Printer.PageWidth;
+      dh := Printer.PageHeight;
+      xdpi := Printer.XDPI;
+      ydpi := Printer.YDPI;
+      if (xdpi <= 0) or
+         (ydpi <= 0) then
+      begin
+        xdpi := 1;
+        ydpi := 1;
+      end;
+      if (w > 0) and
+         (h > 0) then
+      begin
+        if dw * ydpi * h > dh * xdpi * w then
+          dw := (dh * xdpi * w + (h * ydpi) shr 1) div (h * ydpi)
+        else
+          dh := (dw * ydpi * h + (w * xdpi) shr 1) div (w * xdpi);
+      end;
+      Report.RenderPageToCanvas(Printer.Canvas, i, dw, dh);
     end;
   except
     // EndDoc would end the job as complete, Abort ends it as aborted; the

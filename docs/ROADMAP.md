@@ -686,6 +686,11 @@ v0.10.0 (2026-09-30).
 - **Fixed:** `PrintReport` ended the print job as complete (`EndDoc`)
   when a page raised. It calls `Printer.Abort` instead now and passes the
   exception on
+- **Fixed:** `PrintReport` stretched each page onto the printable area of
+  the printer, each axis on its own, while the fonts follow the height:
+  a page of another aspect than the paper came out distorted. One scale
+  fits the page now, from the top left; its geometry keeps its aspect on
+  paper also where the printer's resolution differs across and down
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

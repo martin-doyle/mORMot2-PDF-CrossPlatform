@@ -530,8 +530,11 @@ All text commands apply `Font.Size := Round(storedSize * FontScale)`. The previe
 passes `DestHeight = fH * fZoom` with `fH` the page height at 96 dpi and no
 `SourceDPI`, so on a 96 dpi canvas `FontScale = fZoom` — fonts scale
 proportionally with zoom. For PDF export (`SourceDPI = PDF.ScreenLogPixels`),
-`FontScale = 1.0` always. `PrintReport` renders each page into
-`Printer.PageWidth` × `Printer.PageHeight`.
+`FontScale = 1.0` always. `PrintReport` renders each page with one scale
+for both axes, in inches (`Printer.XDPI`, `YDPI`) - the largest that fits
+`Printer.PageWidth` × `Printer.PageHeight`, from the top left - since
+`FontScale` follows the height alone; a `DestWidth`/`DestHeight` of
+another aspect distorts the page.
 
 **Through the PDF bridge.** Delphi 7's `TCanvas` drawing methods are
 static, so a call through the `TCanvas` parameter would bypass the bridge.

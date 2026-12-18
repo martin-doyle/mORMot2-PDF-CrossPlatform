@@ -62,6 +62,8 @@ type
     procedure TestPrintWithoutPrinter;
     /// PrintReport calls Abort, not EndDoc, when a page raises
     procedure TestPrintAbortsOnError;
+    /// PrintReport keeps the aspect of the page on a printer of another one
+    procedure TestPrintKeepsAspect;
     {$endif FPC}
     /// BeginTable with fewer alignments than columns: the rest left-aligned
     procedure TestTableFewerAligns;
@@ -1364,6 +1366,142 @@ begin
     fake.Free;
     Report.Free;
   end;
+end;
+
+var
+  // what TBitmapPrinterCanvas draws on
+  PrintBitmap: TBitmap;
+
+type
+  // a printer canvas on the handle of PrintBitmap
+  TBitmapPrinterCanvas = class(TPrinterCanvas)
+  protected
+    procedure CreateHandle; override;
+  end;
+
+  // one printer, the size of PrintBitmap, at XDpi x YDpi
+  TSquarePrinter = class(TPrinter)
+  protected
+    procedure DoEnumPrinters(Lst: TStrings); override;
+    function DoSetPrinter(aName: string): integer; override;
+    function GetXDPI: integer; override;
+    function GetYDPI: integer; override;
+  public
+    XDpi, YDpi: integer;
+  end;
+
+procedure TBitmapPrinterCanvas.CreateHandle;
+begin
+  Handle := PrintBitmap.Canvas.Handle;
+end;
+
+procedure TSquarePrinter.DoEnumPrinters(Lst: TStrings);
+begin
+  Lst.Add('Square');
+end;
+
+function TSquarePrinter.DoSetPrinter(aName: string): integer;
+begin
+  result := Printers.IndexOf(aName);
+end;
+
+function TSquarePrinter.GetXDPI: integer;
+begin
+  result := XDpi;
+end;
+
+function TSquarePrinter.GetYDPI: integer;
+begin
+  result := YDpi;
+end;
+
+// a 20 mm square at 10,10 mm of an A4 page, printed on W x H pixels at
+// XDpi x YDpi: the box of the dark pixels, and the page
+function PrintedSquare(XDpi, YDpi, W, H: integer; out Page: TPageData): TRect;
+var
+  Report: TGDIPages;
+  fake: TSquarePrinter;
+  paper: TPaperRect;
+  x, y: integer;
+  c: cardinal;
+begin
+  result.Left := MaxInt;
+  result.Top := MaxInt;
+  result.Right := -1;
+  result.Bottom := -1;
+  Report := nil;
+  fake := nil;
+  PrintBitmap := nil;
+  try
+    Report := TGDIPages.Create(nil);
+    PrintBitmap := TBitmap.Create;
+    fake := TSquarePrinter.Create;
+    PrintBitmap.SetSize(W, H);
+    PrintBitmap.Canvas.Brush.Color := clWhite;
+    PrintBitmap.Canvas.FillRect(0, 0, W, H);
+    fake.XDpi := XDpi;
+    fake.YDpi := YDpi;
+    fake.CanvasClass := TBitmapPrinterCanvas;
+    FillChar(paper, SizeOf(paper), 0);
+    paper.PhysicalRect.Right := W;
+    paper.PhysicalRect.Bottom := H;
+    paper.WorkRect := paper.PhysicalRect;
+    fake.PaperSize.PaperRect := paper;
+    Printer := fake;
+    Report.NewPage;
+    Report.DrawFilledRect(1000, 1000, 3000, 3000, clBlack);
+    Report.EndDoc;
+    PrintReport(Report);
+    Page := Report.Pages[0];
+    for y := 0 to H - 1 do
+      for x := 0 to W - 1 do
+      begin
+        // dark only: an antialiased edge is no part of the square
+        c := PrintBitmap.Canvas.Pixels[x, y];
+        if (c and $ff) + ((c shr 8) and $ff) + ((c shr 16) and $ff) < 3 * $80 then
+        begin
+          if x < result.Left then
+            result.Left := x;
+          if y < result.Top then
+            result.Top := y;
+          if x > result.Right then
+            result.Right := x;
+          if y > result.Bottom then
+            result.Bottom := y;
+        end;
+      end;
+  finally
+    Printer := nil;
+    fake.Free;
+    PrintBitmap.Free;
+    PrintBitmap := nil;
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestPrintKeepsAspect;
+var
+  box: TRect;
+  page: TPageData;
+  mm: double;
+begin
+  if Printer <> nil then
+  begin
+    Check(true, 'SKIP: a printer backend is linked');
+    exit;
+  end;
+  // A4 in 400 pixels of height: the 297 mm of the page give the scale
+  box := PrintedSquare(96, 96, 400, 400, page);
+  mm := 400 / ((page.PageHeight + page.MarginTop + page.MarginBottom) / 100);
+  Check(Abs(box.Right - box.Left + 1 - 20 * mm) <= 1.5, 'its width');
+  Check(Abs(box.Bottom - box.Top + 1 - 20 * mm) <= 1.5, 'its height');
+  // from the top left: the margins and 10 mm
+  Check((Abs(box.Left - (10 + page.MarginLeft / 100) * mm) <= 1.5) and
+        (Abs(box.Top - (10 + page.MarginTop / 100) * mm) <= 1.5), 'its position');
+  // twice the pixels per inch across: twice as wide in pixels, square on paper
+  box := PrintedSquare(192, 96, 800, 400, page);
+  Check(Abs(box.Right - box.Left + 1 - 40 * mm) <= 2, 'its width at 192 x 96 dpi');
+  Check(Abs(box.Bottom - box.Top + 1 - 20 * mm) <= 1.5, 'its height at 192 x 96 dpi');
 end;
 {$endif FPC}
 
