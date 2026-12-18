@@ -12,6 +12,7 @@ uses
   // mORMot2 UI
   mormot.pdf.report,         // TGDIPages
   mormot.pdf.report.preview, // ShowReportPreview, PrintReport
+  osprinters,                // the LCL's Printer (package Printer4Lazarus)
   server,
   uReport;
 

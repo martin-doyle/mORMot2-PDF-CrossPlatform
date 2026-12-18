@@ -21,6 +21,10 @@ uses
   mormot.core.unicode, // CountOccurrences
   mormot.core.test,
   pdf_inspect,       // InflatePdf
+  {$ifdef FPC}
+  printers,                  // Printer: nil, no OS backend is linked here
+  mormot.pdf.report.preview, // PrintReport
+  {$endif FPC}
   mormot.pdf.report; // re-exports what the ExportPdf* options take
 
 type
@@ -53,6 +57,10 @@ type
     procedure TestExportPdfFile;
     /// a row font of TTableLayout: its name, size and style, each inherited alone
     procedure TestTableRowFonts;
+    {$ifdef FPC}
+    /// PrintReport without an LCL printer backend raises EPdfReport
+    procedure TestPrintWithoutPrinter;
+    {$endif FPC}
     /// BeginTable with fewer alignments than columns: the rest left-aligned
     procedure TestTableFewerAligns;
     /// the legacy table API tags its rows: Table > THead/TBody > TR > TH/TD
@@ -1265,6 +1273,45 @@ begin
   Check(BodyRowHeight(20) * 2 > BodyRowHeight(0) * 3,
     'a 20 pt body row is higher than an 11 pt one');
 end;
+
+{$ifdef FPC}
+procedure TReportTests.TestPrintWithoutPrinter;
+var
+  Report: TGDIPages;
+  raised: boolean;
+begin
+  // the test runner links no osprinters: the LCL's Printer stays nil
+  if Printer <> nil then
+  begin
+    Check(true, 'SKIP: a printer backend is linked');
+    exit;
+  end;
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.DrawText(0, Report.CurrentY, 'Page');
+    Report.EndDoc;
+    raised := false;
+    try
+      PrintReport(Report);
+    except
+      on EPdfReport do
+        raised := true;
+    end;
+    Check(raised, 'EPdfReport, no access violation');
+    raised := false;
+    try
+      PrintReport(Report, 5, 6); // no page to print: raises all the same
+    except
+      on EPdfReport do
+        raised := true;
+    end;
+    Check(raised, 'EPdfReport for a range beyond the last page');
+  finally
+    Report.Free;
+  end;
+end;
+{$endif FPC}
 
 // the text command of a table cell, for its alignment and position
 function FindCell(Report: TGDIPages; const Text: RawUtf8;

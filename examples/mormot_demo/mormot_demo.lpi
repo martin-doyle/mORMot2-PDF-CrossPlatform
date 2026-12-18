@@ -31,6 +31,9 @@
       <Item>
         <PackageName Value="LCL"/>
       </Item>
+      <Item>
+        <PackageName Value="Printer4Lazarus"/>
+      </Item>
     </RequiredPackages>
     <Units>
       <Unit>

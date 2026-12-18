@@ -335,6 +335,7 @@ TGDIPages.ExportPDF(FileName, Protect, Encrypt, Title, Company)
 
 ```
 PrintReport(Report, From = 0, To_ = all)        (mormot.pdf.report.preview)
+  │  Printer = nil (no osprinters linked) → EPdfReport, before anything else
   │  no dialog: prints on the LCL's current printer (Printers.Printer); the range is clipped
   │  Printer.BeginDoc
   │  for PageIndex := From to To_ do

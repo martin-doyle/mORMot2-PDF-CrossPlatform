@@ -400,7 +400,9 @@ only the public API (`PageCount`, `Pages[]`, margins, `Title`,
 ShowReportPreview(Report);
 
 // Print on the LCL's current printer (Printers.Printer, its settings; range
-// clipped, 0-based, defaults print all pages; no dialog):
+// clipped, 0-based, defaults print all pages; no dialog). The program links
+// the unit osprinters (package Printer4Lazarus), as both GUI demos do:
+// without it Printer is nil and PrintReport raises EPdfReport
 PrintReport(Report);
 PrintReport(Report, 0, 2);
 

@@ -679,6 +679,10 @@ v0.10.0 (2026-09-30).
   ratio shrunk and kept so for the extents that follow, a zero extent
   refused, and without extents those of `MM_LOMETRIC` on the reference
   device
+- **Fixed:** `PrintReport` without the LCL's printer backend - the
+  `osprinters` unit of the package `Printer4Lazarus`, which neither GUI
+  demo linked - ended in an access violation on a nil `Printer`. It raises
+  `EPdfReport` with that hint now, and both demos link the backend
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

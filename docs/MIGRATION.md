@@ -180,7 +180,7 @@ millimetres.
 | `ExportPdfGeneratePdf15File` (false: PDF 1.4) | `ExportPdfFileFormat`, default `pdf13`: `pdf14` or `pdf15` for the trunk's output; raised to what `ExportPdfLevel` and `ExportPdfTagged` need |
 | `ExportPdfApplication` (`/Creator`, the application title when empty) | `ExportPdfCreator` (the executable's name when empty) |
 | `ShowPreviewForm(Buttons)` | `ShowReportPreview(Report)`: modal, navigation and zoom, LCL only |
-| `PrintPages(From, To)` - 1-based, (0, 0) all, negative a dialog | `PrintReport(Report, From, To)` - 0-based, all by default, the current printer settings, no dialog |
+| `PrintPages(From, To)` - 1-based, (0, 0) all, negative a dialog | `PrintReport(Report, From, To)` - 0-based, all by default, the current printer settings, no dialog; the program needs the unit `osprinters` (package `Printer4Lazarus`), or it raises `EPdfReport` |
 | `Pages`, `PageCount` | `Pages[Index]` holds commands, not metafiles; `PageCount`; `CurrentPageIndex` is 1-based |
 | `EReport` | `EPdfReport` (an `ESynException`) |
 

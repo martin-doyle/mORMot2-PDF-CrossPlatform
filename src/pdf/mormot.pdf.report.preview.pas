@@ -48,6 +48,8 @@ procedure ShowReportPreview(Report: TGDIPages);
 // - with its settings, and without a dialog
 // - the range is 0-based and clipped to the existing pages; the defaults print
 // them all
+// - the program links the LCL's printer backend, the osprinters unit of the
+// package Printer4Lazarus: without it, Printer is nil and this raises EPdfReport
 procedure PrintReport(Report: TGDIPages; From: integer = 0;
   To_: integer = MaxInt);
 
@@ -435,6 +437,10 @@ procedure PrintReport(Report: TGDIPages; From, To_: integer);
 var
   i: integer;
 begin
+  // the LCL creates no printer itself: the program links the OS backend
+  if Printer = nil then
+    EPdfReport.RaiseUtf8('PrintReport: no printer - add the osprinters unit ' +
+      '(package Printer4Lazarus) to the program', []);
   if To_ >= Report.PageCount then
     To_ := Report.PageCount - 1;
   if From < 0 then
