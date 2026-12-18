@@ -139,7 +139,7 @@ a viewer reaches the glyphs of a simple TrueType font through its (3,1) or
 be `.notdef` (golden case `arabic_system`). `LoadCmap` falls back to the Unicode
 platform then and sets `TPdfTtf.NoSimpleCmap`, as does the format 12
 reader (§5); an embedded `glyf` face with it is `Type0Only`
-(`FaceLacksSimpleCmap`, beside `PdfFaceCffInfo` in the constructor) -
+(`FaceCmapKind`, beside `PdfFaceCffInfo` in the constructor) -
 CIDFontType2 in `/FontFile2`, Identity, `/ToUnicode`.
 A (1,0) does not count: hb-subset drops it (it keeps (0,3), (0,4), (3,1),
 (3,10) and format 14, filtered, and adds none). Not embedded, the simple
@@ -284,7 +284,7 @@ Hiragino Sans GB and Helvetica on macOS (the FreeType side, face 0), and run
 wherever one of the fonts is installed - on Windows, or on a Mac with the
 Office fonts (face 0 only there: `TFontFileMap` reaches no other, R-11).
 `TestSubsetSymbolFont`
-subsets Wingdings (`SYMBOL_CHARSET`: only that makes a font symbolic) and
+subsets `mORMot Test Symbol` (its (3,0) cmap makes the font symbolic) and
 checks `SupportsSymbolic`. The subset has no `name` table left (`ReduceTtf`), and the faces of
 these collections share `glyf` and `hmtx`: the test tells them apart by `cmap`
 (`MS UI Gothic` maps 'H' to glyph 18634, `MS PGothic` to 16116) and `hhea`
@@ -735,9 +735,19 @@ succeeds and draws with the other face (`platform-backends.md`, "Registered
 Fonts"; `call-graph.md` 4a). It does not filter the cmap: `GetFontData`
 returns the whole `cmap` table of the selected face,
 and `TPdfTtf.LoadCmap` picks the subtable from the table itself - (3,1), else
-(3,0), a symbol face, else (0,3)/(0,4). `SYMBOL_CHARSET (2)` also sets
-`PDF_FONT_SYMBOLIC` in the font's `/Flags` (the `TPdfFontTrueType`
-constructor), which `IsSymbolic` reads (§3). Pass `DEFAULT_CHARSET` when
+(3,0), a symbol face, else (0,3)/(0,4). The subtable it picks, not the
+charset, makes the font symbolic (`FaceCmapKind`): (3,0) sets
+`PDF_FONT_SYMBOLIC` in the font's `/Flags`, which `IsSymbolic` reads (§3),
+and leaves out `/Encoding` (ISO 19005-2 6.2.11.6, ISO 14289-1 7.21.6: the
+codes go to the (3,0) cmap, which both backends measure through). As
+before, `SYMBOL_CHARSET (2)` makes a face symbolic whose (3,0) cmap stands
+beside a (3,1) one, or whose cmap cannot be read - these keep
+`/Encoding /WinAnsiEncoding`, untested (no test font has both cmaps); a
+readable cmap without (3,0) is nonsymbolic (`TestSymbolicFromCmap`, the
+`SYMBOL_CHARSET` case off Windows only). On Linux and macOS a symbol face
+is now symbolic without `SYMBOL_CHARSET` too, so it is embedded whole
+(R-15b). Pass
+`DEFAULT_CHARSET` when
 calling `SetFont` directly with a non-Latin face.
 
 On Unix/macOS: `fCodePage = CP_UTF8 → fCharSet = ANSI_CHARSET (0)`
@@ -930,8 +940,10 @@ On Unix/macOS: no HFONT; FreeType reads CMAP directly from the TTF file.
 ```
 
 **Symbol fonts:** the symbol subtable (3,0) is chosen by `LoadCmap` from the
-table when the face has no (3,1), whatever the charset. `SYMBOL_CHARSET (2)` makes the font symbolic in
-its `/Flags` (§10). Set `Font.Charset := SYMBOL_CHARSET` before rendering;
+table when the face has no (3,1), whatever the charset, and makes the font
+symbolic in its `/Flags`, without `/Encoding` (§10). On Windows the charset
+still decides which face GDI selects: set `Font.Charset := SYMBOL_CHARSET`
+before rendering;
 `SyncFont` passes it through unchanged.
 
 ---

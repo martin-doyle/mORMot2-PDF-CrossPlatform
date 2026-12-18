@@ -2986,6 +2986,8 @@ type
     glyphIndexArray: PWordArray;
     /// true if the cmap read is the (3,0) one of a symbol font
     Symbol: boolean;
+    /// true if the face has a (3,0) cmap, read or not
+    SymbolCmap: boolean;
     /// the BMP part of a format 12 cmap, read when the face has no format 4
     Groups: TCmapGroups;
     /// true if the face has no (3,1) and no (3,0) cmap: a simple TrueType
@@ -6584,6 +6586,10 @@ begin
       else if (SubTable^[i].platformSpecificID = TTFCFP_UNICODE_FULL) and
               (uni = 0) then
         uni := SubTable^[i].offset;
+  for i := 0 to Header^.numberSubtables - 1 do
+    if (SubTable^[i].platformID = TTFCFP_MS_PLATFORMID) and
+       (SubTable^[i].platformSpecificID = TTFCFP_SYMBOL_CHAR_SET) then
+      SymbolCmap := true; // also after a (3,1), which ends the loop above
   if off = 0 then
   begin
     off := uni; // no Microsoft subtable: fall back to the Unicode platform
@@ -6781,14 +6787,29 @@ end;
 // (1,0) cmap only (ISO 32000-1 9.6.6.4), and hb-subset drops a (1,0): a face
 // without a (3,1) or (3,0) cmap - macOS Geeza Pro has (0,3) only, Hiragino
 // Sans (3,10) - is drawn by glyph
-function FaceLacksSimpleCmap(const aFace: IFontFace): boolean;
+// what the cmap of a face means for its simple TrueType font, read once:
+// - NoSimple: no (3,1) or (3,0) cmap, so a viewer cannot reach the glyphs
+// - Symbolic (/Flags): the (3,0) cmap read, or one beside a (3,1) under
+// SYMBOL_CHARSET as before; the charset alone where no cmap can be read
+// - SymbolRead: the (3,0) cmap read, which the codes go to without
+// /Encoding (ISO 32000-1 9.6.6.4) - the backends measure through it then
+procedure FaceCmapKind(const aFace: IFontFace; CharSet: integer;
+  out NoSimple, Symbolic, SymbolRead: boolean);
 var
   ttf: TPdfTtf;
 begin
   ttf := TPdfTtf.CreateCmap(aFace);
   try
-    result := ttf.HasCmap and
-              ttf.NoSimpleCmap;
+    NoSimple := ttf.HasCmap and
+                ttf.NoSimpleCmap;
+    SymbolRead := ttf.Symbol and
+                  (ttf.fmt4 <> nil); // not a format 12 read after it
+    if not ttf.HasCmap then
+      Symbolic := CharSet = SYMBOL_CHARSET
+    else
+      Symbolic := ttf.Symbol or
+                  (ttf.SymbolCmap and
+                   (CharSet = SYMBOL_CHARSET));
   finally
     ttf.Free;
   end;
@@ -7275,7 +7296,11 @@ var
   c: AnsiChar;
   nam: PdfString;
   flags: integer;
+  noSimple, symbolic, symbolRead: boolean;
 begin
+  noSimple := false;
+  symbolic := false;
+  symbolRead := false;
   if AWinAnsiFont <> nil then
   begin
     fWinAnsiFont := AWinAnsiFont;
@@ -7296,6 +7321,7 @@ begin
   else
   begin
     nam := ADoc.TtfFontPostcriptName(AFontIndex, AStyle, self);
+    FaceCmapKind(fFace, ALogFont.CharSet, noSimple, symbolic, symbolRead);
     // a CFF face, or one without a (3,1) or (3,0) cmap, drawing through its Type0
     // font only (Type0Only): its WinAnsi font is internal - metrics,
     // descriptor, subset - and not written
@@ -7307,7 +7333,7 @@ begin
         fInternal := ADoc.FontEmbedded(AFontIndex);
       pcNone:
         fInternal := ADoc.FontEmbedded(AFontIndex) and
-                     FaceLacksSimpleCmap(fFace);
+                     noSimple;
     end;
   end;
   inherited Create(ADoc.fXRef, nam, not fInternal);
@@ -7338,7 +7364,11 @@ begin
   begin
     // 2. WinAnsi Font
     Data.AddItem('Subtype', 'TrueType');
-    Data.AddItem('Encoding', 'WinAnsiEncoding');
+    // a symbolic font has no /Encoding: its codes go to the (3,0) cmap
+    // (ISO 19005-2 6.2.11.6, ISO 14289-1 7.21.6) - where the widths are
+    // measured through it too
+    if not symbolRead then
+      Data.AddItem('Encoding', 'WinAnsiEncoding');
     // retrieve default WinAnsi characters widths
     fFace.GetTextMetrics(fM);
     fFace.GetOutlineMetrics(fOTM);
@@ -7374,7 +7404,7 @@ begin
       flags := flags or PDF_FONT_ITALIC;
     if flags=0 then
       flags := PDF_FONT_STD_CHARSET;}
-    if ALogFont.CharSet = SYMBOL_CHARSET then
+    if symbolic then
       flags := PDF_FONT_SYMBOLIC
     else
       flags := PDF_FONT_STD_CHARSET;

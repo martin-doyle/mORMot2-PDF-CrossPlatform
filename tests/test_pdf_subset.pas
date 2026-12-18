@@ -98,6 +98,8 @@ type
     procedure TestWholeTtcFace;
     procedure TestSubsetSymbolFont;
     procedure TestSymbolFontGlyphs;
+    /// /Flags and /Encoding of a simple TrueType font follow its cmap
+    procedure TestSymbolicFromCmap;
     procedure TestSubsetCjkGlyf;
     procedure TestFaceNotFoundRaises;
     procedure TestTaggedAlwaysEmbeds;
@@ -1166,7 +1168,7 @@ begin
   // the test symbol font: its cmap at U+F0xx, as Wingdings has it
   Check(EnsureTestFonts, 'the test fonts registered');
   name := TEST_SYMBOL;
-  // SYMBOL_CHARSET makes the font symbolic (/Flags)
+  // its (3,0) cmap makes the font symbolic (/Flags)
   whole := FirstFontFile(BuildPdf(name, SAMPLE, true, false, false, pdfaNone, 2));
   sub := FirstFontFile(BuildPdf(name, SAMPLE, false, false, false, pdfaNone, 2));
   Check(whole <> '', name + ': embedded');
@@ -1254,6 +1256,37 @@ begin
         at := length(line) + 1; // the rest fails too: a constant count
     end;
   end;
+end;
+
+procedure TPdfSubsetEngineTests.TestSymbolicFromCmap;
+var
+  s: RawByteString;
+  cs: integer;
+begin
+  { a face whose simple font reads its (3,0) cmap is symbolic whatever the
+    charset asked for, one without a (3,0) cmap is not, and a symbolic
+    TrueType font has no /Encoding (ISO 32000-1 9.6.6.4, ISO 19005-2
+    6.2.11.6): the codes go to the (3,0) cmap }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for cs := 1 to 2 do // DEFAULT_CHARSET, SYMBOL_CHARSET
+  begin
+    s := BuildPdf(TEST_SYMBOL, 'abc', true, false, false, pdfaNone, cs);
+    Check(PosEx('/Flags 4', s) > 0, 'a (3,0) cmap: symbolic');
+    Check(PosEx('/Flags 32', s) = 0, 'a (3,0) cmap: not nonsymbolic');
+    Check(PosEx('/Encoding', s) = 0, 'a symbolic font: no /Encoding');
+  end;
+  s := BuildPdf(TEST_SANS, 'abc', true, false, false, pdfaNone, 1);
+  Check(PosEx('/Flags 32', s) > 0, 'a (3,1) cmap: nonsymbolic');
+  Check(PosEx('/WinAnsiEncoding', s) > 0, 'a nonsymbolic font: WinAnsiEncoding');
+  {$ifndef OSWINDOWS}
+  // which face GDI selects for SYMBOL_CHARSET is not decided here
+  s := BuildPdf(TEST_SANS, 'abc', true, false, false, pdfaNone, 2);
+  Check(PosEx('/Flags 32', s) > 0, 'SYMBOL_CHARSET, a (3,1) cmap: nonsymbolic');
+  Check(PosEx('/WinAnsiEncoding', s) > 0, 'SYMBOL_CHARSET, a (3,1) cmap: WinAnsiEncoding');
+  {$else}
+  Check(true, 'SKIP: GDI selects the face for SYMBOL_CHARSET');
+  Check(true, 'SKIP: GDI selects the face for SYMBOL_CHARSET');
+  {$endif OSWINDOWS}
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetCjkGlyf;

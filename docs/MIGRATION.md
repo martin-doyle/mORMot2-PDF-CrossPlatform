@@ -133,6 +133,10 @@ before. The font objects can still differ, embedded or not:
   (`/FontFile3`), not in `/FontFile2`. A name-keyed CFF face needs PDF 1.6
   and is refused in PDF/A-1: such an export raises - choose another face
   or another PDF/A level
+- **Symbol fonts** whose only Microsoft cmap is a readable (3,0) of format
+  4 are symbolic in `/Flags` whatever the charset and have no `/Encoding`;
+  a face with a readable cmap but no (3,0) one is nonsymbolic, also under
+  `SYMBOL_CHARSET`
 - **Faces with a format 12 cmap only** draw their BMP characters; characters
   above U+FFFF stay unsupported
 

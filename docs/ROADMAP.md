@@ -695,6 +695,14 @@ v0.10.0 (2026-09-30).
   number came out reversed - `123` as `321`, alone or inside Arabic text.
   HarfBuzz shapes a number in right-to-left text as a left-to-right run of
   its own now, ordered by its bidi level
+- **Fixed:** a simple TrueType font was symbolic in its `/Flags` only when
+  `SYMBOL_CHARSET` was asked for, and a symbolic one still had
+  `/Encoding /WinAnsiEncoding`, which PDF/A-2/3 and PDF/UA-1 forbid. A
+  face whose (3,1)-less cmap the engine reads at (3,0) is symbolic now
+  whatever the charset, without `/Encoding`; a readable cmap without
+  (3,0) is nonsymbolic, also under `SYMBOL_CHARSET`. On Linux and macOS a
+  symbol face asked for without `SYMBOL_CHARSET` is now embedded whole, as
+  symbolic fonts are there (R-15b)
 - **Fixed (Linux, macOS):** a symbol font with a Unicode platform cmap
   beside its (3,0) one, holding the symbol codes U+F0xx only, got the
   `.notdef` width in `/Widths` for its bytes: the FreeType backend looked
@@ -1325,9 +1333,9 @@ not restricting Windows — give `IFontProvider` a character-to-glyph lookup
 (FreeType has `FT_Get_Char_Index`) and let `AddToSubsetRequest` fill the glyph
 list on both platforms, then drop the exclusion.
 
-`TestSubsetSymbolFont` covers both sides where Wingdings, Webdings or Symbol
-is installed (Windows: subset by FontSub; macOS: Symbol embedded whole); no
-demo uses a symbolic face.
+`TestSubsetSymbolFont` covers both sides with `mORMot Test Symbol`
+(Windows: subset by FontSub; Linux and macOS: embedded whole); no demo uses
+a symbolic face.
 
 Related and equally untested: what `CreateFontPackage` does with a **CFF** face
 on Windows - Windows 11 ships none; a failed subset embeds the whole face.
