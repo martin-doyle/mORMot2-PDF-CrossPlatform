@@ -23,6 +23,8 @@ uses
   pdf_inspect,       // InflatePdf
   {$ifdef FPC}
   printers,                  // Printer: nil, no OS backend is linked here
+  intfgraphics,              // TLazIntfImage: the pixels, fast on every widgetset
+  fpimage,                   // TFPColor
   mormot.pdf.report.preview, // PrintReport
   {$endif FPC}
   mormot.pdf.report; // re-exports what the ExportPdf* options take
@@ -1422,8 +1424,9 @@ var
   Report: TGDIPages;
   fake: TSquarePrinter;
   paper: TPaperRect;
+  img: TLazIntfImage;
   x, y: integer;
-  c: cardinal;
+  c: TFPColor;
 begin
   result.Left := MaxInt;
   result.Top := MaxInt;
@@ -1453,23 +1456,28 @@ begin
     Report.EndDoc;
     PrintReport(Report);
     Page := Report.Pages[0];
-    for y := 0 to H - 1 do
-      for x := 0 to W - 1 do
-      begin
-        // dark only: an antialiased edge is no part of the square
-        c := PrintBitmap.Canvas.Pixels[x, y];
-        if (c and $ff) + ((c shr 8) and $ff) + ((c shr 16) and $ff) < 3 * $80 then
+    img := TLazIntfImage.Create(PrintBitmap.RawImage, {DataOwner=}false);
+    try
+      for y := 0 to H - 1 do
+        for x := 0 to W - 1 do
         begin
-          if x < result.Left then
-            result.Left := x;
-          if y < result.Top then
-            result.Top := y;
-          if x > result.Right then
-            result.Right := x;
-          if y > result.Bottom then
-            result.Bottom := y;
+          // dark only: an antialiased edge is no part of the square
+          c := img.Colors[x, y];
+          if (c.red shr 8) + (c.green shr 8) + (c.blue shr 8) < 3 * $80 then
+          begin
+            if x < result.Left then
+              result.Left := x;
+            if y < result.Top then
+              result.Top := y;
+            if x > result.Right then
+              result.Right := x;
+            if y > result.Bottom then
+              result.Bottom := y;
+          end;
         end;
-      end;
+    finally
+      img.Free;
+    end;
   finally
     Printer := nil;
     fake.Free;
