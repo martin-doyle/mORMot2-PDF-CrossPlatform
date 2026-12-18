@@ -53,6 +53,8 @@ type
     procedure TestExportPdfFile;
     /// a row font of TTableLayout: its name, size and style, each inherited alone
     procedure TestTableRowFonts;
+    /// BeginTable with fewer alignments than columns: the rest left-aligned
+    procedure TestTableFewerAligns;
     /// the legacy table API tags its rows: Table > THead/TBody > TR > TH/TD
     procedure TestLegacyTableTagged;
     /// the legacy BeginTable saves the layout its EndTable restores
@@ -1262,6 +1264,84 @@ begin
   // the row is as high as its own font, not the page's
   Check(BodyRowHeight(20) * 2 > BodyRowHeight(0) * 3,
     'a 20 pt body row is higher than an 11 pt one');
+end;
+
+// the text command of a table cell, for its alignment and position
+function FindCell(Report: TGDIPages; const Text: RawUtf8;
+  out Cmd: TDrawCommand): boolean;
+var
+  i: PtrInt;
+begin
+  result := true;
+  for i := 0 to high(Report.Pages[0].Commands) do
+  begin
+    Cmd := Report.Pages[0].Commands[i];
+    if (Cmd.Kind = dckDrawText) and
+       (Cmd.Text = Text) then
+      exit;
+  end;
+  result := false;
+end;
+
+procedure TReportTests.TestTableFewerAligns;
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+  ref, refa, cmd: TDrawCommand;
+  n: integer;
+begin
+  // the reference: both columns given as left-aligned
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.BeginTable([5000, 5000], [tcaLeft, tcaLeft]);
+    Report.AddTableRow(['a', 'b']);
+    Report.EndTable;
+    Report.EndDoc;
+    if CheckFailed(FindCell(Report, 'b', ref), 'the reference cell') or
+       CheckFailed(FindCell(Report, 'a', refa), 'the first reference cell') then
+      exit;
+  finally
+    Report.Free;
+  end;
+  // no alignment, one of two, and a TTableLayout without ColumnAligns
+  for n := 0 to 2 do
+  begin
+    Report := TGDIPages.Create(nil);
+    try
+      Report.NewPage;
+      case n of
+        0:
+          Report.BeginTable([5000, 5000], []);
+        1:
+          Report.BeginTable([5000, 5000], [tcaRight]);
+      else
+        begin
+          FillChar(Layout, SizeOf(Layout), 0); // no managed field set yet
+          SetLength(Layout.ColumnWidths, 2);
+          Layout.ColumnWidths[0] := 5000;
+          Layout.ColumnWidths[1] := 5000;
+          Report.BeginTable(Layout);
+        end;
+      end;
+      if n < 2 then
+        Report.AddTableRow(['a', 'b'])
+      else
+        Report.DrawTableRow(['a', 'b']);
+      Report.EndTable;
+      Report.EndDoc;
+      if not CheckFailed(FindCell(Report, 'b', cmd), 'the second cell') then
+        CheckEqual(cmd.X, ref.X, 'where a left-aligned cell starts');
+      if (n = 1) and
+         not CheckFailed(FindCell(Report, 'a', cmd), 'the first cell') then
+        // a right cell is placed by its X and recorded left-aligned; a
+        // centred one would keep Align 2
+        Check((cmd.X > refa.X) and
+              (cmd.Align = 0), 'the alignment given: right');
+    finally
+      Report.Free;
+    end;
+  end;
 end;
 
 procedure TReportTests.TestLegacyTableTagged;

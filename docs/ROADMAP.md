@@ -657,6 +657,10 @@ v0.10.0 (2026-09-30).
   encrypted document, beside its encrypted pixels, though the file's
   strings are decrypted before use (ISO 32000-1 7.6.2). It is encrypted
   with the document now
+- **Fixed:** `BeginTable` with fewer alignments than column widths - none
+  at all, or a `TTableLayout` without `ColumnAligns` - wrote past the end
+  of its alignment array; the columns without one are left-aligned now, as
+  documented
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 

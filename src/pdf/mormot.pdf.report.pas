@@ -407,6 +407,8 @@ type
     function GetMeasureDPI: integer;
     procedure RecordWrappedText(X: integer; var Y: integer;
                                 const S: RawUtf8; MaxWidthMM: integer);
+    /// one alignment per column of fTableColWidths: tcaLeft for the missing
+    procedure DefaultColAligns;
     /// record S as one text command; Separator follows it in the text but
     // not in its measured width
     procedure EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer;
@@ -1998,6 +2000,20 @@ end;
 
 { --- tables with TTableLayout --- }
 
+procedure TGDIPages.DefaultColAligns;
+var
+  i, n: PtrInt;
+begin
+  // a column without an alignment is left-aligned; the readers index
+  // fTableColAligns by column, so it gets one entry per column
+  n := length(fTableColAligns);
+  if n >= length(fTableColWidths) then
+    exit;
+  SetLength(fTableColAligns, length(fTableColWidths));
+  for i := n to high(fTableColAligns) do
+    fTableColAligns[i] := tcaLeft;
+end;
+
 procedure TGDIPages.BeginTable(const Layout: TTableLayout);
 var
   i: integer;
@@ -2020,11 +2036,7 @@ begin
   SetLength(fTableColAligns, length(Layout.ColumnAligns));
   for i := 0 to high(Layout.ColumnAligns) do
     fTableColAligns[i] := Layout.ColumnAligns[i];
-
-  { Default alignments if not provided }
-  if length(fTableColAligns) < length(fTableColWidths) then
-    for i := length(fTableColAligns) to length(fTableColWidths) - 1 do
-      fTableColAligns[i] := tcaLeft;
+  DefaultColAligns;
   BTCmd := NewCommand;
   BTCmd.Kind := dckBeginTable;
   AddCommand(BTCmd);
@@ -2354,10 +2366,7 @@ begin
   SetLength(fTableColAligns, length(ColAligns));
   for i := 0 to high(ColAligns) do
     fTableColAligns[i] := ColAligns[i];
-  // If no aligns provided, default to left
-  if length(fTableColAligns) < length(fTableColWidths) then
-    for i := length(fTableColAligns) to length(fTableColWidths) - 1 do
-      fTableColAligns[i] := tcaLeft;
+  DefaultColAligns;
   // Emit a marker command
   Cmd := NewCommand;
   Cmd.Kind := dckBeginTable;

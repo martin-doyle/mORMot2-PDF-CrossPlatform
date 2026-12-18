@@ -345,7 +345,7 @@ the header repeated, so the footer is never orphaned on a page of its own.
 - `CELL_PADDING = 200` (2 mm). Row/cell height = `LineHeightMM + CELL_PADDING`.
 - `LineHeightMM` is `FontSize * LineHeightFactor` converted to 1/100 mm — no canvas involved, identical on every platform.
 - Column loop in every row method: `for i := 0 to Min(High(Cells), High(fTableColWidths))` — extra cells are dropped, missing ones leave their columns empty.
-- `fTableColWidths`/`fTableColAligns` are populated from `Length(Layout.ColumnWidths)` / `Length(Layout.ColumnAligns)`: an empty `ColumnWidths` draws no cell at all.
+- `fTableColWidths`/`fTableColAligns` are populated from `Length(Layout.ColumnWidths)` / `Length(Layout.ColumnAligns)`: an empty `ColumnWidths` draws no cell at all. `DefaultColAligns` then gives every column an alignment, `tcaLeft` for the missing ones, in both `BeginTable` overloads: the cell code indexes `fTableColAligns` by column (`TestTableFewerAligns`).
 - `AddCommand` raises `EPdfReport` ("call NewPage before drawing") if `fCurrCmds = nil` — i.e. if `NewPage` was not called before any draw method, or after `EndDoc`.
 
 ### Legacy API — ColWidths / ColAligns Arrays
