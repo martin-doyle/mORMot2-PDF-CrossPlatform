@@ -8145,10 +8145,12 @@ begin
       // subset both names are the plain face name and this is a no-op
       TPdfName(Data.ValueByName('BaseFont')).Value :=
         TPdfName(WinAnsiFont.Data.ValueByName('BaseFont')).Value;
-      // only a CIDFontType2 maps CIDs to glyphs (table 117); Identity is the
-      // default, but PDF/A and PDF/UA-1 (7.21.3.2) want it written - PAC
-      // 2024 fails the font otherwise
-      if WinAnsiFont.GetCff = pcNone then
+      // only a CIDFontType2 maps CIDs to glyphs, and only into an embedded
+      // program (table 117); Identity is the default, but PDF/A and PDF/UA-1
+      // (7.21.3.2) want it written - PAC 2024 fails the font otherwise. The
+      // WinAnsi peer, prepared first, has attached the program or not
+      if (WinAnsiFont.GetCff = pcNone) and
+         (WinAnsiFont.fFontDescriptor.ValueByName('FontFile2') <> nil) then
         font.AddItem('CIDToGIDMap', 'Identity');
       // the ROS of a CID-keyed face, whose CIDs the codes are (9.7.3);
       // Adobe-Identity-0 for glyph indexes

@@ -127,7 +127,8 @@ its Type0 font. A simple font cannot take a CID-keyed CFF program (9.6.2.1,
 table 126). An unembedded
 name-keyed face keeps its Latin text in the simple font: without a program
 its glyph indexes mean nothing to a viewer, a WinAnsi font it substitutes.
-The descendant, `/CIDToGIDMap` and the names follow `GetCff <> pcNone`.
+The descendant and the names follow `GetCff <> pcNone`; `/CIDToGIDMap`
+also needs the embedded program (below).
 Embedding switched on after such a face was created renames its simple font
 `/Type1`; switched off after a name-keyed face was created embedded, the save
 raises `EPdfInvalidOperation` (its text is glyph indexes without a program).
@@ -323,8 +324,10 @@ CJK and Arabic output:
   `/FirstChar 32 /LastChar 32` and the width of the space. Dropping the peer
   altogether is open (ROADMAP "The Unused WinAnsi Peer Beside a CJK or
   Arabic Font").
-- **`/CIDToGIDMap /Identity`** is written for every `CIDFontType2`, not for
-  PDF/A only: PDF/UA-1 7.21.3.2 wants it although Identity is the default. A
+- **`/CIDToGIDMap /Identity`** is written for every embedded `CIDFontType2`,
+  not for PDF/A only: PDF/UA-1 7.21.3.2 wants it although Identity is the
+  default; ISO 32000-1 table 117 allows it only beside an embedded program
+  (`TestCidToGidMapEmbeddedOnly`). A
   `CIDFontType0` (CFF) never has one (table 117 defines it for Type2 only).
 `TestTaggedUnicode` (`test_pdf_smoke`) asserts both for glyf faces,
 `EmbeddedPrograms` (`test_pdf_cff`) the CFF side.

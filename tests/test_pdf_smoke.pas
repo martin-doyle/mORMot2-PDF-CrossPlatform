@@ -149,6 +149,8 @@ type
     procedure TestPdfA1XrefTable;
     /// a PdfString of a UTF-8 document is drawn and measured as its characters
     procedure TestUtf8CodePageText;
+    /// /CIDToGIDMap only beside the program it maps into
+    procedure TestCidToGidMapEmbeddedOnly;
     /// MeasureText counts the bytes of the characters that fit
     procedure TestMeasureTextCount;
   private
@@ -1333,6 +1335,48 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+function OmegaPdf(aEmbedded: boolean): RawByteString;
+const
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  EnsureTestFonts; // before the document reads its font list
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := aEmbedded;
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_SANS, 24, [], PDF_DEFAULT_CHARSET);
+      DrawUtf8Text(PDF, 40, 650, OMEGA);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestCidToGidMapEmbeddedOnly;
+var
+  s: RawByteString;
+begin
+  { ISO 32000-1 table 117: /CIDToGIDMap "if the CIDFont program is
+    embedded" - it was written for every CIDFontType2 }
+  s := OmegaPdf(false);
+  Check(PosEx('/Subtype/CIDFontType2', s) > 0, 'not embedded: a CIDFontType2');
+  Check(PosEx('/FontFile2', s) = 0, 'not embedded: no program');
+  Check(PosEx('/CIDToGIDMap', s) = 0, 'not embedded: no CIDToGIDMap');
+  s := OmegaPdf(true);
+  Check(PosEx('/FontFile2', s) > 0, 'embedded: the program');
+  Check(PosEx('/CIDToGIDMap/Identity', s) > 0, 'embedded: CIDToGIDMap Identity');
 end;
 
 { joined Arabic letters are presentation forms (U+FExx) or PUA slots (U+Exxx)

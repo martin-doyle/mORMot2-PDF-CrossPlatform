@@ -566,7 +566,8 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
 
     Unicode font branch (builds CID dictionary):
       descendant: CIDFontType0 for a CFF face, CIDFontType2 with
-        /CIDToGIDMap /Identity otherwise; /CIDSystemInfo the ROS of a
+        /CIDToGIDMap /Identity otherwise (embedded only, table 117);
+        /CIDSystemInfo the ROS of a
         CID-keyed face, Adobe-Identity-0 otherwise
       /BaseFont of both from the WinAnsi font (tag prefix included: the
         WinAnsi instances are prepared first)
