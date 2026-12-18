@@ -11237,7 +11237,9 @@ begin
   fLineWidth := 1;
   fGStateDepth := 0;
   fCTMDepth := 0;
-  fFontReselect := false;
+  // the page keeps its font, its content stream may not after a Q: a Tf is
+  // owed before the next text on it
+  fFontReselect := APage.fFont <> nil;
   fPage := APage;
   fPageFontList := fPage.GetResources('Font');
   fContents := TPdfStream(fPage.ValueByName('Contents'));

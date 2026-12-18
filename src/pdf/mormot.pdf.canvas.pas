@@ -105,6 +105,9 @@ type
     fLastFontSize: integer;
     fLastFontStyle: TFontStyles;
     fLastFontColor: TColor;
+    // the WinAnsi instance SetFont selected: compared, never dereferenced
+    fLastPdfWinAnsi: pointer;
+    fLastPdfFontSize: single;
     fStateValid: boolean;
     /// convert pixel X coordinate to PDF point
     function PxToPtX(AX: integer): single;
@@ -221,7 +224,8 @@ type
       {$ifdef USE_PDFSECURITY}; AEncryption: TPdfEncryption = nil{$endif});
     destructor Destroy; override;
     /// add a new page and prepare the VclCanvas for drawing on it
-    function AddPage: TPdfPage; reintroduce;
+    // - override: TPdfDocument(Doc).AddPage resets VclCanvas as well
+    function AddPage: TPdfPage; override;
     /// open a marked content sequence for Tagged PDF (ISO 32000-1 14)
     // - call before drawing content, EndStructContent must follow
     // - no-op when Tagged = false
@@ -564,6 +568,7 @@ begin
   fLastFontSize := 10;
   fLastFontStyle := [];
   fLastFontColor := clBlack;
+  fLastPdfWinAnsi := nil;
   fStateValid := false;
 end;
 
@@ -598,10 +603,24 @@ begin
     fPdfCanvas.SetRGBFillColor(ColorToRGB(Brush.Color));
 end;
 
+// the page font, a TrueType one as its WinAnsi instance: its Unicode twin
+// is the same font
+function PageWinAnsiFont(Canvas: TPdfCanvas): pointer;
+begin
+  result := Canvas.Page.Font;
+  if TObject(result) is TPdfFontTrueType then
+    result := TPdfFontTrueType(result).WinAnsiFont;
+end;
+
 procedure TPdfVclCanvas.SyncFont;
 var
   style: TPdfFontStyles;
 begin
+  // the page font may have changed below the bridge: GRestore, SetFont,
+  // SetPage - the cache holds only while the page has the font selected here
+  if (PageWinAnsiFont(fPdfCanvas) <> fLastPdfWinAnsi) or
+     (fPdfCanvas.Page.FontSize <> fLastPdfFontSize) then
+    fStateValid := false;
   // Always reapply fill color for text: SyncBrush may have overwritten it
   if fStateValid and (Font.Name = fLastFontName) and
      (Font.Size = fLastFontSize) and (Font.Style = fLastFontStyle) then
@@ -627,6 +646,8 @@ begin
   if fsStrikeOut in Font.Style then
     include(style, pfsStrikeOut);
   fPdfCanvas.SetFont(StringToUtf8(Font.Name), abs(Font.Size), style, Font.Charset);
+  fLastPdfWinAnsi := PageWinAnsiFont(fPdfCanvas);
+  fLastPdfFontSize := fPdfCanvas.Page.FontSize;
   fPdfCanvas.SetRGBFillColor(ColorToRGB(Font.Color));
   fStateValid := true;
 end;

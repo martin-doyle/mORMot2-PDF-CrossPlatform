@@ -50,6 +50,8 @@ type
     procedure TestVclCanvasScreenLogPixels;
     /// a line after text on a new page writes the pen width
     procedure TestVclCanvasPenAfterText;
+    /// the bridge selects its font again after a layer 1 font change
+    procedure TestVclCanvasFontAfterPdfCanvas;
     /// the bridge's Ellipse fills the box Rectangle fills with the same corners
     procedure TestVclCanvasEllipseBox;
     {$ifndef NO_USE_PDFSECURITY}
@@ -75,6 +77,8 @@ type
     procedure TestTaggedNotdef;
     /// a text ending on a fallback glyph leaves the page font as it was
     procedure TestFallbackFontRestored;
+    /// a page left with a Tf owed after Q owes it again after SetPage
+    procedure TestSetPageReselectsFont;
     /// fallback text in a form XObject drawn before the first page
     procedure TestFormFallback;
     /// a face whose only cmap is (0,3) draws its WinAnsi text as glyphs
@@ -1407,6 +1411,42 @@ begin
     on E: EPdfInvalidOperation do
       result := (Pos('PDF/UA', E.Message) = 1) and
                 (Pos('U+0041', E.Message) > 0);
+  end;
+end;
+
+procedure TPdfSmokeTests.TestSetPageReselectsFont;
+var
+  PDF: TPdfDocument;
+  first: TPdfPage;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { a q saved before any font: after the Q the page still names Courier, its
+    stream no font - SetPage cleared the Tf owed, and the next Courier text
+    on that page was written without one }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      first := PDF.AddPage;
+      PDF.Canvas.GSave;
+      PDF.Canvas.SetFont('Courier', 12, []);
+      PDF.Canvas.TextOut(40, 700, 'inside q');
+      PDF.Canvas.GRestore;
+      PDF.AddPage;
+      PDF.Canvas.SetPage(first);
+      PDF.Canvas.SetFont('Courier', 12, []);
+      PDF.Canvas.TextOut(40, 650, 'after Q');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences(' 12 Tf', s), 2, 'a Tf before each text');
+  finally
+    Stream.Free;
   end;
 end;
 
@@ -3825,6 +3865,57 @@ begin
     Check(PosEx('0.75 w', s) > 0, 'the 1 px pen written as 0.75 pt');
   finally
     Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasFontAfterPdfCanvas;
+var
+  PDF: TPdfDocumentVcl;
+  first: TPdfPage;
+  courier: TPdfFont;
+  ok: boolean;
+begin
+  { SyncFont skipped SetFont while Font was unchanged, though the page font
+    had changed below it: GRestore, a direct SetFont, SetPage, the AddPage
+    of the base class - wrong font, or no font at all on the page }
+  PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+  try
+    PDF.CompressionMethod := cmNone;
+    PDF.StandardFontsReplace := true;
+    first := PDF.AddPage;
+    PDF.AddPage;
+    PDF.VclCanvas.Font.Name := 'Helvetica';
+    PDF.VclCanvas.Font.Size := 12;
+    PDF.VclCanvas.TextOut(40, 40, 'Helvetica');
+    PDF.Canvas.GSave;
+    PDF.VclCanvas.Font.Name := 'Courier';
+    PDF.VclCanvas.Font.Size := 20;
+    PDF.VclCanvas.TextOut(40, 80, 'Courier');
+    courier := PDF.Canvas.Page.Font;
+    PDF.Canvas.GRestore;
+    PDF.VclCanvas.TextOut(40, 120, 'Courier');
+    Check(PDF.Canvas.Page.Font = courier, 'after GRestore');
+    PDF.Canvas.SetFont('Times', 9, []);
+    PDF.VclCanvas.TextOut(40, 160, 'Courier');
+    Check(PDF.Canvas.Page.Font = courier, 'after a direct SetFont');
+    PDF.Canvas.SetFont('Courier', 9, []);
+    PDF.VclCanvas.TextOut(40, 170, 'Courier');
+    Check((PDF.Canvas.Page.Font = courier) and
+          (PDF.Canvas.Page.FontSize = 20), 'after a SetFont of another size');
+    ok := true;
+    try
+      PDF.Canvas.SetPage(first); // no font selected on it yet
+      PDF.VclCanvas.TextOut(40, 200, 'Courier');
+    except
+      ok := false;
+    end;
+    Check(ok and
+          (PDF.Canvas.Page.Font = courier), 'after SetPage');
+    TPdfDocument(PDF).AddPage;
+    PDF.VclCanvas.TextOut(40, 40, 'Courier');
+    Check(PDF.Canvas.Page.Font = courier, 'after the AddPage of TPdfDocument');
+  finally
+    PDF.Free;
   end;
 end;
 

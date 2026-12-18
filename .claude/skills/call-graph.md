@@ -616,6 +616,14 @@ with it on, both shapers leave such text to this path.
 ```
 TPdfVclCanvas.SyncFont                              (mormot.pdf.canvas)
 │  skipped while name, size and style are unchanged (fill color reapplied)
+│  and the page still has the TPdfFont and size it selected, or the Unicode
+│  twin: when GRestore, a direct SetFont or SetPage below the bridge left
+│  another font or size, it selects its own again; when they left the same
+│  one, the Tf a Q took away comes from TPdfCanvas.ReselectFont, which
+│  SetPage keeps owing (fFontReselect := page font <> nil - do not reset
+│  it to false). TPdfDocumentVcl.AddPage overrides the base one, so
+│  TPdfDocument(Doc).AddPage resets the cache too
+│  (TestVclCanvasFontAfterPdfCanvas)
 │  fPdfCanvas.SetFont(Font.Name, Abs(Font.Size), style, Font.Charset)
 │  Font.Charset = DEFAULT_CHARSET (1) by default
 │
