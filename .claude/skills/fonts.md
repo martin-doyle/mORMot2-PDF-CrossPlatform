@@ -129,9 +129,11 @@ name-keyed face keeps its Latin text in the simple font: without a program
 its glyph indexes mean nothing to a viewer, a WinAnsi font it substitutes.
 The descendant and the names follow `GetCff <> pcNone`; `/CIDToGIDMap`
 also needs the embedded program (below).
-Embedding switched on after such a face was created renames its simple font
-`/Type1`; switched off after a name-keyed face was created embedded, the save
-raises `EPdfInvalidOperation` (its text is glyph indexes without a program).
+Embedding switched on after such a face was created - or asked for by its
+used Type0 font - renames its simple font `/Type1`; `EmbeddedTtf` switched
+off after a name-keyed face drew embedded keeps the program (its Type0 font
+was used), `EmbeddedTtfIgnore` naming it then makes the save raise
+`EPdfInvalidOperation` (its text is glyph indexes without a program).
 
 **A face without a (3,1) or (3,0) cmap takes the same path:**
 a viewer reaches the glyphs of a simple TrueType font through its (3,1) or
@@ -143,9 +145,12 @@ reader (§5); an embedded `glyf` face with it is `Type0Only`
 (`FaceCmapKind`, beside `PdfFaceCffInfo` in the constructor) -
 CIDFontType2 in `/FontFile2`, Identity, `/ToUnicode`.
 A (1,0) does not count: hb-subset drops it (it keeps (0,3), (0,4), (3,1),
-(3,10) and format 14, filtered, and adds none). Not embedded, the simple
-font stays, as for a name-keyed CFF face; embedding switched on after the
-face was created keeps it too, with its gap - set `EmbeddedTTF` first.
+(3,10) and format 14, filtered, and adds none). With `EmbeddedTTF` off
+such a face is `Type0Only` as well - its used Type0 font embeds the program
+(below), which its simple font could not use; only a face named in
+`EmbeddedTtfIgnore` keeps the simple font unembedded, and embedding switched
+on after the face was created keeps it too, with its gap - set `EmbeddedTTF`
+first.
 GDI loads no face without a (3,1) or (3,0) cmap - it gives another font -
 so `TestUnicodeOnlyCmap` (Test Unicode Only, (0,3) alone) and
 `TestFormat12Cmap` (Test Format12, (3,10) format 12 alone) check the path
@@ -706,6 +711,11 @@ Font embedding decision:
     fFace.GetFaceFile(ttf)                       → the face as one font file
     (no face → the save raises EPdfInvalidOperation; IsEmbedded is true for
     PDF/A, for Tagged, or with EmbeddedTtf unless in EmbeddedTtfIgnore)
+    a used Type0 font embeds too (fType0Used, set on the WinAnsi peer by
+    TPdfCanvas.SetPdfFont): Identity-H needs the program (9.7.5.2) - not
+    when EmbeddedTtfIgnore names the face; with only this cause, a face
+    whose file cannot be read is written unembedded instead of raising
+    (TestType0EmbedsProgram, test_pdf_cff EmbeddedPrograms)
     safe for all scripts; shaped GSUB glyph IDs are valid in the complete font
     .ttc: just the face, rebuilt as an sfnt (ExtractSfntFromTtc) - FreeType
           the face it loaded, GDI the face TtcFaceIndex finds

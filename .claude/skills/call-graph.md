@@ -540,7 +540,9 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
     exit unless FontSubsetter <> nil (hb-subset on POSIX, FontSub on Windows)
                 and not EmbeddedWholeTtf and PdfA not in [pdfa1A, pdfa1B]
                 (PDF/A-1 needs a /CIDSet, which is not written)
-    for every WinAnsi TPdfFontTrueType that IsEmbedded, and not IsSymbolic
+    for every WinAnsi TPdfFontTrueType that IsEmbedded (FontEmbedded, or its
+    Type0 font selected by SetPdfFont - fType0Used - unless EmbeddedTtfIgnore
+    names the face), and not IsSymbolic
     unless FontSubsetter.SupportsSymbolic (FontSub: yes, hb-subset: no):
       GetFaceData → whole face (fFace.GetFontData, tag 0): FreeType
                     extracts a .ttc face; GDI hands its tables with the
@@ -584,8 +586,9 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
       /FirstChar, /LastChar, /Widths from fWinAnsiUsed + ABC widths
         (no WinAnsi character used: 32..32, the space width - required for a
          simple TrueType font)
-      Type0Only face no longer embedded → EPdfInvalidOperation, except a
-        CID-keyed CFF face, whose codes are its CIDs
+      Type0Only face that drew (fType0Used) no longer embedded →
+        EPdfInvalidOperation, except a CID-keyed CFF face, whose codes are
+        its CIDs
 
       if IsEmbedded:
         GetSubset <> nil (prepared above):
@@ -593,8 +596,9 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
           (the Unicode instance copies the prefixed name to its CIDFont and
            Type0 /BaseFont)
         else: fFace.GetFaceFile(ttf) - the whole face, a .ttc face extracted
-        no bytes → RaiseNotEmbeddable (EPdfInvalidOperation): an embedded
-          font is never written without its font file
+        no bytes → RaiseNotEmbeddable (EPdfInvalidOperation) when
+          FontEmbedded asked for it; asked for only by the used Type0 font
+          (fType0Used), the font is written unembedded, as before
 
         a CFF face: /FontName and /BaseFont := tag + program name
         CID-keyed: SfntTableOf(ttf, 'CFF ') → /FontFile3 /CIDFontType0C

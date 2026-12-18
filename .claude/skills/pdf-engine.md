@@ -150,9 +150,9 @@ document.
 | `Canvas` | `TPdfCanvas` | Draw on current page |
 | `Info` | `TPdfInfo` | Document metadata |
 | `Root` | `TPdfCatalog` | The catalog: `PageLayout`, `PageMode`, `NonFullScreenPageMode`, `ViewerPreference`, `OpenAction` (below) |
-| `EmbeddedTtf` | boolean | True = embed TrueType fonts (a subset unless `EmbeddedWholeTtf`); default false |
+| `EmbeddedTtf` | boolean | True = embed TrueType fonts (a subset unless `EmbeddedWholeTtf`); default false - a Type0 font selected on a page (text beyond WinAnsi, any text of a CFF face or of a face without a (3,1)/(3,0) cmap) embeds its face anyway: `/Identity-H` needs the program |
 | `EmbeddedWholeTtf` | boolean | True = embed the whole face instead of a subset; default false |
-| `EmbeddedTtfIgnore` | `TRawUtf8List` | Font names excluded from optional embedding; ignored for PDF/A and tagged output |
+| `EmbeddedTtfIgnore` | `TRawUtf8List` | Font names excluded from optional embedding, also the one a used Type0 font asks for (its `/Identity-H` is then non-conforming); ignored for PDF/A and tagged output |
 | `StandardFontsReplace` | boolean | True = Arial/Times New Roman/Courier New (and Helvetica/Times/Courier) drawn as the base-14 Type1 fonts, WinAnsi text only; default false |
 | `DefaultPaperSize` | `TPdfPaperSize` | psA4 (default), psLetter, etc.; resets the orientation to portrait |
 | `DefaultPageWidth` | cardinal | Page width in PDF points (overrides PaperSize) |
@@ -1026,7 +1026,8 @@ current face lacks, while `UseFontFallBack` is true (the default).
 
 **CFF faces** (the CJK faces of macOS and Linux): all their text goes
 through the Type0 font (an unembedded name-keyed face keeps its Latin text in
-the simple font), a CID-keyed one is embedded as its bare CFF
+the simple font, which becomes a `/Type1` with the OpenType program once
+its Type0 font is used), a CID-keyed one is embedded as its bare CFF
 (`/CIDFontType0C`, PDF 1.3), a name-keyed one as an OpenType font file -
 `FileFormat` is raised to `pdf16` for it, or the catalog gets `/Version
 /1.6` once a lower header was streamed (`HeaderFileFormat`);

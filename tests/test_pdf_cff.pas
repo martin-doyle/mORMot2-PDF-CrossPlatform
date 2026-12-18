@@ -2079,6 +2079,13 @@ begin
   Pdf.EmbeddedTTF := false;
 end;
 
+procedure DrawThenIgnore(Pdf: TPdfDocument);
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  DrawUtf8Text(Pdf, 40, 700, ALIAS_TEXT);
+  Pdf.EmbeddedTtfIgnore.Add(FAKE_FACE);
+end;
+
 procedure TPdfCffTests.EmbeddedPrograms;
 var
   s: RawUtf8;
@@ -2161,13 +2168,23 @@ begin
   s := InflatePdf(StreamedLateEmbedding('', true));
   Check(PosEx('/Version/1.6', s) > 0, 'created after the header: /Version');
   Check(PosEx('/Subtype/Type1/', s) = 0, 'its WinAnsi font not written');
-  // switched off after it drew through its Type0 font: refused
+  // switched off after it drew through its Type0 font: the used Type0
+  // font keeps its program (Identity-H)
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+      CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawThenUnembed);
+  finally
+    FakeEmbedded := false;
+  end;
+  Check(PosEx('/FontFile3', s) > 0, 'embedding switched off after the text: kept');
+  // excluded by name after it drew through its Type0 font: refused
   raised := false;
   FakeEmbedded := true;
   try
     try
       FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
-        CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawThenUnembed);
+        CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawThenIgnore);
     except
       on EPdfInvalidOperation do
         raised := true;
@@ -2175,7 +2192,7 @@ begin
   finally
     FakeEmbedded := false;
   end;
-  Check(raised, 'embedding switched off after the text: refused');
+  Check(raised, 'EmbeddedTtfIgnore after the text: refused');
   // a glyf face as before
   FakeEmbedded := true;
   try
@@ -2205,7 +2222,8 @@ begin
     CffTable(false, FAKE_GLYPHS, '')), 'Wi Wi');
   Check(PosEx('(Wi Wi) Tj', s) > 0, 'Latin text as WinAnsi');
   Check(PosEx('WinAnsiEncoding', s) > 0, 'the simple font written');
-  // an unembedded CID-keyed face: its CIDs of a known ROS mean something
+  // a CID-keyed face with EmbeddedTtf off: through the Type0 font, which
+  // embeds the program once used
   s := FakeFacePdf(FakeRoutingFace, 'Wi Wi');
   Check(PosEx('(Wi Wi)', s) = 0, 'CID-keyed: through the Type0 font');
   // a glyf face with a word spacing: its spaces are WinAnsi, no TJ array

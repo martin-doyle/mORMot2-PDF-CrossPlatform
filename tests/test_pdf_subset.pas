@@ -102,6 +102,9 @@ type
     procedure TestSymbolicFromCmap;
     procedure TestSubsetCjkGlyf;
     procedure TestFaceNotFoundRaises;
+    /// a face only its used Type0 font asks to embed stays unembedded when
+    // its file cannot be read
+    procedure TestType0FaceNotFoundUnembedded;
     procedure TestTaggedAlwaysEmbeds;
     procedure TestGlyphAdvanceByIndex;
     /// the used characters are keyed by code point: one beyond the BMP is
@@ -1953,6 +1956,54 @@ begin
   result := fInner.CreateFace(Request);
   if result <> nil then
     result := TFaceFileFailFace.Create(result);
+end;
+
+procedure TPdfSubsetEngineTests.TestType0FaceNotFoundUnembedded;
+const
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
+var
+  saved: IFontProvider;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  raised: boolean;
+  s: RawByteString;
+begin
+  { EmbeddedTtf off: the program is asked for by the Type0 font alone, so
+    a face whose file cannot be read is written as before, not refused }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  saved := FontProvider;
+  FontProvider := TFaceFileFailProvider.Create(saved);
+  try
+    raised := false;
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.EmbeddedWholeTtf := true; // the whole face, which is not found
+        PDF.AddPage;
+        PDF.Canvas.SetFont(TEST_SANS, 24, [], PDF_DEFAULT_CHARSET);
+        DrawUtf8Text(PDF, 40, 650, OMEGA);
+        try
+          PDF.SaveToStream(Stream);
+        except
+          on EPdfInvalidOperation do
+            raised := true;
+        end;
+      finally
+        PDF.Free;
+      end;
+      SetString(s, PAnsiChar(Stream.Memory), Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  finally
+    FontProvider := saved;
+  end;
+  Check(not raised, 'the save succeeds');
+  Check(PosEx('/Encoding/Identity-H', s) > 0, 'the Type0 font written');
+  Check(PosEx('/FontFile2', s) = 0, 'no program');
+  Check(PosEx('/CIDToGIDMap', s) = 0, 'no CIDToGIDMap');
 end;
 
 procedure TPdfSubsetEngineTests.TestFaceNotFoundRaises;

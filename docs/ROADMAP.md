@@ -704,6 +704,13 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** with `EmbeddedTtf` off, text beyond WinAnsi was written
+  through `/Identity-H` as glyph indexes of a face that was not in the
+  file, which ISO 32000-1 forbids. A Type0 font selected on a page embeds
+  its face now, as `EmbeddedTtf` would (a subset unless `EmbeddedWholeTtf`),
+  unless `EmbeddedTtfIgnore` names it; a face whose file cannot be read
+  stays unembedded. A face without a (3,1) or (3,0) cmap draws all its
+  text through the Type0 font then
 - **Fixed (Windows):** `/ItalicAngle` of an italic TrueType face was
   written in tenths of a degree, as GDI states it - Times New Roman
   Italic as -164 instead of -16.4

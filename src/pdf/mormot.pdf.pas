@@ -1664,6 +1664,8 @@ type
     procedure CheckFontProgram(aFont: TPdfFontTrueType);
     /// true if the TrueType font of index aFontIndex is to be embedded
     function FontEmbedded(aFontIndex: integer): boolean;
+    /// true if EmbeddedTtfIgnore names the TrueType font of index aFontIndex
+    function FontIgnored(aFontIndex: integer): boolean;
     /// 'PDF/A' or 'PDF/UA' if the document may not draw .notdef, else ''
     function NotdefRefusedBy: RawUtf8;
     /// the version written to the header by SaveToStreamDirectBegin
@@ -1881,10 +1883,15 @@ type
       read fCompressionMethod write fCompressionMethod;
     /// if set to true, the used true Type fonts will be embedded to the PDF content
     // - not set by default, to save disk space and produce tiny PDF
+    // - a font whose Type0 font was selected on a page (text beyond WinAnsi,
+    // or any text of a CFF face) is embedded anyway: Identity-H needs the
+    // program
     property EmbeddedTtf: boolean
       read fEmbeddedTtf write fEmbeddedTtf;
     /// you can add some font names to this list, if you want these fonts
     // NEVER to be embedded to the PDF file, even if the EmbeddedTtf property is set
+    // - also excludes the program a used Type0 font asks for, so its
+    // Identity-H text is not conforming
     // - if you want to ignore all standard windows fonts, use:
     // !   EmbeddedTtfIgnore.Text := MSWINDOWS_DEFAULT_FONTS;
     property EmbeddedTtfIgnore: TRawUtf8List
@@ -3068,6 +3075,8 @@ type
     // the WinAnsi font of a CID-keyed or an embedded CFF face (Type0Only):
     // its dictionary is not in the file
     fInternal: boolean;
+    // set on the WinAnsi font once its Type0 font was selected on a page
+    fType0Used: boolean;
     // the WinAnsi characters the face does not map, read on first use by
     // WinAnsiMissing
     fWinAnsiMissing: set of AnsiChar;
@@ -7332,8 +7341,10 @@ begin
       pcNameKeyed, pcInvalid:
         fInternal := ADoc.FontEmbedded(AFontIndex);
       pcNone:
-        fInternal := ADoc.FontEmbedded(AFontIndex) and
-                     noSimple;
+        // its simple font could not use the program its Type0 font embeds
+        fInternal := noSimple and
+                     (ADoc.FontEmbedded(AFontIndex) or
+                      not ADoc.FontIgnored(AFontIndex));
     end;
   end;
   inherited Create(ADoc.fXRef, nam, not fInternal);
@@ -7522,7 +7533,11 @@ end;
 
 function TPdfFontTrueType.IsEmbedded: boolean;
 begin
-  result := fDoc.FontEmbedded(fTrueTypeFontsIndex - 1);
+  // Identity-H needs the program (ISO 32000-1 9.7.5.2): a used Type0 font
+  // embeds it, unless EmbeddedTtfIgnore names the face
+  result := fDoc.FontEmbedded(fTrueTypeFontsIndex - 1) or
+            (WinAnsiFont.fType0Used and
+             not fDoc.FontIgnored(fTrueTypeFontsIndex - 1));
 end;
 
 function TPdfFontTrueType.IsSymbolic: boolean;
@@ -8269,6 +8284,7 @@ begin
       // as glyph indexes when it was created embedded: without its program
       // they would mean nothing
       if fInternal and
+         fType0Used and // created but never selected: no text to protect
          (GetCff <> pcCidKeyed) and
          not IsEmbedded then
         raise EPdfInvalidOperation.CreateUtf8('% drew its text through its ' +
@@ -8292,57 +8308,62 @@ begin
         else if not fFace.GetFaceFile(ttf) then
           ttf := '';
         // embedding was asked for (PDF/A and PDF/UA need it): a face that
-        // cannot be found fails the save, never leaves the font unembedded
-        if ttf = '' then
+        // cannot be found fails the save, never leaves the font unembedded;
+        // asked for by a used Type0 font only, it stays unembedded as before
+        if (ttf = '') and
+           fDoc.FontEmbedded(fTrueTypeFontsIndex - 1) then
           RaiseNotEmbeddable;
-        // subsetting (if any) is done: the bytes are final, so identical
-        // data can now share a single stream object
-        // /FontDescriptor is common to WinAnsi and Unicode fonts
-        if GetCff <> pcNone then
+        if ttf <> '' then
         begin
-          // the name of the program behind the subset tag (tables 117, 122):
-          // the CIDFontName of a bare CFF, the PostScript name of OpenType
-          cff := SfntTableOf(ttf, 'CFF ');
-          if PdfCffParse(pointer(cff), length(cff), prog) <> pcCidKeyed then
+          // subsetting (if any) is done: the bytes are final, so identical
+          // data can now share a single stream object
+          // /FontDescriptor is common to WinAnsi and Unicode fonts
+          if GetCff <> pcNone then
           begin
-            cff := SfntPostScriptName(ttf);
-            if cff <> '' then
-              prog.FontName := cff;
+            // the name of the program behind the subset tag (tables 117, 122):
+            // the CIDFontName of a bare CFF, the PostScript name of OpenType
+            cff := SfntTableOf(ttf, 'CFF ');
+            if PdfCffParse(pointer(cff), length(cff), prog) <> pcCidKeyed then
+            begin
+              cff := SfntPostScriptName(ttf);
+              if cff <> '' then
+                prog.FontName := cff;
+            end;
+            if prog.FontName <> '' then
+            begin
+              if sub <> nil then
+                prog.FontName := sub^.Tag + prog.FontName;
+              TPdfName(fFontDescriptor.ValueByName('FontName')).Value :=
+                prog.FontName;
+              TPdfName(Data.ValueByName('BaseFont')).Value := prog.FontName;
+            end;
           end;
-          if prog.FontName <> '' then
+          if GetCff = pcCidKeyed then
           begin
-            if sub <> nil then
-              prog.FontName := sub^.Tag + prog.FontName;
-            TPdfName(fFontDescriptor.ValueByName('FontName')).Value :=
-              prog.FontName;
-            TPdfName(Data.ValueByName('BaseFont')).Value := prog.FontName;
-          end;
+            // the program of a CID-keyed face is its bare 'CFF ' table, a
+            // CIDFontType0C (table 126): PDF 1.3, so also PDF/A-1
+            ttf := SfntTableOf(ttf, 'CFF ');
+            if ttf = '' then
+              RaiseNotEmbeddable;
+            fFontDescriptor.AddItem('FontFile3',
+              fDoc.GetOrCreateFontFile2(ttf, 'CIDFontType0C'));
+          end
+          else if PdfIsCffFace(ttf) then
+          begin
+            // a name-keyed CFF has no CIDs: the OpenType font file (PDF 1.6),
+            // checked again as EmbeddedTtf may have changed
+            fDoc.CheckFontProgram(self);
+            fFontDescriptor.AddItem('FontFile3',
+              fDoc.GetOrCreateFontFile2(ttf, 'OpenType'));
+            if not fInternal then
+              // embedding set after the font was created: its simple font is
+              // written, a /Type1 for CFF outlines (9.6.2.1), not a /TrueType
+              TPdfName(Data.ValueByName('Subtype')).Value := 'Type1';
+          end
+          else
+            fFontDescriptor.AddItem('FontFile2',
+              fDoc.GetOrCreateFontFile2(ttf, ''));
         end;
-        if GetCff = pcCidKeyed then
-        begin
-          // the program of a CID-keyed face is its bare 'CFF ' table, a
-          // CIDFontType0C (table 126): PDF 1.3, so also PDF/A-1
-          ttf := SfntTableOf(ttf, 'CFF ');
-          if ttf = '' then
-            RaiseNotEmbeddable;
-          fFontDescriptor.AddItem('FontFile3',
-            fDoc.GetOrCreateFontFile2(ttf, 'CIDFontType0C'));
-        end
-        else if PdfIsCffFace(ttf) then
-        begin
-          // a name-keyed CFF has no CIDs: the OpenType font file (PDF 1.6),
-          // checked again as EmbeddedTtf may have changed
-          fDoc.CheckFontProgram(self);
-          fFontDescriptor.AddItem('FontFile3',
-            fDoc.GetOrCreateFontFile2(ttf, 'OpenType'));
-          if not fInternal then
-            // embedding set after the font was created: its simple font is
-            // written, a /Type1 for CFF outlines (9.6.2.1), not a /TrueType
-            TPdfName(Data.ValueByName('Subtype')).Value := 'Type1';
-        end
-        else
-          fFontDescriptor.AddItem('FontFile2',
-            fDoc.GetOrCreateFontFile2(ttf, ''));
       end;
       // PDF/A and PDF/UA (i.e. Tagged) require a ToUnicode CMap for all fonts,
       // including WinAnsi - without it pdffonts reports uni=no and text
@@ -10186,8 +10207,13 @@ begin
   result := (fPdfA <> pdfaNone) or
             fTagged or
             (EmbeddedTtf and
-             ((fEmbeddedTtfIgnore = nil) or
-              (fEmbeddedTtfIgnore.IndexOf(fTrueTypeFonts[aFontIndex]) < 0)));
+             not FontIgnored(aFontIndex));
+end;
+
+function TPdfDocument.FontIgnored(aFontIndex: integer): boolean;
+begin
+  result := (fEmbeddedTtfIgnore <> nil) and
+            (fEmbeddedTtfIgnore.IndexOf(fTrueTypeFonts[aFontIndex]) >= 0);
 end;
 
 procedure TPdfDocument.CheckFontProgram(aFont: TPdfFontTrueType);
@@ -11303,6 +11329,10 @@ begin
       TPdfFontTrueType(AFont).CreateAssociatedUnicodeFont;
     AFont := TPdfFontTrueType(AFont).UnicodeFont;
   end;
+  if (AFont <> nil) and
+     (AFont.FTrueTypeFontsIndex <> 0) and
+     AFont.Unicode then
+    TPdfFontTrueType(AFont).WinAnsiFont.fType0Used := true;
   // check if this font is already the current font
   if (AFont = nil) or
      ((fPage.Font = AFont) and

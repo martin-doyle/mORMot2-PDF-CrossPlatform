@@ -151,6 +151,10 @@ type
     procedure TestUtf8CodePageText;
     /// /CIDToGIDMap only beside the program it maps into
     procedure TestCidToGidMapEmbeddedOnly;
+    /// a used Type0 font embeds its program: Identity-H needs it
+    procedure TestType0EmbedsProgram;
+    /// a fallback face only measured, never drawn, does not fail the save
+    procedure TestMeasuredFallbackSaves;
     /// MeasureText counts the bytes of the characters that fit
     procedure TestMeasureTextCount;
   private
@@ -1337,7 +1341,8 @@ begin
   end;
 end;
 
-function OmegaPdf(aEmbedded: boolean): RawByteString;
+function OmegaPdf(aEmbedded: boolean; aIgnored: boolean = false;
+  const aText: RawUtf8 = ''): RawByteString;
 const
   OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
 var
@@ -1351,9 +1356,14 @@ begin
     try
       PDF.CompressionMethod := cmNone;
       PDF.EmbeddedTTF := aEmbedded;
+      if aIgnored then
+        PDF.EmbeddedTtfIgnore.Add(StringToUtf8(TEST_SANS));
       PDF.AddPage;
       PDF.Canvas.SetFont(TEST_SANS, 24, [], PDF_DEFAULT_CHARSET);
-      DrawUtf8Text(PDF, 40, 650, OMEGA);
+      if aText = '' then
+        DrawUtf8Text(PDF, 40, 650, OMEGA)
+      else
+        DrawUtf8Text(PDF, 40, 650, aText);
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
@@ -1369,14 +1379,71 @@ var
   s: RawByteString;
 begin
   { ISO 32000-1 table 117: /CIDToGIDMap "if the CIDFont program is
-    embedded" - it was written for every CIDFontType2 }
-  s := OmegaPdf(false);
+    embedded" - it was written for every CIDFontType2; a used Type0 font
+    is embedded unless EmbeddedTtfIgnore names its face }
+  s := OmegaPdf(true, true);
   Check(PosEx('/Subtype/CIDFontType2', s) > 0, 'not embedded: a CIDFontType2');
   Check(PosEx('/FontFile2', s) = 0, 'not embedded: no program');
   Check(PosEx('/CIDToGIDMap', s) = 0, 'not embedded: no CIDToGIDMap');
   s := OmegaPdf(true);
   Check(PosEx('/FontFile2', s) > 0, 'embedded: the program');
   Check(PosEx('/CIDToGIDMap/Identity', s) > 0, 'embedded: CIDToGIDMap Identity');
+end;
+
+procedure TPdfSmokeTests.TestMeasuredFallbackSaves;
+const
+  CJK: RawUtf8 = {$ifdef HASCODEPAGE} #$4E00 {$else} #$E4#$B8#$80 {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  raised: boolean;
+  w: SynUnicode;
+begin
+  { a fallback face without a (3,1) or (3,0) cmap draws through its Type0
+    font only; measured alone, its font was created but never selected -
+    with EmbeddedTtf off the save raised as if embedding had been switched
+    off after drawing (GDI loads another face for it: no such font there) }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  raised := false;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.FontFallBackName := TEST_UNICODE_ONLY;
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_SANS, 24, [], PDF_DEFAULT_CHARSET);
+      w := Utf8ToSynUnicode(CJK);
+      PDF.Canvas.UnicodeTextWidth(pointer(w));
+      try
+        PDF.SaveToStream(Stream);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+    finally
+      PDF.Free;
+    end;
+  finally
+    Stream.Free;
+  end;
+  Check(not raised, 'measured only: the save succeeds');
+end;
+
+procedure TPdfSmokeTests.TestType0EmbedsProgram;
+var
+  s: RawByteString;
+begin
+  { ISO 32000-1 9.7.5.2: "The Identity-H and Identity-V CMaps shall not be
+    used with a non-embedded font" - with EmbeddedTtf off, text beyond
+    WinAnsi was written as glyph indexes of a face not in the file }
+  s := OmegaPdf(false);
+  Check(PosEx('/Encoding/Identity-H', s) > 0, 'drawn through the Type0 font');
+  Check(PosEx('/FontFile2', s) > 0, 'its program embedded');
+  Check(PosEx('/CIDToGIDMap/Identity', s) > 0, 'and its CIDToGIDMap');
+  // WinAnsi text alone keeps the simple font unembedded, as before
+  s := OmegaPdf(false, false, 'Abc');
+  Check(PosEx('/Identity-H', s) = 0, 'no Type0 font');
+  Check(PosEx('/FontFile2', s) = 0, 'no program');
 end;
 
 { joined Arabic letters are presentation forms (U+FExx) or PUA slots (U+Exxx)
@@ -1745,7 +1812,8 @@ end;
 
 // Text in a test face without a (3,1) or (3,0) cmap, by both text APIs
 function NoSimpleCmapPdf(const aFamily: RawUtf8; aEmbedded: boolean;
-  aPdfA: TPdfALevel = pdfaNone; aWordSpace: single = 0): RawByteString;
+  aPdfA: TPdfALevel = pdfaNone; aWordSpace: single = 0;
+  aIgnored: boolean = false): RawByteString;
 var
   PDF: TPdfDocument;
   Stream: TMemoryStream;
@@ -1756,6 +1824,8 @@ begin
     try
       PDF.CompressionMethod := cmNone;
       PDF.EmbeddedTTF := aEmbedded;
+      if aIgnored then
+        PDF.EmbeddedTtfIgnore.Add(aFamily);
       PDF.AddPage;
       PDF.Canvas.SetFont(aFamily, 24, [], TEST_FONT_CHARSET);
       PDF.Canvas.SetWordSpace(aWordSpace);
@@ -1857,9 +1927,16 @@ begin
   // word spacing on 2-byte codes: a TJ adjustment after the space
   s := NoSimpleCmapPdf(aFamily, true, pdfaNone, 5);
   CheckEqual(CountOccurrences('] TJ', s), 2, 'word spacing in a TJ array');
-  // not embedded: glyph indexes would mean nothing - the simple font
+  // EmbeddedTtf off: by glyph as well, the used Type0 font embeds the
+  // program - a simple font could not use it
   s := NoSimpleCmapPdf(aFamily, false);
-  CheckEqual(CountOccurrences('(Ab c) Tj', s), 2, 'not embedded: simple font');
+  Check((PosEx('(Ab c) Tj', s) = 0) and
+        (PosEx('/FontFile2', s) > 0), 'EmbeddedTtf off: by glyph, embedded');
+  // named in EmbeddedTtfIgnore: glyph indexes would mean nothing without
+  // the program - the simple font, unembedded
+  s := NoSimpleCmapPdf(aFamily, false, pdfaNone, 0, true);
+  CheckEqual(CountOccurrences('(Ab c) Tj', s), 2, 'ignored: simple font');
+  Check(PosEx('/FontFile2', s) = 0, 'ignored: no program');
   // PDF/A embeds: no simple font left for a rule to fail
   raised := false;
   try

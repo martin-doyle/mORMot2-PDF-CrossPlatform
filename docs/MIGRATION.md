@@ -112,8 +112,16 @@ protected font DC (`GetDCWithFont`): fonts are `TFontRequest`,
 ### Output That Differs
 
 The defaults are the same (`EmbeddedTtf`, `EmbeddedWholeTtf` and
-`StandardFontsReplace` all false): nothing is embedded that was not
-before. The font objects can still differ, embedded or not:
+`StandardFontsReplace` all false). The font objects can still differ,
+embedded or not:
+
+- **Text beyond WinAnsi embeds its face**, also with `EmbeddedTtf` off, as
+  does any text of a CFF face or of a face without a (3,1) or (3,0) cmap:
+  it is drawn through a Type0 font as glyph indexes (`/Identity-H`), which
+  need the program (ISO 32000-1 9.7.5.2) - embedded as `EmbeddedTtf`
+  would, a subset unless `EmbeddedWholeTtf`. The trunk wrote such a font
+  without it. `EmbeddedTtfIgnore` keeps a face out as before; a face whose
+  file cannot be read stays unembedded
 
 - **Subsets on Windows** keep the glyph IDs (FontSub with a glyph list), one
   subset per face; PDF/A-1 embeds the whole face. A face of a `.ttc` is
