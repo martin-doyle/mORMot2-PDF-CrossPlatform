@@ -3116,14 +3116,16 @@ type
     procedure GetAndMarkGlyphAsUsedWithWidth(aGlyph: word; aWidth: integer);
     // the advance width of aGlyph in PDF units, straight from the font's
     // 'hmtx' table - the value /W has to carry per ISO 14289-1 7.21.5
-    // - returns 0 when the tables cannot be read, so the caller can fall back
+    // - returns -1 when the tables cannot be read, so the caller can fall
+    // back: 0 is a genuine advance (a mark)
     function GlyphHmtxWidth(aGlyph: word): integer;
     // mark some Unicode code point as used, as FindOrAddUsedWideChar
     // - protected until R-32 step 2: /ToUnicode writes code points up to
     // U+FFFF only (AddHex4), so a caller must not pass one beyond the BMP
     function FindOrAddUsedCodePoint(aCode: cardinal): integer;
     // the width registered for aGlyph, i.e. the one that will reach /W
-    // - returns 0 if the glyph is not registered on this font instance
+    // - returns -1 if the glyph is not registered on this font instance: 0
+    // is a width (a mark's)
     function UsedWideGlyphWidth(aGlyph: word): integer;
     // the CFF kind of the face, its table read once by the WinAnsi font
     function GetCff: TPdfCffKind;
@@ -5673,7 +5675,7 @@ begin
   begin
     WinAnsiTtf.GetAndMarkGlyphAsUsedWithWidth(Run.Glyphs[i], Run.Advances[i]);
     Widths[i] := WinAnsiTtf.UsedWideGlyphWidth(Run.Glyphs[i]);
-    if Widths[i] <= 0 then
+    if Widths[i] < 0 then
       Widths[i] := Run.Advances[i]; // unknown: assume the shaper's value is used
   end;
   hasOffsets := false;
@@ -7080,15 +7082,20 @@ function TPdfFontTrueType.UsedWideGlyphWidth(aGlyph: word): integer;
 var
   i: PtrInt;
 begin
-  result := 0;
+  // glyph 0 of width 0 (a missing character) is not in /W (PdfUsedCodes):
+  // the viewer takes /DW, as the measure does - not a width of 0
+  result := -1;
   for i := 0 to fUsedWideChar.Count - 1 do
-    if fUsedWide[i].Glyph = aGlyph then
+    if (fUsedWide[i].Glyph = aGlyph) and
+       (fUsedWide[i].Used <> 0) then
     begin
       result := fUsedWide[i].Width;
       exit;
     end;
   i := fShapedGlyph.IndexOf(aGlyph);
-  if i >= 0 then
+  if (i >= 0) and
+     ((aGlyph <> 0) or
+      (fShapedWidth[i] <> 0)) then
     result := fShapedWidth[i];
 end;
 
@@ -7164,7 +7171,7 @@ var
   head: ^TCmapHEAD;
   numOfLongHorMetrics: word;
 begin
-  result := 0;
+  result := -1;
   if not fHmtxChecked then
   begin
     fHmtxChecked := true; // read the three tables once per font instance
@@ -7232,8 +7239,10 @@ begin
   // Fall back to the shaper's value only if the tables cannot be read, which
   // is still far better than /DW.
   w := GlyphHmtxWidth(aGlyph);
-  if w <= 0 then
+  if w < 0 then
     w := aWidth;
+  if w < 0 then
+    w := 0; // a word in /W: a negative advance would wrap
   AddShapedGlyph(aGlyph, w);
 end;
 

@@ -92,6 +92,8 @@ type
     procedure TestPdfA1StillWholeFace;
     procedure TestPdfA3Subsets;
     procedure TestShapedGlyphKeys;
+    /// a shaped glyph out of the cmap whose hmtx advance is 0 gets /W 0
+    procedure TestShapedGlyphZeroAdvance;
     procedure TestSubsetTtcFace;
     procedure TestWholeTtcFace;
     procedure TestSubsetSymbolFont;
@@ -1646,6 +1648,42 @@ begin
 end;
 
 {$endif OSWINDOWS}
+
+procedure TPdfSubsetEngineTests.TestShapedGlyphZeroAdvance;
+const
+  // mORMot Test Arabic: out of the cmap, hmtx advance 0 (fontTools)
+  ZERO_GLYPH = 177;
+  ZERO_GLYPH2 = 178;
+var
+  PDF: TPdfDocument;
+  fnt: TPdfFontTrueTypeAccess;
+begin
+  { an advance of 0 read as 'the tables cannot be read': the shaper's
+    positioned advance went to /W instead, a negative one as 65496 }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create;
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    fnt := TPdfFontTrueTypeAccess(
+      (PDF.Canvas.SetFont(TEST_ARABIC, 12, [],
+        PDF_DEFAULT_CHARSET) as TPdfFontTrueType).WinAnsiFont);
+    CheckEqual(fnt.UsedWideGlyphWidth(ZERO_GLYPH), -1, 'not registered yet');
+    fnt.GetAndMarkGlyphAsUsedWithWidth(ZERO_GLYPH, -40);
+    CheckEqual(fnt.UsedWideGlyphWidth(ZERO_GLYPH), 0,
+      'a negative shaped advance: the hmtx 0');
+    fnt.GetAndMarkGlyphAsUsedWithWidth(ZERO_GLYPH2, 120);
+    CheckEqual(fnt.UsedWideGlyphWidth(ZERO_GLYPH2), 0,
+      'a positive shaped advance: the hmtx 0');
+    // .notdef shaped (hmtx 600, in /W), then a missing character measured:
+    // its entry of glyph 0 and width 0 is not in /W and hides nothing
+    fnt.GetAndMarkGlyphAsUsedWithWidth(0, 300);
+    fnt.FindOrAddUsedWideChar('A'); // not in the Arabic face
+    CheckEqual(fnt.UsedWideGlyphWidth(0), 600, 'the /W width of .notdef');
+  finally
+    PDF.Free;
+  end;
+end;
 
 procedure TPdfSubsetEngineTests.TestShapedGlyphKeys;
 const

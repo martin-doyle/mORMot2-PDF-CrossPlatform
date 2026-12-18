@@ -386,7 +386,7 @@ Reads its tables from the face through `GetTtfData` (`IFontFace.GetFontData`):
      (Times, Tahoma, SimSun, Yu Gothic, Source Code Pro). `GetTtfData` adds
      a zero word past the table: both readers stop before it
      (`length(fhmtx) - 1`), so a glyph past the end of a `hmtx` shorter than
-     `hhea` says gets `W`, the width of `.notdef`, here, and 0 from
+     `hhea` says gets `W`, the width of `.notdef`, here, and -1 from
      `GlyphHmtxWidth`, whose callers fall back. `ShortHmtxWidths` (Test
      Format12's `hmtx` cut after glyph 66) checks the loop; `GlyphHmtxWidth`'s
      bound has no test: it is reached through a shaper only.
@@ -784,7 +784,12 @@ platform. A HarfBuzz run brings its own advances, so Linux/macOS use
   `GetAndMarkGlyphAsUsed`
 - the width written to `/W` comes from `GlyphHmtxWidth()`, i.e. the font's own
   `hmtx` advance. `aWidth` — the HarfBuzz `x_advance` — is only a fallback for
-  when the tables cannot be read.
+  when the tables cannot be read (`GlyphHmtxWidth` -1: an advance of 0, a
+  mark's, is a real one - `TestShapedGlyphZeroAdvance`), and never below
+  0, as `/W` holds words (no test face lacks `hmtx`: the clamp is
+  untested). `AddShapedRun` corrects a `/W` of 0 to the shaper's advance
+  in `TJ`; a `.notdef` (an entry with `Used = 0`) is not in `/W` and
+  moves by `/DW`, as it is measured (`TestShapedZeroWidthGlyph`).
 - **The two are not the same number.** HarfBuzz returns the *positioned*
   advance, so a glyph with a GPOS cursive adjustment comes back shortened by
   exactly the amount it is offset. `/W` must state the unpositioned advance

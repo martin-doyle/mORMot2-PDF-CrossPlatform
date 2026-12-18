@@ -77,6 +77,8 @@ type
     procedure TestPlainFallback;
     /// PDF/UA without PDF/A refuses .notdef as PDF/A does
     procedure TestTaggedNotdef;
+    /// a shaped glyph of /W 0 drawn with the shaper's advance through TJ
+    procedure TestShapedZeroWidthGlyph;
     /// a text ending on a fallback glyph leaves the page font as it was
     procedure TestFallbackFontRestored;
     /// a page left with a Tf owed after Q owes it again after SetPage
@@ -1937,6 +1939,11 @@ type
     KindUnset: boolean;
     // adds a second, plain run of no code unit - which the contract excludes
     EmptyRun: boolean;
+    // the glyph and advance of the run, if not 0: else $0024 and 500
+    GlyphId: word;
+    Advance: integer;
+    // a .notdef of advance 600 before that glyph
+    NotdefFirst: boolean;
     function Shape(Text: PWideChar; Len: integer; Font: TFontHandle;
       RightToLeft: boolean; out Runs: TFontShapedRuns): boolean;
   end;
@@ -1952,9 +1959,23 @@ begin
   Runs[0].TextLen := Len;
   SetLength(Runs[0].Glyphs, 1);
   Runs[0].Glyphs[0] := $24;
+  if GlyphId <> 0 then
+    Runs[0].Glyphs[0] := GlyphId;
   SetLength(Runs[0].Advances, 1);
   Runs[0].Advances[0] := 500;
+  if Advance <> 0 then
+    Runs[0].Advances[0] := Advance;
   SetLength(Runs[0].Offsets, 1);
+  if NotdefFirst then
+  begin
+    SetLength(Runs[0].Glyphs, 2);
+    Runs[0].Glyphs[1] := Runs[0].Glyphs[0];
+    Runs[0].Glyphs[0] := 0;
+    SetLength(Runs[0].Advances, 2);
+    Runs[0].Advances[1] := Runs[0].Advances[0];
+    Runs[0].Advances[0] := 600;
+    SetLength(Runs[0].Offsets, 2);
+  end;
   if EmptyRun then
   begin
     SetLength(Runs, 2);
@@ -2015,6 +2036,43 @@ begin
   finally
     FontShaper := saved;
   end;
+end;
+
+procedure TPdfSmokeTests.TestShapedZeroWidthGlyph;
+var
+  saved: IFontShaper;
+  fixed: TFixedRunShaper;
+  s: RawByteString;
+begin
+  { mORMot Test Arabic glyph 177: out of the cmap, hmtx advance 0 - /W says
+    0, so the shaper's advance of 120 has to come from the TJ array; a
+    width of 0 was taken for 'unknown', and the glyph drawn in a plain Tj }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  saved := FontShaper;
+  fixed := TFixedRunShaper.Create;
+  FontShaper := fixed;
+  try
+    fixed.Outcome := fsoDone;
+    fixed.GlyphId := 177;
+    fixed.Advance := 120;
+    s := ShapedPdf(ARABIC_FONT, ARABIC_TEXT, true, false);
+  finally
+    FontShaper := saved;
+  end;
+  Check(Pos(RawByteString('> -120] TJ'), s) > 0, 'the advance through TJ');
+  { a .notdef is not in /W: the viewer takes /DW, as the measure does - no
+    correction to the shaper's advance after it }
+  saved := FontShaper;
+  fixed := TFixedRunShaper.Create;
+  FontShaper := fixed;
+  try
+    fixed.Outcome := fsoMissingGlyphs;
+    fixed.NotdefFirst := true;
+    s := ShapedPdf(ARABIC_FONT, ARABIC_TEXT, true, false);
+  finally
+    FontShaper := saved;
+  end;
+  Check(Pos(RawByteString('<0000><'), s) > 0, 'the .notdef moves by /DW');
 end;
 
 procedure TPdfSmokeTests.TestShapedRunOutcomeUnset;
