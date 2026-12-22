@@ -721,6 +721,10 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed:** `AddPage` or `SetPage` inside an open struct region,
+  `BeginArtifact` or layer split its BDC/BMC and EMC over two content
+  streams, both unbalanced; they raise `EPdfInvalidOperation` now (a struct
+  container may stay open, a suspended region too)
 - **Fixed:** struct tags on the canvas of a form XObject
   (`TPdfFormWithCanvas`) were filed under page 0, their MCIDs clashing with
   the page's; in a tagged document they raise `EPdfInvalidOperation` now

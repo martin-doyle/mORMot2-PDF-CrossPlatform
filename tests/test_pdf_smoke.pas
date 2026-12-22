@@ -85,6 +85,9 @@ type
     procedure TestTaggedPdfA;
     procedure TestTaggedDecorationIsArtifact;
     procedure TestTaggedArtifactMisuseRaises;
+    /// AddPage and SetPage raise inside an open struct region, artifact or
+    // layer; a struct container may stay open
+    procedure TestPageChangeInOpenContentRaises;
     /// struct tags on the canvas of a form XObject raise: its MCIDs would
     // be filed under a page
     procedure TestStructInFormRaises;
@@ -415,6 +418,94 @@ begin
 end;
 {$endif NO_USE_PDFSECURITY}
 {$endif PDF_HASVCLCANVAS}
+
+procedure TPdfSmokeTests.TestPageChangeInOpenContentRaises;
+var
+  PDF: TPdfDocument;
+  grp: TPdfOptionalContentGroup;
+  step: integer;
+  raised: boolean;
+begin
+  for step := 0 to 3 do
+  begin
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.UseOptionalContent := true;
+      PDF.Tagged := true;
+      PDF.AddPage;
+      grp := PDF.CreateOptionalContentGroup(nil, 'Layer', true);
+      case step of
+        0, 3:
+          PDF.Canvas.BeginStructContent(psrP);
+        1:
+          PDF.Canvas.BeginArtifact;
+      else
+        PDF.Canvas.BeginMarkedContent(grp);
+      end;
+      raised := false;
+      try
+        if step = 3 then
+          PDF.Canvas.SetPage(TPdfPage(PDF.RawPages.List[0]))
+        else
+          PDF.AddPage;
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'a page change inside an open region raises');
+      CheckEqual(PDF.RawPages.Count, 1, 'and adds no page');
+      case step of
+        0, 3:
+          PDF.Canvas.EndStructContent;
+        1:
+          PDF.Canvas.EndArtifact;
+      else
+        PDF.Canvas.EndMarkedContent;
+      end;
+      PDF.AddPage; // closed: the page change goes through
+      CheckEqual(PDF.RawPages.Count, 2, 'once the region is closed');
+    finally
+      PDF.Free;
+    end;
+  end;
+  { NewDoc after a refused page change starts with nothing open }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.UseOptionalContent := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginMarkedContent(nil);
+    try
+      PDF.AddPage;
+    except
+      on EPdfInvalidOperation do ;
+    end;
+    PDF.NewDoc;
+    PDF.AddPage;
+    PDF.AddPage;
+    CheckEqual(PDF.RawPages.Count, 2, 'two pages after NewDoc');
+  finally
+    PDF.Free;
+  end;
+  { a struct container owns no region: it may stay open across pages, and
+    so may a suspended region, continued on the next page }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginStructContent(psrTable);
+    PDF.AddPage;
+    PDF.Canvas.EndStructContent;
+    CheckEqual(PDF.RawPages.Count, 2, 'a container across a page break');
+    PDF.Canvas.BeginStructContent(psrP);
+    PDF.Canvas.SuspendStructContent;
+    PDF.AddPage;
+    PDF.Canvas.ContinueStructContent;
+    PDF.Canvas.EndStructContent;
+    CheckEqual(PDF.RawPages.Count, 3, 'a suspended region across a page break');
+  finally
+    PDF.Free;
+  end;
+end;
 
 procedure TPdfSmokeTests.TestStructInFormRaises;
 var

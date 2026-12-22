@@ -2183,6 +2183,8 @@ type
     fNewPath: boolean;
     /// true between BeginArtifact and EndArtifact
     fArtifactOpen: boolean;
+    /// number of BeginMarkedContent (layers) not ended yet
+    fMarkedContentDepth: integer;
     /// true while a path object is wrapped in /Artifact BMC by
     // BeginPathArtifact, until its painting operator
     fPathArtifact: boolean;
@@ -2226,6 +2228,9 @@ type
     // closes the sequence of BeginPathArtifact - called by the operators
     // which end a path object, i.e. painting and 'n'
     procedure EndPathArtifact;
+    // raise if a struct region, an artifact or a layer is open: its BDC/BMC
+    // and EMC would land in two content streams
+    procedure CheckNoOpenContent;
     // raise on a form canvas: its MCIDs would be filed under a page
     procedure CheckStructOnPage;
     // raise under PDF/A: its only output intent is RGB (ISO 19005-1 6.2.3.3,
@@ -2545,6 +2550,10 @@ type
     procedure SetStrokeAlpha(Value: single);
 
     /// assign the canvas to the specified page
+    // - raises EPdfInvalidOperation while a struct region, a BeginArtifact or
+    // a layer is open on the current page (TPdfDocument.AddPage too): close
+    // or suspend it first - a struct container (Table, L...) may stay open,
+    // and a path's automatic artifact is closed here
     procedure SetPage(APage: TPdfPage); virtual;
     /// set the current font for the PDF Canvas
     procedure SetPdfFont(AFont: TPdfFont; ASize: single);
@@ -9323,6 +9332,7 @@ begin
     fCanvas.fPageFontList := nil;
     fCanvas.fArtifactOpen := false;
     fCanvas.fPathArtifact := false;
+    fCanvas.fMarkedContentDepth := 0;
   end;
   fStructTree := nil;
   if fStructStack <> nil then
@@ -9456,6 +9466,8 @@ var
 begin
   if fCurrentPages = nil then
     raise EPdfInvalidOperation.Create('AddPage');
+  if fCanvas.fPage <> nil then
+    fCanvas.CheckNoOpenContent; // before the document changes
   // create a new page object and add it to the current pages dictionary
   result := fTPdfPageClass.Create(self);
   fXRef.AddObject(result);
@@ -11580,8 +11592,24 @@ begin
     raise EPdfInvalidOperation.Create('GetPage');
 end;
 
+procedure TPdfCanvas.CheckNoOpenContent;
+var
+  i: PtrInt;
+begin
+  if fArtifactOpen or
+     (fMarkedContentDepth > 0) then
+    raise EPdfInvalidOperation.Create('Page change inside an open artifact ' +
+      'or layer: call EndArtifact or EndMarkedContent first');
+  for i := 0 to fDoc.fStructStack.Count - 1 do
+    if TPdfStructElement(fDoc.fStructStack.List[i]).RegionOpen then
+      raise EPdfInvalidOperation.Create('Page change inside an open struct ' +
+        'region: call EndStructContent first');
+end;
+
 procedure TPdfCanvas.SetPage(APage: TPdfPage);
 begin
+  if fPage <> nil then
+    CheckNoOpenContent;
   // a path left unpainted must not carry its /Artifact into the next page
   EndPathArtifact;
   // every content stream starts with the default graphics state
@@ -13239,13 +13267,18 @@ begin
   end
   else
     fContents.Writer.Add('/OC BMC'#10);
+  inc(fMarkedContentDepth);
 end;
 
 procedure TPdfCanvas.EndMarkedContent;
 begin
   if (fContents <> nil) and
      fDoc.UseOptionalContent then
+  begin
     fContents.Writer.Add('EMC'#10);
+    if fMarkedContentDepth > 0 then
+      dec(fMarkedContentDepth);
+  end;
 end;
 
 
