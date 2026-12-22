@@ -871,27 +871,52 @@ end;
 // the hex strings of Tj that draw glyph 0, .notdef, in two-byte codes
 function NotdefRuns(const Pdf: RawByteString): integer;
 var
-  p, b, i: PtrInt;
+  p, b, e, i: PtrInt;
+  found: boolean;
 begin
   result := 0;
   p := 0;
   repeat
-    p := PosEx('> Tj', Pdf, p + 1);
-    if p = 0 then
-      exit;
-    b := p;
-    while (b > 1) and (Pdf[b] <> '<') do
-      dec(b);
-    i := b + 1;
-    while i + 3 < p do
+    // a run is one hex string before Tj, or the hex strings of a TJ array
+    // (a shaped run with offsets)
+    e := PosEx('> Tj', Pdf, p + 1);
+    i := PosEx('] TJ', Pdf, p + 1);
+    if (i > 0) and
+       ((e = 0) or (i < e)) then
     begin
-      if copy(Pdf, i, 4) = '0000' then
+      p := i;
+      b := p;
+      while (b > 1) and (Pdf[b] <> '[') do
+        dec(b);
+    end
+    else if e > 0 then
+    begin
+      p := e;
+      b := p;
+      while (b > 1) and (Pdf[b] <> '<') do
+        dec(b);
+    end
+    else
+      exit;
+    found := false;
+    i := b;
+    while (i < p) and not found do
+    begin
+      if Pdf[i] = '<' then
       begin
-        inc(result);
-        break;
-      end;
-      inc(i, 4);
+        inc(i);
+        while (i + 3 < p) and (Pdf[i] <> '>') do
+        begin
+          if copy(Pdf, i, 4) = '0000' then
+            found := true;
+          inc(i, 4);
+        end;
+      end
+      else
+        inc(i);
     end;
+    if found then
+      inc(result);
   until false;
 end;
 
@@ -920,6 +945,9 @@ begin
     // a baseline cannot vouch for itself: the line after the fallback run
     // once drew the Arabic as .notdef in the fallback face
     CheckEqual(NotdefRuns(pdf), 0, 'no .notdef drawn');
+    // the check itself sees glyph 0 in both kinds of run
+    CheckEqual(NotdefRuns('<00410000> Tj [<0041> -5 <0000>] TJ'), 2,
+      'NotdefRuns reads Tj and TJ');
     CheckGolden('mixed_fallback', pdf);
   finally
     doc.Free;

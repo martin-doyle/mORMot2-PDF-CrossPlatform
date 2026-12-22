@@ -6061,10 +6061,29 @@ begin
     result := '';
 end;
 
+// the line width set by the last 'w' of Txt, -1 if there is none
+function LastLineWidth(const Txt: RawUtf8): double;
+var
+  p, b: PtrInt;
+begin
+  result := -1;
+  p := length(Txt);
+  while (p > 2) and
+        not ((Txt[p] = 'w') and (Txt[p - 1] = ' ')) do
+    dec(p);
+  if p <= 2 then
+    exit;
+  b := p - 1;
+  while (b > 1) and (Txt[b - 1] in ['0'..'9', '.']) do
+    dec(b);
+  result := GetExtended(pointer(copy(Txt, b, p - 1 - b)));
+end;
+
 procedure TPdfImageGoldenTests.MetaFileSetPixel;
 var
   txt, dot: RawUtf8;
   p: PtrInt;
+  dotw: double;
 begin
   txt := SetPixelEmf(1);
   p := PosEx(#10'S'#10, txt);
@@ -6074,11 +6093,14 @@ begin
   txt := SetPixelEmf(5);
   p := PosEx(#10'S'#10, txt);
   dot := copy(txt, 1, p);
-  Check(PosEx(' w'#10, dot) > 0, 'one pixel wide after a 5 px line');
-  // the red pen after the dot: its colour and width written again
+  dotw := LastLineWidth(dot);
+  Check(dotw > 0, 'one pixel wide after a 5 px line');
+  // the red pen after the dot: its colour and its five times wider width
+  // written again
   txt := copy(txt, p + 2, maxInt);
-  Check((PosEx('1 0 0 RG', txt) > 0) and (PosEx(' w'#10, txt) > 0),
-    'the pen after the dot written again');
+  Check(PosEx('1 0 0 RG', txt) > 0, 'the colour after the dot written again');
+  CheckSame(LastLineWidth(copy(txt, 1, PosEx(#10'S'#10, txt))), dotw * 5, 1E-3,
+    'the width after the dot written again');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileIsotropic;
@@ -7078,7 +7100,7 @@ procedure TPdfImageGoldenTests.MetaFileSetPixel;
 var
   i: integer;
 begin
-  for i := 1 to 4 do
+  for i := 1 to 5 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
