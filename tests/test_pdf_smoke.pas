@@ -177,6 +177,8 @@ type
     procedure TestSecondSaveRaises;
     /// SaveToFile raises what SaveToStream raises and leaves no file
     procedure TestSaveToFileRaises;
+    /// an offset past 2 GiB raises: the 32-bit offsets would wrap
+    procedure TestOffsetPast2GiBRaises;
     /// NewDoc closes an artifact left open on the freed page
     procedure TestNewDocClosesArtifact;
     /// the catalog getters read what the setters wrote
@@ -3958,6 +3960,100 @@ begin
     Stream.Free;
     left.Free;
   end;
+end;
+
+type
+  // a stream whose position begins at Start, keeping what is written to it:
+  // the offsets of a file past 2 GiB without writing 2 GiB
+  TOffsetStream = class(TStream)
+  protected
+    fStart, fPos: Int64;
+    fData: RawByteString;
+  public
+    constructor Create(Start: Int64);
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Write(const Buffer; Count: Longint): Longint; override;
+    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
+  end;
+
+constructor TOffsetStream.Create(Start: Int64);
+begin
+  inherited Create;
+  fStart := Start;
+  fPos := Start;
+end;
+
+function TOffsetStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  result := 0;
+end;
+
+function TOffsetStream.Write(const Buffer; Count: Longint): Longint;
+var
+  n: PtrInt;
+begin
+  n := length(fData);
+  SetLength(fData, n + Count);
+  MoveFast(Buffer, PByteArray(fData)[n], Count);
+  inc(fPos, Count);
+  result := Count;
+end;
+
+function TOffsetStream.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+begin
+  case Origin of
+    soBeginning:
+      fPos := Offset;
+    soCurrent:
+      inc(fPos, Offset);
+    soEnd:
+      fPos := fStart + length(fData) + Offset;
+  end;
+  result := fPos;
+end;
+
+// save a page of text into a stream whose position begins at Start
+function SaveAt(Start: Int64; out Data: RawByteString): boolean;
+var
+  pdf: TPdfDocument;
+  stream: TOffsetStream;
+begin
+  stream := TOffsetStream.Create(Start);
+  try
+    pdf := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      pdf.AddPage;
+      pdf.Canvas.SetFont('Helvetica', 12, []);
+      pdf.Canvas.TextOut(40, 700, 'past 2 GiB');
+      result := true;
+      try
+        pdf.SaveToStream(stream);
+      except
+        on EPdfInvalidOperation do
+          result := false;
+      end;
+    finally
+      pdf.Free;
+    end;
+    Data := stream.fData;
+  finally
+    stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestOffsetPast2GiBRaises;
+var
+  data: RawByteString;
+  p: PtrInt;
+begin
+  // below 2 GiB: the offsets as they are, startxref past the start
+  Check(SaveAt($7FFF0000, data), 'saved below 2 GiB');
+  p := PosEx('startxref'#10, data);
+  Check((p > 0) and
+        (GetInt64(PUtf8Char(@data[p + 10])) > $7FFF0000), 'startxref');
+  Check(PosEx('0000000000 00000 n', data) = 0, 'no object at offset 0');
+  // past 2 GiB: refused, where the offsets wrapped into a broken file
+  Check(not SaveAt($7FFFFF00, data), 'refused past 2 GiB');
 end;
 
 procedure TPdfSmokeTests.TestSecondSaveRaises;

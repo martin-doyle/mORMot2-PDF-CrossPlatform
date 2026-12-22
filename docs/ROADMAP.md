@@ -777,6 +777,12 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a face with a (3,1) cmap record pointing outside its cmap
   table and a format 12 cmap was written as a simple TrueType font no
   viewer could map; the broken record no longer counts as a simple cmap
+- **Fixed:** an offset past 2 GiB - a file grown that large, or a stream
+  already past it - wrapped in the 32-bit offsets of the cross-reference
+  table: zero offsets, a negative `startxref`, objects written twice, no
+  error. The save raises `EPdfInvalidOperation` now when an offset it
+  records would pass 2 GiB; only the trailer after the last offset may end
+  beyond. Larger files are not supported
 - **Fixed:** saving a tagged document took time quadratic in its size: the
   `/ParentTree` searched every struct element for each marked-content slot,
   and each array of the struct tree searched itself before every append.

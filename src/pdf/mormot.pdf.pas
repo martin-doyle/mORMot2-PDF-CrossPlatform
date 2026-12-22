@@ -795,7 +795,8 @@ type
   protected
     fB, fBEnd, fBEnd4: PAnsiChar;
     fDestStream: TStream;
-    fDestStreamPosition: integer;
+    // Int64: a stream may begin, or grow, past 2 GiB - Position raises then
+    fDestStreamPosition: Int64;
     fAddGlyphFont: (fNone, fMain, fFallBack);
     // the glyph string is a TJ array: word spacing as adjustments
     fAddGlyphTJ: boolean;
@@ -935,6 +936,8 @@ type
     /// return the current position
     // - add the current internal buffer stream position to the destination
     // stream position
+    // - raise EPdfInvalidOperation past 2 GiB: the offsets of the xref and
+    // startxref are 32-bit, they would wrap to zero or negative values
     function Position: integer;
       {$ifdef HASINLINE}inline;{$endif}
     /// get the data written to the Writer as a PdfString
@@ -6301,8 +6304,14 @@ begin
 end;
 
 function TPdfWrite.Position: integer;
+var
+  pos: Int64;
 begin
-  result := fDestStreamPosition + PtrInt((PtrUInt(fB) - PtrUInt(@fTmp)));
+  pos := fDestStreamPosition + PtrInt((PtrUInt(fB) - PtrUInt(@fTmp)));
+  if pos > High(integer) then
+    EPdfInvalidOperation.RaiseUtf8('PDF offset % past 2 GiB: the 32-bit ' +
+      'offsets of the cross-reference table would wrap', [pos]);
+  result := pos;
 end;
 
 procedure TPdfWrite.Save;
