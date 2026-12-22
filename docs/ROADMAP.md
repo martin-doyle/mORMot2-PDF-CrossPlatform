@@ -62,6 +62,9 @@ v0.10.0 (2026-09-30).
   bookmark without an H element, and before `NewPage` a heading on page
   -1 that the export read past its pages; it raises `EPdfReport` now, as
   for an empty title
+- **Fixed:** the preview's Fit Page and Fit Width could set a zoom outside
+  the 25% to 400% of its buttons and field, after which zooming in (a
+  small page) or out did nothing; every zoom stays in that range now
 - **Fixed:** the preview and `PrintReport` rounded a zoomed font to a whole
   point size - 10 pt at 75% drawn at 7 pt - so text did not scale with
   the positions and overflowed or fell short of its cells; the font is set

@@ -67,6 +67,20 @@ implementation
 const
   /// U+2212 MINUS SIGN
   MINUS_SIGN: RawUtf8 = {$ifdef HASCODEPAGE} #$2212 {$else} #$E2#$88#$92 {$endif};
+  /// the zoom range of the buttons, the field and the fit commands alike
+  ZOOM_MIN = 0.25;
+  ZOOM_MAX = 4.0;
+
+// a fit zoom outside the range left ZoomIn or ZoomOut without effect
+function ClampZoom(Zoom: double): double;
+begin
+  if Zoom < ZOOM_MIN then
+    result := ZOOM_MIN
+  else if Zoom > ZOOM_MAX then
+    result := ZOOM_MAX
+  else
+    result := Zoom;
+end;
 
 type
   /// state and event handlers of one modal preview window
@@ -173,22 +187,18 @@ end;
 
 procedure TReportPreview.DoZoomIn(Sender: TObject);
 begin
-  if fZoom < 4.0 then
+  if fZoom < ZOOM_MAX then
   begin
-    fZoom := fZoom + 0.25;
-    if fZoom > 4.0 then
-      fZoom := 4.0;
+    fZoom := ClampZoom(fZoom + 0.25);
     ApplyZoom;
   end;
 end;
 
 procedure TReportPreview.DoZoomOut(Sender: TObject);
 begin
-  if fZoom > 0.25 then
+  if fZoom > ZOOM_MIN then
   begin
-    fZoom := fZoom - 0.25;
-    if fZoom < 0.25 then
-      fZoom := 0.25;
+    fZoom := ClampZoom(fZoom - 0.25);
     ApplyZoom;
   end;
 end;
@@ -201,9 +211,7 @@ begin
     exit;
   ZX := (fScrollBox.ClientWidth - 2 * GRAY_MARGIN) / fW;
   ZY := (fScrollBox.ClientHeight - 2 * GRAY_MARGIN) / fH;
-  fZoom := Min(ZX, ZY);
-  if fZoom < 0.1 then
-    fZoom := 0.1;
+  fZoom := ClampZoom(Min(ZX, ZY));
   ApplyZoom;
 end;
 
@@ -211,9 +219,7 @@ procedure TReportPreview.DoFitWidth(Sender: TObject);
 begin
   if fScrollBox = nil then
     exit;
-  fZoom := (fScrollBox.ClientWidth - 2 * GRAY_MARGIN) / fW;
-  if fZoom < 0.1 then
-    fZoom := 0.1;
+  fZoom := ClampZoom((fScrollBox.ClientWidth - 2 * GRAY_MARGIN) / fW);
   ApplyZoom;
 end;
 
@@ -281,12 +287,7 @@ begin
     fEdtZoom.Text := Format('%d%%', [round(fZoom * 100)]);
     exit;
   end;
-  ZoomVal := ZoomVal / 100.0;
-  if ZoomVal < 0.25 then
-    ZoomVal := 0.25;
-  if ZoomVal > 4.0 then
-    ZoomVal := 4.0;
-  fZoom := ZoomVal;
+  fZoom := ClampZoom(ZoomVal / 100.0);
   ApplyZoom;
 end;
 
