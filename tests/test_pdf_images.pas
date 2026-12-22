@@ -6948,7 +6948,7 @@ procedure TPdfImageGoldenTests.MetaFileSetPixel;
 var
   i: integer;
 begin
-  for i := 1 t4 do
+  for i := 1 to 4 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
