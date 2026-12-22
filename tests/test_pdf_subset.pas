@@ -45,6 +45,9 @@ type
       out Sub: RawByteString): boolean;
   published
     procedure TestSubsetterRegistered;
+    /// the shaper is registered where its library loads; a missing one is
+    // reported on the console: every shaper test is skipped then
+    procedure TestShaperRegistered;
     procedure TestSubsetRetainsGids;
     procedure TestSubsetKeepsCmapForUnicodes;
     procedure TestSubsetKeepsNotdef;
@@ -500,7 +503,28 @@ begin
   if LoadHarfBuzzSubset then
     Check(FontSubsetter <> nil, 'libharfbuzz-subset loaded but not registered')
   else
-    Check(true, 'SKIP: libharfbuzz-subset not installed');
+  begin
+    // one line for the run: every subsetter test skips without a word
+    Check(true, 'SKIP: libharfbuzz-subset not loaded');
+    AddConsole('subsetter tests skipped: libharfbuzz-subset not loaded ' +
+      '(missing, or older than HarfBuzz 2.9)');
+  end;
+  {$endif OSWINDOWS}
+end;
+
+procedure TPdfSubsetTests.TestShaperRegistered;
+begin
+  {$ifdef OSWINDOWS}
+  Check(FontShaper <> nil, 'Uniscribe not registered on Windows');
+  {$else}
+  if LoadHarfBuzz then
+    Check(FontShaper <> nil, 'libharfbuzz loaded but no shaper registered')
+  else
+  begin
+    // one line for the run: every shaper test skips without a word
+    Check(true, 'SKIP: libharfbuzz not loaded');
+    AddConsole('shaper tests skipped: libharfbuzz not loaded');
+  end;
   {$endif OSWINDOWS}
 end;
 
