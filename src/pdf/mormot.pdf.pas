@@ -5362,15 +5362,17 @@ begin // this function is intented to use with Tj or '
       if fB >= fBEnd4 then
         Save;
       if Font <> nil then
-        if Text^ = #160 then
+        if Text^ in [#1..#31, #160] then
           include(Font.fWinAnsiUsed, ' ') // the code written below
         else
           include(Font.fWinAnsiUsed, Text^);
       case Text^ of
         #0:
           break;
-        #160:
-          begin        // fixed space is written as normal space
+        #1..#31, #160:
+          begin
+            // fixed space is written as normal space; a control character
+            // too, as it is measured: a font has no glyph for it
             fB^ := ' ';
             inc(fB);
             inc(Text);
@@ -5875,6 +5877,9 @@ var
   doc: TPdfDocument;
 begin
   assert((Ttf <> nil) and not Ttf.Unicode);
+  if (Char > #0) and
+     (Char < ' ') then
+    Char := ' '; // a control character as AddEscapeText writes it
   changed := fAddGlyphFont = fNone;
   idx := Ttf.FindOrAddUsedWideChar(Char); // grow fUsedWide before reading it
   if idx < length(Ttf.fUsedWide) then
@@ -6024,8 +6029,8 @@ begin
         case ansi of
           40, 41, 92:
             Add('\');   // see PDF 2nd ed. p. 290
-          160:
-            ansi := 32; // fixed space is written as normal space
+          1..31, 160:
+            ansi := 32; // fixed space and control characters: see AddEscapeText
         end;
         Ttf.AddUsedWinAnsiChar(AnsiChar(ansi));
         Add(AnsiChar(ansi));
@@ -6472,11 +6477,12 @@ end;
 
 function TPdfFontWinAnsi.GetAnsiCharWidth(const AText: PdfString; APos: integer): integer;
 begin
-  if (fWinAnsiWidth <> nil) and
-     (AText[APos] >= #32) then
+  if fWinAnsiWidth = nil then
+    result := fDefaultWidth
+  else if AText[APos] >= #32 then
     result := fWinAnsiWidth[AText[APos]]
   else
-    result := fDefaultWidth;
+    result := fWinAnsiWidth[' ']; // a control character is drawn as a space
 end;
 
 
@@ -7526,6 +7532,9 @@ begin
     result := WinAnsiFont.GetWideCharWidth(aWideChar);
     exit;
   end;
+  if (aWideChar > #0) and
+     (aWideChar < ' ') then
+    aWideChar := ' '; // a control character is drawn as a space
   result := WideCharToWinAnsi(ord(aWideChar));
   if Type0Only then
     result := -1; // a WinAnsi character is drawn as a glyph too: its /W width
@@ -11115,6 +11124,9 @@ var
   ansi: integer;
   wa: TPdfFontTrueType;
 begin
+  if (c > #0) and
+     (c < ' ') then
+    c := ' '; // a control character is drawn as a space
   if Font.FTrueTypeFontsIndex = 0 then
   begin
     // a base-14 font is written as WinAnsi, with ? for the rest
@@ -11284,7 +11296,7 @@ begin
       break; // a longer prefix is no narrower: measuring it would register
              // its characters for /ToUnicode; a negative Tc makes a glyph
              // of no advance narrow the next prefix, so scan on there
-    if (ch = ' ') and
+    if (ch in [#1..' ']) and // a control character is written as a space
        (fWordSpace > 0) then
       inc(spaces);
     i := next;
@@ -11369,7 +11381,7 @@ begin
   begin
     next := i;
     AddCharWidth(Text, next, utf8, units, chars);
-    if (Text[i] = ' ') and
+    if (Text[i] in [#1..' ']) and // a control character is written as a space
        (fWordSpace > 0) and
        (i <> Length(Text)) then
       inc(spaces);

@@ -45,6 +45,9 @@ type
     /// U+FEFF in the text, mapped by the face, is neither drawn nor written
     // to /ToUnicode, and measures nothing
     procedure ByteOrderMarkNotDrawn;
+    /// a TAB in a face drawn by glyphs only is drawn and measured as the
+    // space, word spacing included
+    procedure ControlCharacterType0;
     /// no /W array of more elements than PDF/A-1 allows (8191), whether of
     // many runs or of one long run
     procedure WidthArrayLimit;
@@ -1349,6 +1352,43 @@ begin
   CheckEqual(WidthOfCode(s, 4198), 340, 'a gap of 1 bridged at /DW');
   CheckEqual(WidthOfCode(s, 4200), -1, 'a gap of 2 kept');
   CheckEqual(WidthOfCode(s, 4205), 100 + 205 * 10, 'drawn after it');
+end;
+
+var
+  // the widths DrawWithTab measured: with a TAB, with a space instead
+  FakeTabWidth, FakeSpaceWidth: single;
+
+procedure DrawWithTab(Pdf: TPdfDocument);
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  Pdf.Canvas.SetWordSpace(2);
+  DrawUtf8Text(Pdf, 40, 700, 'Ab c');
+  DrawUtf8Text(Pdf, 40, 680, 'Ab'#9'c');
+  FakeTabWidth := Pdf.Canvas.TextWidth('Ab'#9'c');
+  FakeSpaceWidth := Pdf.Canvas.TextWidth('Ab c');
+end;
+
+procedure TPdfCffTests.ControlCharacterType0;
+var
+  s, tj: RawUtf8;
+  i, j: integer;
+begin
+  // an embedded CFF face: Type0Only, every character drawn as a glyph, in
+  // TJ with Tw
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace([$20, $41, $62, $63], [2, 3, 4, 5],
+      CffTable(false, FAKE_GLYPHS, '')), '', nil, DrawWithTab);
+  finally
+    FakeEmbedded := false;
+  end;
+  i := PosEx('[<', s);
+  j := PosEx('TJ', s, i + 1);
+  tj := copy(s, i, j - i);
+  Check((i > 0) and (j > i) and (PosEx('> -', tj) > 0),
+    'the space adjusted by Tw');
+  Check(PosEx(tj, s, j) > 0, 'the TAB drawn as the space');
+  CheckSame(FakeTabWidth, FakeSpaceWidth, 1E-6, 'measured as the space, with Tw');
 end;
 
 procedure TPdfCffTests.Type0CidCodes;

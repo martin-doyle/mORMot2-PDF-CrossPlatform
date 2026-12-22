@@ -704,6 +704,12 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** a TAB, CR or LF in a text was written as its byte into a
+  WinAnsi string, a code the font has no glyph and no `/ToUnicode` value
+  for (ISO 19005-2/-3 6.2.11.4, 6.2.11.7), or drawn as its own glyph by a
+  face drawn by glyphs only; both draw it as a space now, and measure it
+  as one, word spacing included - a standard 14 font measured it as 0.
+  A shaped run is left as it was
 - **Fixed:** the `/W` array of a Unicode font could have more than 8191
   elements - a long CJK text of more than 4095 runs of glyph IDs, or 8192
   consecutive ones - which PDF/A-1 does not allow (ISO 19005-1 6.1.12);

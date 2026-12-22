@@ -4470,8 +4470,10 @@ begin
     if mw <> 0 then
     begin
       for i := 0 to n - 1 do
-        if tmp[i] = ' ' then
-          inc(nspace);
+        if (tmp[i] = ' ') or
+           ((tmp[i] > #0) and
+            (tmp[i] < ' ')) then
+          inc(nspace); // a control character is written as a space
       if (po = tpSetTextJustification) and
          ((nspace = 0) or (({%H-}w - mw) < nspace)) then
         po := tpKerningFromAveragePosition;

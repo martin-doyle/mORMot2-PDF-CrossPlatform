@@ -483,7 +483,15 @@ AddUnicodeHexTextNoUniScribe:
   for each WideChar PW^:
     if WideCharToWinAnsi(PW^) > 0:            // a WinAnsi character
       SetPdfFont(Ttf) if not the page font
-      Add('(') … Add(') Tj')                   // one string per run
+      Add('(') … Add(') Tj')                   // one string per run; U+00A0
+                                               // as a space; U+0001..U+001F
+                                               // (TAB, CR, LF) too, as they
+                                               // are measured, with Tw: a font
+                                               // has no glyph and no Unicode
+                                               // value for them (AddEscapeText
+                                               // too; AddGlyphFromChar maps
+                                               // them to U+0020 for a symbol
+                                               // or Type0Only face)
       Ttf.AddUsedWinAnsiChar(ansi)             // marks it in fWinAnsiUsed
     else:                                      // non-Latin char
       AddGlyphFromChar(PW^, Canvas, Ttf)       // §8: registers the code point,

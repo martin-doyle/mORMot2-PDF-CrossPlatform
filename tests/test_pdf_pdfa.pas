@@ -37,6 +37,9 @@ type
     procedure TestPdfA3UToUnicodeForEveryFont;
     /// PDF/A and Tagged keep StandardFontsReplace off, in any order
     procedure TestPdfAEmbedsStandardFonts;
+    /// a TAB, CR or LF in a text is written as the space it is measured as,
+    // not as a code the font has no glyph and no Unicode value for
+    procedure TestControlCharactersAsSpace;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestPdfAWithEncryptionRaises;
     {$endif NO_USE_PDFSECURITY}
@@ -288,6 +291,68 @@ begin
   end;
   CheckEqual(CountOccurrences('/Subtype/Type1', s), 0, 'no base-14 face');
   Check(CountOccurrences('/FontFile2', s) > 0, 'Arial embedded');
+end;
+
+procedure TPdfATests.TestControlCharactersAsSpace;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  sans, serif, mono: string;
+  s: RawByteString;
+  spaced, controls: single;
+  w, ws: SynUnicode;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3U);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := true;
+      PDF.Info.Title := 'PDF/A test';
+      GetPdfFonts(true, sans, serif, mono);
+      PDF.AddPage;
+      PDF.Canvas.SetFont(StringToUtf8(sans), 12, [], PDF_DEFAULT_CHARSET);
+      DrawUtf8Text(PDF, 15, 800, 'Line1'#13#10'Line2'#9'X');
+      PDF.Canvas.TextOut(15, 770, 'A'#13#10'B'#9'C');
+      spaced := PDF.Canvas.TextWidth('A  B C');
+      controls := PDF.Canvas.TextWidth('A'#13#10'B'#9'C');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx('(Line1  Line2 X)', s) > 0, 'TextOutW: the controls as spaces');
+  Check(PosEx('(A  B C)', s) > 0, 'TextOut: the controls as spaces');
+  Check(PosEx('Line1'#13, s) = 0, 'no CR written');
+  Check(PosEx('Line2'#9, s) = 0, 'no TAB written');
+  CheckSame(controls, spaced, 1E-6, 'measured as spaces');
+  // a standard 14 font measures them as its space too
+  PDF := TPdfDocument.Create;
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Helvetica', 12, []);
+    CheckSame(PDF.Canvas.TextWidth('A'#13#10'B'#9'C'),
+      PDF.Canvas.TextWidth('A  B C'), 1E-6, 'Helvetica: measured as spaces');
+    w := Utf8ToSynUnicode('A'#13#10'B'#9'C');
+    ws := Utf8ToSynUnicode('A  B C');
+    CheckSame(PDF.Canvas.UnicodeTextWidth(pointer(w)),
+      PDF.Canvas.UnicodeTextWidth(pointer(ws)), 1E-6,
+      'Helvetica: measured as spaces from UTF-16');
+    // and given the word spacing of the spaces they are drawn as
+    PDF.Canvas.SetWordSpace(2);
+    CheckSame(PDF.Canvas.TextWidth('A'#13#10'B'#9'C'),
+      PDF.Canvas.TextWidth('A  B C'), 1E-6, 'with Tw');
+    CheckEqual(PDF.Canvas.Page.MeasureText('A'#9'B',
+      PDF.Canvas.TextWidth('A B') - 1), 2, 'MeasureText: with Tw, B does not fit');
+  finally
+    PDF.Free;
+  end;
 end;
 
 {$ifndef NO_USE_PDFSECURITY}

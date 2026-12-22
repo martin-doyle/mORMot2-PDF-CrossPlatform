@@ -421,7 +421,8 @@ TPdfWrite.AddUnicodeHexTextNoUniScribe:
   loop over the text:
     run of WinAnsi characters the face has (WideCharToWinAnsi > 0, not
     WinAnsiMissing):
-      SetPdfFont(WinAnsiFont); '(' … ') Tj'   (\ before ( ) \; U+00A0 as space)
+      SetPdfFont(WinAnsiFont); '(' … ') Tj'   (\ before ( ) \; U+00A0 and
+                                              a control character as space)
       Ttf.AddUsedWinAnsiChar(ch)              ← char marked as used
     run of other characters (one space inside stays in the run):
       per character: AddGlyphFromChar(ch, Canvas, Ttf, @NextLine)
