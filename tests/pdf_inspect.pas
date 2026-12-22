@@ -16,9 +16,13 @@ function InflatePdf(const s: RawUtf8): RawUtf8;
 
 /// the form in which two PDFs are compared
 // - parsed token by token: streams decoded (FlateDecode inflated, XRef streams
-// as one text line per object, JPEG kept as it is), the /ID, '/ABCDEF+' subset tags, the
+// as one text line per object, JPEG kept as it is), the /ID, the
 // /CreationDate and /ModDate values, XMP dates, stream lengths, file offsets
 // and the offsets of object streams replaced by placeholders
+// - each '/ABCDEF+' subset tag becomes AAAAAA, AAAAAB... in the order the
+// tags first appear: a tag is computed from the subset's bytes, which then
+// show only in the font stream, while two subsets with one tag, or one
+// subset named with two, still compare different
 // - the structure is checked before anything is blanked: each /Length has to
 // end at endstream, each offset has to point to its object; Error tells the
 // first violation
@@ -402,6 +406,8 @@ type
     // where the objects are in fOut (Start/Stop 1-based), and those of the
     // object stream Stream() last normalized, relative to its result
     fSpans, fStreamSpans: TPdfObjectSpans;
+    // the subset tags met so far, in the order of their first appearance
+    fTags: TRawUtf8DynArray;
     procedure AddSpan(var Spans: TPdfObjectSpans; Num, Gen: integer;
       Start, Stop: Int64);
     procedure Fail(const Fmt: RawUtf8; const Args: array of const);
@@ -934,6 +940,7 @@ begin
     sub := TPdfNormalizer.Create;
     try
       sub.fPdf := fPdf;
+      sub.fTags := fTags; // one numbering of the subset tags per file
       sub.fOut := TRawByteStringStream.Create;
       try
         n := ReadIntValue(DictValue(Dict, '/N'));
@@ -996,6 +1003,7 @@ begin
         end;
         result := sub.fOut.DataString;
         err := sub.fError;
+        fTags := sub.fTags;
       finally
         sub.fOut.Free;
       end;
@@ -1015,7 +1023,7 @@ var
   len, num1, num2, objNum, objGen, off, objOut, num1Pos, num2Pos, objPos: Int64;
   num1Out, num2Out, spanStart, dataOut: Int64;
   inStm: boolean;
-  k: integer;
+  k, t: integer;
   found: boolean;
   tok, lastKey, dict, data, head, typ: RawByteString;
   inId: boolean;
@@ -1124,14 +1132,21 @@ begin
                 not (s[j] in PDF_WHITE + PDF_DELIM) do
             inc(j);
           tok := copy(s, i, j - i);
-          // '/ABCDEF+Name': the subset tag, six random capitals
+          // '/ABCDEF+Name': the subset tag, six capitals
           if (length(tok) > 8) and (tok[8] = '+') then
           begin
             b := 2;
             while (b <= 7) and (tok[b] in ['A'..'Z']) do
               inc(b);
             if b = 8 then
-              FillCharFast(tok[2], 6, ord('A'));
+            begin
+              t := FindRawUtf8(fTags, copy(tok, 2, 6));
+              if t < 0 then
+                t := AddRawUtf8(fTags, copy(tok, 2, 6));
+              FillCharFast(tok[2], 4, ord('A'));
+              tok[6] := AnsiChar(ord('A') + (t div 26) mod 26);
+              tok[7] := AnsiChar(ord('A') + t mod 26);
+            end;
           end;
           Emit(tok);
           lastKey := tok;
@@ -1361,6 +1376,7 @@ begin
   fError := '';
   fLastXRef := -1;
   fStartXRef := false;
+  fTags := nil;
   fOut := TRawByteStringStream.Create;
   try
     Syntax(Pdf, {TopLevel=}true);

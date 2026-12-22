@@ -4,8 +4,9 @@
 // - record it with "test_runner --golden-record" on the commit to compare
 // against; without a baseline the cases are skipped
 // - compared in the form pdf_inspect.NormalizePdf() gives: decoded, with what
-// changes between runs blanked - the /ID, subset tags, dates, and the stream
-// lengths and offsets that move with them - after checking that they are right
+// changes between runs blanked - the /ID, dates, and the stream lengths and
+// offsets that move with them - and subset tags numbered by their order,
+// after checking that they are right
 // - two assertions per case, recorded, skipped or compared: the count does not
 // depend on a baseline
 unit test_pdf_golden;
@@ -496,6 +497,21 @@ begin
       inc(n);
   Check(PosEx('a, line ' + Int32ToUtf8(n) + ': <</Size 3>>', diff) > 0,
     'the line of the normalized file');
+  // subset tags by their order: other bytes of a subset give another tag,
+  // which is blanked; one tag on two subsets, or two on one, is not
+  Check(Compare(MiniPdf([1, 2], ['/ABCDEF+Sans', '/GHIJKL+Serif']),
+                MiniPdf([1, 2], ['/QWERTY+Sans', '/ZXCVBN+Serif'])),
+    'other tags in the same pattern');
+  Check(not Compare(MiniPdf([1, 2], ['/ABCDEF+Sans', '/GHIJKL+Serif']),
+                    MiniPdf([1, 2], ['/ABCDEF+Sans', '/ABCDEF+Serif'])),
+    'one tag on two subsets');
+  Check(not Compare(MiniPdf([1, 2], ['/ABCDEF+Sans', '/ABCDEF+Sans']),
+                    MiniPdf([1, 2], ['/ABCDEF+Sans', '/GHIJKL+Sans'])),
+    'two tags on one subset');
+  Check(not Compare(
+    MiniPdf([1, 2], ['/ABCDEF+Sans', ObjStm(['/ABCDEF+Sans ', '(b) '], '')]),
+    MiniPdf([1, 2], ['/ABCDEF+Sans', ObjStm(['/GHIJKL+Sans ', '(b) '], '')])),
+    'one numbering with the objects of an object stream');
   // JPEG data is kept as it is - in an image, nowhere else
   NormalizePdf(MiniPdf([1], ['<</Subtype/Image/Filter/DCTDecode/Length 3>>' +
     #10'stream'#10'abc'#10'endstream']), err);

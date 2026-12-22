@@ -384,8 +384,9 @@ change: a difference names the object - a changed one, like the text
 outside the objects, with the byte in the first file and the line of each
 side -
 and the new file is kept as `<case>.actual.pdf`. Compared after inflating the
-streams and blanking `/ID`, subset tags, dates, `/Length` and offsets
-(`pdf_inspect.NormalizePdf`, also used by `pdfcheck`). The golden files stay
+streams, blanking `/ID`, dates, `/Length` and offsets and numbering the
+subset tags by their order (`pdf_inspect.NormalizePdf`, also used by
+`pdfcheck`). The golden files stay
 in that folder: never copied with the demo PDFs, never given to veraPDF or
 PAC — how a check session runs and what goes where: `docs/REFACTORING.md`,
 "A Check Session".
