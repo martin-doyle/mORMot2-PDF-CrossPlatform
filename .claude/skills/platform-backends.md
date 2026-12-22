@@ -167,9 +167,9 @@ The two shapers:
   `RightToLeft` sets `uBidiLevel := 1`), returns false when no item is
   complex or right-to-left, and gives one run per item in visual order
   (`ScriptLayout`); an empty item gives none. Never itemize the `#0` after
-  the text: next to digits it changed their bidi level and the item
-  boundaries (`0628` at level 2 and ` BA ` with it, `0628 ` at level 0 and
-  `BA ` without; measured 2026-10-09, `docs/REFACTORING.md`). `ScriptShape` runs without a DC first, then with
+  the text: on a line of `rtl_demo` with digits it changed the bidi levels
+  and the item boundaries (`0628` at level 2 and ` BA ` with it, `0628 ` at
+  level 0 and `BA ` without; measured 2026-10-09, `docs/REFACTORING.md`). `ScriptShape` runs without a DC first, then with
   its own DC holding the font on `E_PENDING`/`USP_E_SCRIPT_NOT_IN_FONT`.
   Failures: `E_OUTOFMEMORY` or a failed retry -> `fskPlain` + `fsoFailed`,
   any other error -> `fskSkip` + `fsoFailed`; no glyph at all -> `fskSkip` +

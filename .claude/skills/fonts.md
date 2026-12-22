@@ -963,9 +963,9 @@ item `ScriptLayout` orders: `for j := 0 to count - 1 do i :=
 VisualToLogical[j]`. The level `ScriptLayout` gets is `uBidiLevel and $1f`:
 the byte holds state bits above the five level bits (an override control
 sets one), which would reorder the runs. Do not itemize the `#0` after the
-text and skip the last item as a sentinel: with the `#0` the items and the
-bidi levels next to digits came out otherwise (measured 2026-10-09,
-`docs/REFACTORING.md`).
+text and skip the last item as a sentinel: on a line of `rtl_demo` with
+digits the items and the bidi levels came out otherwise with the `#0`
+(measured 2026-10-09, `docs/REFACTORING.md`).
 
 ---
 
