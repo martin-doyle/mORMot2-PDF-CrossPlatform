@@ -697,6 +697,8 @@ type
     constructor Create(aLevel: TPdfEncryptionLevel;
       aPermissions: TPdfEncryptionPermissions;
       const aUserPassword, aOwnerPassword: string); virtual;
+    /// erase the file key
+    destructor Destroy; override;
     /// prepare a specific document to be encrypted
     // - internally used by TPdfDocument.NewDoc method
     procedure AttachDocument(aDoc: TPdfDocument); virtual;
@@ -747,6 +749,8 @@ type
     fLastRC4Key: TRC4;
     procedure EncodeBuffer(const BufIn; var BufOut; Count: cardinal); override;
   public
+    /// erase the key schedule of the last object, then the file key
+    destructor Destroy; override;
     /// prepare a specific document to be encrypted
     // - will compute the internal keys
     procedure AttachDocument(aDoc: TPdfDocument); override;
@@ -14403,6 +14407,14 @@ begin
   fOwnerPassword := aOwnerPassword;
 end;
 
+destructor TPdfEncryption.Destroy;
+begin
+  // the key decrypts the saved file: no copy left on the freed heap
+  if fInternalKey <> nil then
+    FillCharFast(fInternalKey[0], length(fInternalKey), 0);
+  inherited Destroy;
+end;
+
 class function TPdfEncryption.New(aLevel: TPdfEncryptionLevel;
   const aUserPassword, aOwnerPassword: string;
   aPermissions: TPdfEncryptionPermissions): TPdfEncryption;
@@ -14445,6 +14457,12 @@ const
   // bit of each permission in /P, 0-based
   PDF_FLAGBIT: array[TPdfEncryptionPermission] of byte = (
     2, 3, 4, 5, 8, 9, 10, 11);
+
+destructor TPdfEncryptionRC4MD5.Destroy;
+begin
+  FillCharFast(fLastRC4Key, SizeOf(fLastRC4Key), 0);
+  inherited Destroy;
+end;
 
 procedure TPdfEncryptionRC4MD5.AttachDocument(aDoc: TPdfDocument);
 

@@ -152,6 +152,8 @@ type
     procedure TestAES128IVNotPredictable;
     /// a stream whose encrypted size passes 2 GiB raises EPdfInvalidOperation
     procedure TestEncryptedStreamPast2GiBRaises;
+    /// a freed RC4 or AES-128 handler leaves no file key in memory
+    procedure TestEncryptionKeyWiped;
     /// AES encrypts an empty string and an empty stream too: an IV and one
     // padding block, 32 bytes (ISO 32000-1 7.6.2)
     procedure TestAesEmptyStringAndStream;
@@ -3474,6 +3476,76 @@ begin
     Check(PosEx('/Length -', StreamToRaw(Stream)) = 0, 'no negative /Length written');
   finally
     Stream.Free;
+  end;
+end;
+
+type
+  // FreeInstance runs after the destructors, before the memory is released:
+  // what the fields hold then is what a heap read would find
+  TPdfEncryptionWipeRC4 = class(TPdfEncryptionRC4MD5)
+  public
+    procedure FreeInstance; override;
+  end;
+  TPdfEncryptionWipeAES = class(TPdfEncryptionAES128)
+  public
+    procedure FreeInstance; override;
+  end;
+
+var
+  WipeKeyLen: integer;     // the key length seen, -1 before a free
+  WipeKeyZero: boolean;    // the file key all zero
+  WipeStateZero: boolean;  // the RC4 state all zero
+
+procedure TPdfEncryptionWipeRC4.FreeInstance;
+begin
+  WipeKeyLen := length(fInternalKey);
+  WipeKeyZero := (fInternalKey <> nil) and
+    IsZero(pointer(fInternalKey), length(fInternalKey));
+  WipeStateZero := IsZero(@fLastRC4Key, SizeOf(fLastRC4Key));
+  inherited FreeInstance;
+end;
+
+procedure TPdfEncryptionWipeAES.FreeInstance;
+begin
+  WipeKeyLen := length(fInternalKey);
+  WipeKeyZero := (fInternalKey <> nil) and
+    IsZero(pointer(fInternalKey), length(fInternalKey));
+  WipeStateZero := true;
+  inherited FreeInstance;
+end;
+
+procedure TPdfSmokeTests.TestEncryptionKeyWiped;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  enc: TPdfEncryption;
+  kind: integer;
+begin
+  for kind := 0 to 1 do
+  begin
+    if kind = 0 then
+      enc := TPdfEncryptionWipeRC4.Create(elRC4_128, PDF_PERMISSION_ALL, '', 'owner')
+    else
+      enc := TPdfEncryptionWipeAES.Create(elAES_128, PDF_PERMISSION_ALL, '', 'owner');
+    WipeKeyLen := -1;
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone, enc);
+      try
+        PDF.StandardFontsReplace := true;
+        PDF.AddPage;
+        PDF.Canvas.SetFont('Helvetica', 12, []);
+        PDF.Canvas.TextOut(40, 700, 'Secret');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free; // frees enc
+      end;
+    finally
+      Stream.Free;
+    end;
+    CheckEqual(WipeKeyLen, 16, 'the handler freed with its 16-byte key');
+    Check(WipeKeyZero, 'the file key erased');
+    Check(WipeStateZero, 'the RC4 state erased');
   end;
 end;
 
