@@ -87,6 +87,8 @@ type
     procedure TestParentTreeLinear;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
+    /// DefaultLanguage changed after the first tagged page reaches the catalog
+    procedure TestLanguageAfterAddPage;
     procedure TestTaggedStreamedMetadata;
     procedure TestTaggedPdfA;
     procedure TestTaggedDecorationIsArtifact;
@@ -986,6 +988,49 @@ begin
       'WinAnsi ToUnicode CMap (pdffonts: uni=yes)');
   finally
     Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestLanguageAfterAddPage;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  pass: integer;
+begin
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for pass := 0 to 1 do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.Tagged := true;
+        PDF.DefaultLanguage := 'fr';
+        PDF.AddPage; // writes /Lang (fr)
+        if pass = 0 then
+          PDF.DefaultLanguage := 'de'
+        else
+          PDF.DefaultLanguage := '';
+        PDF.Canvas.BeginStructContent(psrP);
+        PDF.Canvas.SetFont(TEST_SANS, 12, [], TEST_FONT_CHARSET);
+        DrawUtf8Text(PDF, 40, 700, 'Sprache');
+        PDF.Canvas.EndStructContent;
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      s := StreamToRaw(Stream);
+      if pass = 0 then
+        Check(PosEx('/Lang(de)', s) + PosEx('/Lang (de)', s) > 0,
+          'the last language in the catalog')
+      else
+        Check(PosEx('/Lang', s) = 0, 'an empty language: no /Lang');
+      Check(PosEx('(fr)', s) = 0, 'not the one of the first page');
+    finally
+      Stream.Free;
+    end;
   end;
 end;
 

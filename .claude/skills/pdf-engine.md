@@ -174,7 +174,7 @@ document.
 | `HeaderFileFormat` | `TPdfFileFormat` | Read-only: the version actually streamed in the header |
 | `GeneratePdf15File` | boolean | Compatibility alias, as in the trunk: below `pdf16`, `true` = `pdf15` and `false` = `pdf14` - not below the floor of `FileFormat` (optional content keeps `pdf15`); from `pdf16` on it changes nothing; under PDF/A-1 only the header, the cross-reference stays a table |
 | `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); set before the first `AddPage` (a change raises `ESynException` later, either way; `EPdfInvalidOperation` with an encryption without `/P` bit 10 - bit 5 with RC4-40 - see PDF Encryption); `true` raises `FileFormat` to `pdf17` and selects the fonts (Font Strategy); `false` afterwards keeps the `pdf17` floor until `NewDoc` |
-| `DefaultLanguage` | `RawUtf8` | BCP-47 tag for `/Lang` when tagged; default `'en'` |
+| `DefaultLanguage` | `RawUtf8` | BCP-47 tag for `/Lang` when tagged; default `'en'`; may change after the first page: `/Lang` is replaced in the catalog, which is written at the end |
 | `UseUniscribe` | boolean | The one shaping switch: Uniscribe on Windows, HarfBuzz on Linux/macOS; `Canvas.RightToLeftText` is the direction only (`platform-backends.md`, Registration) |
 
 The viewer settings are properties of the catalog, not of the document:

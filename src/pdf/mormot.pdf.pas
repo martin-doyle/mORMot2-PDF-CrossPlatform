@@ -1622,6 +1622,7 @@ type
     procedure SetUseOptionalContent(Value: boolean);
     procedure SetUseOutlines(Value: boolean);
     procedure SetPdfA(Value: TPdfALevel);
+    procedure SetDefaultLanguage(const Value: RawUtf8);
     function GetDefaultPageLandscape: boolean;
     procedure SetDefaultPageLandscape(Value: boolean);
     procedure SetFontFallBackName(const Value: string);
@@ -2096,9 +2097,10 @@ type
     property Tagged: boolean
       read fTagged write SetTagged;
     /// BCP-47 language tag written to the /Lang catalog entry when Tagged=true
-    // - default 'en'; set before the first AddPage call
+    // - default 'en'; may be changed after the first AddPage: the catalog,
+    // written at the end, takes the last value
     property DefaultLanguage: RawUtf8
-      read fDefaultLanguage write fDefaultLanguage;
+      read fDefaultLanguage write SetDefaultLanguage;
   end;
 
   /// a PDF page
@@ -11412,6 +11414,16 @@ begin
     fOutlineRoot := TPdfOutlineRoot.Create(self);
     fRoot.Data.AddItem('Outlines', fOutlineRoot.Data);
   end;
+end;
+
+procedure TPdfDocument.SetDefaultLanguage(const Value: RawUtf8);
+begin
+  fDefaultLanguage := Value;
+  if fStructTree <> nil then // the first tagged page wrote /Lang already
+    if Value <> '' then
+      fRoot.Data.AddItemText('Lang', Value) // replaces it
+    else
+      fRoot.Data.RemoveItem('Lang');
 end;
 
 procedure TPdfDocument.SetPdfA(Value: TPdfALevel);
