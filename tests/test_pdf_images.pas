@@ -80,6 +80,8 @@ type
     procedure BitmapBridge;
     /// a graphic that raises in Draw or StretchDraw leaves no bitmap behind
     procedure BitmapBridgeRaising;
+    /// a CMYK JPEG, which /DCTDecode here does not take, is drawn decoded
+    procedure BitmapBridgeCmykJpeg;
     procedure MetaFileCanvas;
     procedure MetaFileRender;
     procedure MetaFileForm;
@@ -203,8 +205,9 @@ type
   TPdfCanvasPeek = class(TPdfCanvas);
 
   {$ifdef PDF_HASVCLCANVAS}
-  // a JPEG that fails to draw, as a damaged one may
-  TRaisingJpeg = class(TJpegImage)
+  // a PNG that fails to draw, as a damaged one may - drawn on a bitmap first,
+  // where a JPEG goes as it is
+  TRaisingPng = class({$ifdef OSWINDOWS}TPngImage{$else}TPortableNetworkGraphic{$endif})
   protected
     procedure Draw(ACanvas: TCanvas; const Rect: Types.TRect); override;
   end;
@@ -1179,7 +1182,8 @@ begin
     c.Draw(40, 200, empty);
     c.StretchDraw(r, nil);
     c.StretchDraw(r, empty);
-    c.Draw(40, 260, jpg); // converted to a bitmap of its own
+    c.Draw(40, 260, jpg); // its own bytes
+    c.Draw(200, 260, jpg); // the same JPEG: one image drawn twice
     pdf := SaveDoc(doc);
   finally
     doc.Free;
@@ -1191,7 +1195,8 @@ begin
   txt := NormalizePdf(pdf, err);
   CheckEqual(err, '');
   CheckEqual(CountOccurrences('/Subtype/Image', txt), 2, 'the bitmap once, the JPEG once');
-  CheckEqual(CountOccurrences(' Do', txt), 4, 'four drawn');
+  CheckEqual(CountOccurrences('/DCTDecode', txt), 1, 'the JPEG as JPEG');
+  CheckEqual(CountOccurrences(' Do', txt), 5, 'five drawn');
   // 3/4 pt per pixel, Y from the top of the 842 pt page
   Check(HasMatrix(txt, 24, 3, 30, 809), 'Draw: 32 x 4 px at 40, 40');
   Check(HasMatrix(txt, 24, 3, 150, 809), 'Draw: at 200, 40');
@@ -1199,9 +1204,9 @@ begin
   CheckGolden('images_bridge', pdf);
 end;
 
-procedure TRaisingJpeg.Draw(ACanvas: TCanvas; const Rect: Types.TRect);
+procedure TRaisingPng.Draw(ACanvas: TCanvas; const Rect: Types.TRect);
 begin
-  ESynException.RaiseU('TRaisingJpeg.Draw');
+  ESynException.RaiseU('TRaisingPng.Draw');
 end;
 
 function HeapUsed: PtrUInt;
@@ -1216,7 +1221,7 @@ end;
 procedure TPdfImageGoldenTests.BitmapBridgeRaising;
 var
   doc: TPdfDocumentVcl;
-  bad: TRaisingJpeg;
+  bad: TRaisingPng;
   src: TBitmap;
   ms: TMemoryStream;
   r: TRect;
@@ -1225,7 +1230,7 @@ var
 begin
   src := NewBitmap(pf24bit, 9);
   ms := TMemoryStream.Create;
-  bad := TRaisingJpeg.Create;
+  bad := TRaisingPng.Create;
   doc := TPdfDocumentVcl.Create;
   try
     bad.Assign(src);
@@ -1265,6 +1270,69 @@ begin
     ms.Free;
     src.Free;
   end;
+end;
+
+const
+  // 8 x 8 px of red as a CMYK JPEG (Adobe APP14), written by Pillow 12.3
+  CMYK_JPEG: array[0..350] of byte = (
+    $FF, $D8, $FF, $EE, $00, $0E, $41, $64, $6F, $62, $65, $00, $64, $00, $00, $00,
+    $00, $00, $FF, $DB, $00, $43, $00, $10, $0B, $0C, $0E, $0C, $0A, $10, $0E, $0D,
+    $0E, $12, $11, $10, $13, $18, $28, $1A, $18, $16, $16, $18, $31, $23, $25, $1D,
+    $28, $3A, $33, $3D, $3C, $39, $33, $38, $37, $40, $48, $5C, $4E, $40, $44, $57,
+    $45, $37, $38, $50, $6D, $51, $57, $5F, $62, $67, $68, $67, $3E, $4D, $71, $79,
+    $70, $64, $78, $5C, $65, $67, $63, $FF, $C0, $00, $14, $08, $00, $08, $00, $08,
+    $04, $43, $11, $00, $4D, $11, $00, $59, $11, $00, $4B, $11, $00, $FF, $C4, $00,
+    $1F, $00, $00, $01, $05, $01, $01, $01, $01, $01, $01, $00, $00, $00, $00, $00,
+    $00, $00, $00, $01, $02, $03, $04, $05, $06, $07, $08, $09, $0A, $0B, $FF, $C4,
+    $00, $B5, $10, $00, $02, $01, $03, $03, $02, $04, $03, $05, $05, $04, $04, $00,
+    $00, $01, $7D, $01, $02, $03, $00, $04, $11, $05, $12, $21, $31, $41, $06, $13,
+    $51, $61, $07, $22, $71, $14, $32, $81, $91, $A1, $08, $23, $42, $B1, $C1, $15,
+    $52, $D1, $F0, $24, $33, $62, $72, $82, $09, $0A, $16, $17, $18, $19, $1A, $25,
+    $26, $27, $28, $29, $2A, $34, $35, $36, $37, $38, $39, $3A, $43, $44, $45, $46,
+    $47, $48, $49, $4A, $53, $54, $55, $56, $57, $58, $59, $5A, $63, $64, $65, $66,
+    $67, $68, $69, $6A, $73, $74, $75, $76, $77, $78, $79, $7A, $83, $84, $85, $86,
+    $87, $88, $89, $8A, $92, $93, $94, $95, $96, $97, $98, $99, $9A, $A2, $A3, $A4,
+    $A5, $A6, $A7, $A8, $A9, $AA, $B2, $B3, $B4, $B5, $B6, $B7, $B8, $B9, $BA, $C2,
+    $C3, $C4, $C5, $C6, $C7, $C8, $C9, $CA, $D2, $D3, $D4, $D5, $D6, $D7, $D8, $D9,
+    $DA, $E1, $E2, $E3, $E4, $E5, $E6, $E7, $E8, $E9, $EA, $F1, $F2, $F3, $F4, $F5,
+    $F6, $F7, $F8, $F9, $FA, $FF, $DA, $00, $0E, $04, $43, $00, $4D, $00, $59, $00,
+    $4B, $00, $00, $3F, $00, $F4, $0A, $F3, $FA, $F3, $FA, $F4, $0A, $FF, $D9);
+
+procedure TPdfImageGoldenTests.BitmapBridgeCmykJpeg;
+var
+  doc: TPdfDocumentVcl;
+  jpg: TJpegImage;
+  ms: TMemoryStream;
+  pdf: RawByteString;
+  txt, err: RawUtf8;
+  ok: boolean;
+begin
+  ms := TMemoryStream.Create;
+  jpg := TJpegImage.Create;
+  doc := TPdfDocumentVcl.Create;
+  try
+    ms.WriteBuffer(CMYK_JPEG, SizeOf(CMYK_JPEG));
+    ms.Position := 0;
+    jpg.LoadFromStream(ms);
+    doc.Info.CreationDate := GOLDEN_DATE;
+    doc.AddPage;
+    ok := true;
+    try
+      doc.VclCanvas.Draw(10, 10, jpg);
+    except
+      ok := false;
+    end;
+    Check(ok, 'drawn, not refused');
+    pdf := SaveDoc(doc);
+  finally
+    doc.Free;
+    jpg.Free;
+    ms.Free;
+  end;
+  txt := NormalizePdf(pdf, err);
+  CheckEqual(err, '');
+  CheckEqual(CountOccurrences('/Subtype/Image', txt), 1, 'one image');
+  CheckEqual(CountOccurrences('/DCTDecode', txt), 0, 'decoded');
 end;
 
 procedure TPdfImageGoldenTests.BitmapJpeg;

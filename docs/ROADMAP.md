@@ -833,6 +833,13 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (TCanvas bridge):** `Draw` and `StretchDraw` of a `TJpegImage`
+  decoded it and stored the pixels - for a photograph several times the size
+  of its JPEG; the JPEG is embedded as `CreateGraphicImage` embeds it now:
+  its own bytes, or under `ForceJPEGCompression` encoded at that quality
+  (set on the `TJpegImage`), and drawn twice it is one image; a CMYK JPEG
+  is still decoded. The golden file `images_bridge` gets the JPEG as
+  `/DCTDecode`
 - **Fixed (TCanvas bridge):** `Draw` and `StretchDraw` of a graphic that is
   no `TBitmap` left their bitmap of its own behind when the graphic raised
   while drawn on it

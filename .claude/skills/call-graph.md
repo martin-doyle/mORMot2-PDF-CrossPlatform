@@ -132,7 +132,10 @@ Application
   │
   TPdfVclCanvas.Draw(X, Y, Graphic)
   TPdfVclCanvas.StretchDraw(Rect, Graphic)
-  │  a graphic other than TBitmap is drawn into a temporary TBitmap first
+  │  GraphicXObject: a TJpegImage of 8 or 24 bits → SaveJpegData → crc128c
+  │  → GetXObjectImageName, else TPdfImage.CreateJpeg → RegisterImage;
+  │  another graphic other than TBitmap (a CMYK JPEG too) is drawn into a
+  │  temporary TBitmap first
   │  → CreateOrGetBitmapImage(fPdfDoc, Bitmap) → image name (Path 5)
   │  → TPdfCanvas.DrawXObject(x, y, w, h, name)
   │

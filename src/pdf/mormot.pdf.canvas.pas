@@ -977,13 +977,62 @@ end;
 
 // --- Bitmap drawing ---
 
+// the bytes of a JPEG as CreateGraphicImage embeds them: kept as they are,
+// recompressed only at Doc.ForceJPEGCompression
+procedure SaveJpegData(Doc: TPdfDocument; Jpg: TJpegImage; Dest: TStream);
+begin
+  if Doc.ForceJPEGCompression <> 0 then
+    Jpg.CompressionQuality := Doc.ForceJPEGCompression;
+  {$ifdef USE_SYNGDIPLUS}
+  if Doc.ForceJPEGCompression = 0 then // recompression only if necessary
+    Jpg.SaveInternalToStream(Dest)
+  else
+  {$endif USE_SYNGDIPLUS}
+    Jpg.SaveToStream(Dest); // with CompressionQuality recompress
+end;
+
 function TPdfVclCanvas.GraphicXObject(AGraphic: TGraphic): PdfString;
 var
   bmp: TBitmap;
+  ms: TMemoryStream;
+  img: TPdfImage;
+  hash: THash128Rec;
+  w, h, bits: integer;
 begin
   result := '';
   if (AGraphic = nil) or AGraphic.Empty then
     exit;
+  if AGraphic.InheritsFrom(TJpegImage) then
+  begin
+    // its own bytes as /DCTDecode, reused by them as a bitmap by its pixels;
+    // CMYK, which CreateJpeg refuses, or no JPEG behind the class: decoded
+    ms := TMemoryStream.Create;
+    try
+      SaveJpegData(fPdfDoc, TJpegImage(AGraphic), ms);
+      if GetJpegSize(ms.Memory, ms.Size, w, h, bits) and
+         ((bits = 8) or
+          (bits = 24)) then
+      begin
+        FillZero(hash.b);
+        if not fPdfDoc.ForceNoBitmapReuse then
+        begin
+          crc128c(ms.Memory, ms.Size, hash.b);
+          result := fPdfDoc.GetXObjectImageName(hash, AGraphic.Width,
+            AGraphic.Height);
+        end;
+        if result = '' then
+        begin
+          img := TPdfImage.CreateJpeg(fPdfDoc, ms.Memory, ms.Size,
+            AGraphic.Width, AGraphic.Height, true);
+          img.Hash := hash;
+          result := fPdfDoc.RegisterImage(img);
+        end;
+        exit;
+      end;
+    finally
+      ms.Free;
+    end;
+  end;
   if AGraphic is TBitmap then
   begin
     result := CreateOrGetBitmapImage(fPdfDoc, TBitmap(AGraphic));
@@ -1601,7 +1650,6 @@ var
   bmp: TBitmap;
   ms: TMemoryStream;
   px: TPdfImagePixels;
-  jpg: TJpegImage;
   {$ifdef FPC}
   buf: RawByteString;
   {$else}
@@ -1628,15 +1676,7 @@ begin
   begin
     ms := TMemoryStream.Create;
     try
-      jpg := TJpegImage(Graphic);
-      if Doc.ForceJPEGCompression <> 0 then
-        jpg.CompressionQuality := Doc.ForceJPEGCompression;
-      {$ifdef USE_SYNGDIPLUS}
-      if Doc.ForceJPEGCompression = 0 then // recompression only if necessary
-        jpg.SaveInternalToStream(ms)
-      else
-      {$endif USE_SYNGDIPLUS}
-        jpg.SaveToStream(ms); // with CompressionQuality recompress
+      SaveJpegData(Doc, TJpegImage(Graphic), ms);
       result := TPdfImage.CreateJpeg(Doc, ms.Memory, ms.Size, Graphic.Width,
         Graphic.Height, DontAddToFXref);
     finally

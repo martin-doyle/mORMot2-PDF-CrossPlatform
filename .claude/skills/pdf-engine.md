@@ -773,9 +773,13 @@ values), so the next draw writes them again.
 - **`FillRect`, `StretchDraw`, `Polyline`, `Polygon` are reintroduced on
   every compiler:** through a plain `TCanvas` reference they reach the
   LCL/VCL, not the PDF (`TGDIPages` and its bitmaps: `report-engine.md`)
-- `Draw`/`StretchDraw` of a graphic that is no `TBitmap` draw it on a
-  bitmap of their own first; the same bitmap drawn twice is one image
-  (`images_bridge`)
+- `Draw`/`StretchDraw` embed a `TJpegImage` with its own bytes
+  (`/DCTDecode`, recompressed only at `ForceJPEGCompression`, as
+  `CreateGraphicImage`), reused by a CRC of those bytes - of 8 or 24 bits:
+  a CMYK one, which `TPdfImage.CreateJpeg` refuses, is decoded like another
+  graphic that is no `TBitmap`, drawn on a bitmap of their own first
+  (`GraphicXObject`, `BitmapBridgeCmykJpeg`);
+  the same bitmap or JPEG drawn twice is one image (`images_bridge`)
 
 ### Text Metrics
 
