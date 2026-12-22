@@ -64,6 +64,9 @@ type
     /// a text string with U+00A0 or U+00AD is written as UTF-16: as a
     // literal its bytes would read as other characters in PDFDocEncoding
     procedure TestTextStringNbspAsUtf16;
+    /// the /URI of a link is 7-bit ASCII: a character beyond it percent
+    // encoded as its UTF-8 bytes (ISO 32000-1 12.6.4.7, RFC 3986)
+    procedure TestHyperLinkUriAscii;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
     procedure TestTaggedStreamedMetadata;
@@ -757,6 +760,40 @@ begin
     the marked content are written as UTF-16 }
   CheckEqual(CountOccurrences(TITLE_HEX, s), 1, 'U+00A0: /Title as UTF-16');
   CheckEqual(CountOccurrences(ALT_HEX, s), 2, 'U+00AD: both /Alt as UTF-16');
+end;
+
+procedure TPdfSmokeTests.TestHyperLinkUriAscii;
+const
+  // https://example.org/, U+00FC 'ber', U+4E2D, ' x'
+  URL: RawUtf8 = {$ifdef HASCODEPAGE}
+    'https://example.org/'#$00FC'ber'#$4E2D' x' {$else}
+    'https://example.org/'#$C3#$BC'ber'#$E4#$B8#$AD' x' {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.CreateHyperLink(PdfRect(10, 10, 100, 30), URL);
+      PDF.CreateHyperLink(PdfRect(10, 40, 100, 60), 'https://example.org/a?b=1');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx('/URI(https://example.org/%C3%BCber%E4%B8%AD%20x)', s) > 0,
+    'percent encoded UTF-8');
+  Check(PosEx('/URI(https://example.org/a?b=1)', s) > 0, 'ASCII as it was');
 end;
 
 {$ifdef PDF_HASVCLCANVAS} // measuring through TPdfVclCanvas (R-20)

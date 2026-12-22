@@ -9149,6 +9149,44 @@ begin
     result.AddItem('Dest', aDest.GetValue);
 end;
 
+// a URI action holds 7-bit ASCII (ISO 32000-1 12.6.4.7): a byte beyond it,
+// a control or a space percent encoded, as RFC 3986 encodes UTF-8
+function UriAscii(const Url: RawUtf8): RawUtf8;
+const
+  HEX: array[0..15] of AnsiChar = '0123456789ABCDEF';
+var
+  i, n: PtrInt;
+  b: byte;
+begin
+  n := 0;
+  for i := 1 to length(Url) do
+    if (ord(Url[i]) <= 32) or
+       (ord(Url[i]) >= 127) then
+      inc(n);
+  if n = 0 then
+  begin
+    result := Url;
+    exit;
+  end;
+  SetLength(result, length(Url) + n * 2);
+  n := 0;
+  for i := 1 to length(Url) do
+  begin
+    b := ord(Url[i]);
+    inc(n);
+    if (b <= 32) or
+       (b >= 127) then
+    begin
+      result[n] := '%';
+      result[n + 1] := HEX[b shr 4];
+      result[n + 2] := HEX[b and 15];
+      inc(n, 2);
+    end
+    else
+      result[n] := Url[i];
+  end;
+end;
+
 function TPdfDocument.CreateHyperLink(const ARect: TPdfRect; const url: RawUtf8;
   BorderStyle: TPdfAnnotationBorder; BorderWidth: integer): TPdfDictionary;
 var
@@ -9159,7 +9197,7 @@ begin
   aURIObj.fSaveAtTheEnd := true;
   aURIObj.AddItem('Type', 'Action');
   aURIObj.AddItem('S', 'URI');
-  aURIObj.AddItemTextUtf8('URI', url);
+  aURIObj.AddItemTextUtf8('URI', UriAscii(url));
   fXRef.AddObject(aURIObj);
   result.AddItem('A', aURIObj);
 end;

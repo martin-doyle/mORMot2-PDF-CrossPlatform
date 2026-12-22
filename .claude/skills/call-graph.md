@@ -788,7 +788,8 @@ TPdfDocument.CreateLink(Rect, 'anchor')
   → TPdfAnnotation(asLink) on the current page, /Dest of the bookmark
 
 TPdfDocument.CreateHyperLink(Rect, 'https://...')
-  → TPdfAnnotation(asLink) with a /URI action
+  → TPdfAnnotation(asLink) with a /URI action, 7-bit ASCII (12.6.4.7):
+    a byte beyond it, a control or a space percent encoded (UriAscii)
 ```
 
 ---

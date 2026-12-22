@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** `CreateHyperLink` wrote a URL with a character beyond ASCII
+  as a Latin-1 or UTF-16 string, where `/URI` is 7-bit ASCII (ISO 32000-1
+  12.6.4.7); such a character, a control and a space are percent encoded
+  as UTF-8 now
 - **Fixed:** a text string - `/Title`, `/Alt`, an outline title - with
   U+00A0 or U+00AD was written as a literal of the WinAnsi bytes A0 and AD,
   which PDFDocEncoding reads as the euro sign and an undefined code (ISO

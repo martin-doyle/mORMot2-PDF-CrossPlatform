@@ -196,7 +196,7 @@ Doc.CreateOutline(Title, Level, TopY)      // Level 1=H1, 2=H2 etc. (0 = root); 
 
 // Links & annotations
 Doc.CreateLink(Rect, 'bookmark')           // internal link; the bookmark may be created later
-Doc.CreateHyperLink(Rect, 'http://', ...)  // external link
+Doc.CreateHyperLink(Rect, 'http://', ...)  // external link; non-ASCII as %XX of its UTF-8
 Doc.CreateAnnotation(Type, Rect, Border)   // free annotation
 
 // Images
