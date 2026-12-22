@@ -200,6 +200,7 @@ High-level via `TGDIPages` (automatic tagging):
 ```pascal
 Report.ExportPdfTagged   := True;   // wraps all drawing commands automatically
 Report.ExportPdfLanguage := 'en';
+Report.Title := 'Annual Report';    // PDF/UA needs a title: Title or a first H1
 Report.ExportPdfStream(Stream);
 ```
 
@@ -257,7 +258,7 @@ Table colours are fields of `TTableLayout`, not of a format.
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `LineHeightFactor` | `single` | `1.1` | Line-height multiplier applied to `FontTextHeight`; raise to e.g. `1.3` for more open layouts |
-| `ExportPdfTagged` | boolean | `false` | Wrap all drawing commands in Tagged PDF struct elements on export |
+| `ExportPdfTagged` | boolean | `false` | Wrap all drawing commands in Tagged PDF struct elements on export; the export needs a `Title` or a level 1 heading |
 | `ExportPdfLanguage` | RawUtf8 | `'en'` | BCP-47 language tag written to `/Lang` when `ExportPdfTagged = true` |
 | `ExportPdfCreator` | RawUtf8 | `''` | `/Creator`; empty = executable name. A GUI application passes `StringToUtf8(Application.Title)` |
 | `ExportPdfLevel` | `TPdfALevel` | `pdfaNone` | PDF/A level of the export, `pdfaNone` … `pdfa3U`; another level than `pdfaNone` embeds every font (`ExportPdfStandardFonts` off), so set it before the first page |

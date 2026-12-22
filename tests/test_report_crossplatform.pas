@@ -1302,7 +1302,7 @@ begin
   MS := nil;
   Report := TGDIPages.Create(nil);
   try
-    if not (Params[0].VInteger in [0, 13, 15, 19, 22]) then
+    if not (Params[0].VInteger in [0, 13, 15, 19, 22, 23]) then
       Report.NewPage;
     case Params[0].VInteger of
       0:
@@ -1374,9 +1374,18 @@ begin
       22: // the engine raised its own error about an open struct element
         begin
           Report.ExportPdfTagged := true;
+          Report.Title := 'Open table'; // only the table is missing
           Report.NewPage;
           Report.BeginTable(Layout);
           Report.DrawTableRow(['cell']);
+          MS := TMemoryStream.Create;
+          Report.ExportPdfStream(MS, {aRaiseException=}true);
+        end;
+      23: // PDF/UA 7.1: no Title and no H1 would leave dc:title empty
+        begin
+          Report.ExportPdfTagged := true;
+          Report.NewPage;
+          Report.DrawText('no title');
           MS := TMemoryStream.Create;
           Report.ExportPdfStream(MS, {aRaiseException=}true);
         end;
@@ -1825,6 +1834,7 @@ begin
   MS := TMemoryStream.Create;
   try
     Report.ExportPdfTagged := true;
+    Report.Title := 'Legacy table';
     Report.NewPage;
     Report.BeginTable([5000, 5000], [tcaLeft, tcaRight]);
     Report.AddTableRow(['Item', 'Value'], true);
@@ -1884,6 +1894,7 @@ begin
   MS := TMemoryStream.Create;
   try
     Report.ExportPdfTagged := true;
+    Report.Title := 'Open list';
     Report.NewPage;
     Report.DrawListItem(800, Report.CurrentY, 'Item');
     // no EndDoc: the list is still open
@@ -1897,7 +1908,7 @@ end;
 
 procedure TReportTests.TestMisuseRaises;
 const
-  MISUSE: array[0..22] of RawUtf8 = (
+  MISUSE: array[0..23] of RawUtf8 = (
     'drawing before NewPage', 'drawing after EndDoc', 'heading level 0',
     'heading level 7', 'empty heading', 'EndTable without BeginTable',
     'DrawTableHeader without BeginTable', 'DrawTableRow without BeginTable',
@@ -1909,7 +1920,8 @@ const
     'ExportPdfStandardFonts changed after the first page',
     'blank heading', 'blank heading before NewPage',
     'drawing after EndDoc at the page bottom', 'NewPage after EndDoc',
-    'tagged export with a table left open');
+    'tagged export with a table left open',
+    'tagged export without a title');
 var
   i: integer;
 begin

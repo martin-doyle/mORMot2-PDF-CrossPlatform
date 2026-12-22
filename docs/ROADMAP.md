@@ -847,6 +847,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a tagged `TGDIPages` export with a table left open (no
   `EndTable`) failed with the engine's error about an open struct
   element; it raises `EPdfReport` naming the table now
+- **Fixed:** a tagged `TGDIPages` export with neither a `Title` nor a
+  level 1 heading wrote `pdfuaid:part` 1 with an empty `dc:title` (PDF/UA
+  7.1); it is refused now (`EPdfReport` with `aRaiseException`, false
+  otherwise)
 - **Fixed:** a family name beyond ASCII drawn bold or italic took the
   PostScript name of the styled face and added the style again
   (`MicrosoftYaHei-Bold,Bold`); the suffix now names only a style the face

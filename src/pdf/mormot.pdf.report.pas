@@ -578,7 +578,8 @@ type
 
     { --- metadata --- }
     /// the document title of an export (/Title)
-    // - empty in a tagged export: the first H1, as PDF/UA needs a title
+    // - empty in a tagged export: the first H1, as PDF/UA needs a title;
+    // with neither the export is refused
     property Title: RawUtf8 read fTitle write fTitle;
     /// the author of an export (/Author) when ExportPdfAuthor is empty
     property Author: RawUtf8 read fAuthor write fAuthor;
@@ -666,11 +667,14 @@ type
     // - IMPORTANT: uses PDF.ScreenLogPixels for MMToPixels (not the screen DPI)
     //   so TPdfVclCanvas coordinates match the PDF coordinate system exactly
     // - aRaiseException = true re-raises the error instead of returning false
+    // - a tagged export is refused with a table left open or with neither a
+    // Title nor a level 1 heading
     function ExportPdfStream(aDest: TStream;
                               aRaiseException: boolean = false): boolean;
     /// export all pages as PDF to a file; calls ExportPdfStream internally
-    // - raises on any error: EPdfReport when there is no page, otherwise
-    //   the error of the export or of writing the file
+    // - raises on any error: EPdfReport when there is no page or the
+    //   tagged export is refused (see ExportPdfStream), otherwise the error
+    //   of the export or of writing the file
     // - the PDF is built in memory first: FileName is written only once the
     //   export has succeeded, and a failed export leaves it as it was
     // - Protect and Encrypt are not implemented yet: true raises rather than
@@ -3058,6 +3062,27 @@ begin
         [self]);
     exit;
   end;
+  // the /Info texts as UTF-8: the RTL string of Delphi 7 is ANSI
+  PdfTitle := TrimU(fTitle);
+  { PDF/UA needs a title (dc:title, DisplayDocTitle): without one, the
+    first H1 names the document - with neither, 7.1 is broken }
+  if fExportPdfTagged and
+     (PdfTitle = '') then
+  begin
+    for i := 0 to fHeadingCount - 1 do
+      if fHeadings[i].Level = 1 then
+      begin
+        PdfTitle := TrimU(fHeadings[i].Title);
+        break;
+      end;
+    if PdfTitle = '' then
+    begin
+      if aRaiseException then
+        EPdfReport.RaiseUtf8('%.ExportPdfStream: a tagged export needs ' +
+          'a Title or a level 1 heading', [self]);
+      exit;
+    end;
+  end;
   // as EndDoc does: a list left open would leave its struct element open
   CloseOpenList;
   try
@@ -3074,18 +3099,6 @@ begin
       PdfSubject := fExportPdfSubject;
       if PdfSubject = '' then
         PdfSubject := fSubject;
-      // the /Info texts as UTF-8: the RTL string of Delphi 7 is ANSI
-      PdfTitle := TrimU(fTitle);
-      { PDF/UA needs a title (dc:title, DisplayDocTitle): without one, the
-        first H1 names the document }
-      if fExportPdfTagged and
-         (PdfTitle = '') then
-        for i := 0 to fHeadingCount - 1 do
-          if fHeadings[i].Level = 1 then
-          begin
-            PdfTitle := TrimU(fHeadings[i].Title);
-            break;
-          end;
       PDF.Info.Data.AddItemTextUtf8('Title', PdfTitle);
       if fExportPdfCreator <> '' then
         PDF.Info.Data.AddItemTextUtf8('Creator', TrimU(fExportPdfCreator))

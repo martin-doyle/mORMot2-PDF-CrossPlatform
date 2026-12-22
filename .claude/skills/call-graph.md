@@ -276,7 +276,8 @@ ShowReportPreview(Report)                       (mormot.pdf.report.preview)
 
 ```
 TGDIPages.ExportPdfStream(aDest: TStream; aRaiseException = false): boolean
-  │  no page → false (EPdfReport with aRaiseException)
+  │  no page, tagged with a table left open or without Title and H1
+  │    → false (EPdfReport with aRaiseException)
   │
   │  Doc := TPdfDocumentVcl.Create(UseOutlines, 0, ExportPdfLevel)
   │  Doc.Info: Title (tagged without one: the first H1), Creator
