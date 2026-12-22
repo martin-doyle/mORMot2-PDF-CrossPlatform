@@ -758,6 +758,11 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed:** saving a tagged document took time quadratic in its size: the
+  `/ParentTree` searched every struct element for each marked-content slot,
+  and each array of the struct tree searched itself before every append.
+  320 pages of 100 paragraphs took 3.5 s to save here, 0.15 s now; the
+  output is the same
 - **Fixed (EMF):** the `ETO_OPAQUE` rectangle of `ExtTextOut` was filled in
   the brush colour, and not at all with a white or null brush or with no
   characters; its rectangle also clipped the text without `ETO_CLIPPED`.

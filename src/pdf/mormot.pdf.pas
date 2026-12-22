@@ -1135,6 +1135,8 @@ type
       {$ifdef HASINLINE}inline;{$endif}
     procedure InternalWriteTo(W: TPdfWrite); override;
     function SpaceNotNeeded: boolean; override;
+    // AddItem without its search for AItem: for an item known to be new
+    function AddNew(AItem: TPdfObject): integer;
   public
     /// create an array of PDF objects
     constructor Create(AObjectMgr: TPdfObjectMgr); reintroduce; overload;
@@ -4703,8 +4705,12 @@ end;
 function TPdfArray.AddItem(AItem: TPdfObject): integer;
 begin
   result := fArray.IndexOf(AItem);
-  if result >= 0 then
-    exit; // if AItem already exists, do nothing
+  if result < 0 then // if AItem already exists, do nothing
+    result := AddNew(AItem);
+end;
+
+function TPdfArray.AddNew(AItem: TPdfObject): integer;
+begin
   if AItem.ObjectType = otDirectObject then
     result := fArray.Add(AItem)
   else
@@ -10123,13 +10129,16 @@ begin
 end;
 
 procedure TPdfDocument.SerializeStructTree;
+type
+  TStructElemDynArray = array of TPdfStructElement;
 var
   i, j, pageIdx, maxPage, mcid, onePage: integer;
   elem: TPdfStructElement;
   docDic, parentTreeDic, attr: TPdfDictionary;
   kidsArr, numsArr, pageArr, mcrArr: TPdfArray;
   page: TPdfPage;
-  maxMCID: integer;
+  owners: array of TStructElemDynArray;
+  slots: TIntegerDynArray;
 
   // one /MCR dict for MCIDs[aIndex] - /Pg is written when the region sits on
   // another page than the element itself (a block split by a page break)
@@ -10200,13 +10209,13 @@ var
           (aElem.KidSeqs[k] < aElem.MCIDSeqs[m])) then
       begin
         kid := TPdfStructElement(aElem.Kids.List[k]);
-        arr.AddItem(kid.Dic);
+        arr.AddNew(kid.Dic);
         WriteKids(kid);
         inc(k);
       end
       else
       begin
-        arr.AddItem(NewMCR(aElem, m));
+        arr.AddNew(NewMCR(aElem, m));
         inc(m);
       end;
     aElem.Dic.AddItem('K', arr);
@@ -10286,7 +10295,7 @@ begin
         // one logical block, several regions (page break): /K is an MCR array
         mcrArr := TPdfArray.Create(fXRef);
         for j := 0 to elem.MCIDCount - 1 do
-          mcrArr.AddItem(NewMCR(elem, j));
+          mcrArr.AddNew(NewMCR(elem, j));
         elem.Dic.AddItem('K', mcrArr);
       end;
   end;
@@ -10297,7 +10306,7 @@ begin
     elem := TPdfStructElement(fStructElems[i]);
     if elem.Parent = nil then
     begin
-      kidsArr.AddItem(elem.Dic);
+      kidsArr.AddNew(elem.Dic);
       WriteKids(elem);
     end;
   end;
@@ -10318,43 +10327,50 @@ begin
       if elem.MCIDPages[j] > maxPage then
         maxPage := elem.MCIDPages[j];
   end;
+  // two passes over the elements, not a search per (page, MCID) slot, which
+  // is quadratic; the first element in creation order owns a slot, as that
+  // search found it
+  SetLength(slots, maxPage + 1); // the slots of each page: its highest MCID + 1
+  for i := 0 to fStructElems.Count - 1 do
+  begin
+    elem := TPdfStructElement(fStructElems[i]);
+    for j := 0 to elem.MCIDCount - 1 do
+    begin
+      pageIdx := elem.MCIDPages[j];
+      if (pageIdx >= 0) and
+         (elem.MCIDs[j] >= slots[pageIdx]) then
+        slots[pageIdx] := elem.MCIDs[j] + 1;
+    end;
+  end;
+  SetLength(owners, maxPage + 1);
+  for pageIdx := 0 to maxPage do
+    SetLength(owners[pageIdx], slots[pageIdx]); // nil slots
+  for i := 0 to fStructElems.Count - 1 do
+  begin
+    elem := TPdfStructElement(fStructElems[i]);
+    for j := 0 to elem.MCIDCount - 1 do
+    begin
+      pageIdx := elem.MCIDPages[j];
+      mcid := elem.MCIDs[j];
+      if (pageIdx >= 0) and
+         (mcid >= 0) and
+         (owners[pageIdx][mcid] = nil) then
+        owners[pageIdx][mcid] := elem;
+    end;
+  end;
   numsArr := TPdfArray.Create(fXRef);
   for pageIdx := 0 to maxPage do
   begin
-    maxMCID := 0;
-    for i := 0 to fStructElems.Count - 1 do
-    begin
-      elem := TPdfStructElement(fStructElems[i]);
-      for j := 0 to elem.MCIDCount - 1 do
-        if (elem.MCIDPages[j] = pageIdx) and
-           (elem.MCIDs[j] >= maxMCID) then
-          maxMCID := elem.MCIDs[j] + 1;
-    end;
-    if maxMCID = 0 then
+    if owners[pageIdx] = nil then
       continue;
     pageArr := TPdfArray.Create(fXRef);
-    for mcid := 0 to maxMCID - 1 do
-    begin
-      elem := nil;
-      for i := 0 to fStructElems.Count - 1 do
-      begin
-        for j := 0 to TPdfStructElement(fStructElems[i]).MCIDCount - 1 do
-          if (TPdfStructElement(fStructElems[i]).MCIDPages[j] = pageIdx) and
-             (TPdfStructElement(fStructElems[i]).MCIDs[j] = mcid) then
-          begin
-            elem := TPdfStructElement(fStructElems[i]);
-            break;
-          end;
-        if elem <> nil then
-          break;
-      end;
-      if elem <> nil then
-        pageArr.AddItem(elem.Dic)
+    for mcid := 0 to length(owners[pageIdx]) - 1 do
+      if owners[pageIdx][mcid] <> nil then
+        pageArr.AddNew(owners[pageIdx][mcid].Dic)
       else
-        pageArr.AddItem(TPdfNull.Create);
-    end;
-    numsArr.AddItem(TPdfNumber.Create(pageIdx));
-    numsArr.AddItem(pageArr);
+        pageArr.AddNew(TPdfNull.Create);
+    numsArr.AddNew(TPdfNumber.Create(pageIdx));
+    numsArr.AddNew(pageArr);
   end;
   parentTreeDic.AddItem('Nums', numsArr);
   // Step 6: fill StructTreeRoot with K, ParentTree, ParentTreeNextKey

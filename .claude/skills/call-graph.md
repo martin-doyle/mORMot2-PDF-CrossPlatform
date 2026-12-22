@@ -981,7 +981,10 @@ SaveToStreamDirectEnd (called by ExportPdfStream):
         its descendants and all drawing while it was open sit on the page
         it was opened on (ISO 32000-1 Table 344)
       /ParentTree /Nums: per page an array indexed by MCID; an element
-        continued across a page break appears in both pages' arrays
+        continued across a page break appears in both pages' arrays; the
+        owners are found in two passes over the elements, and the tree's
+        arrays append with TPdfArray.AddNew - AddItem searches the array
+        first, which made saving a large tagged document quadratic
 ```
 
 ---

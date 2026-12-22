@@ -81,6 +81,8 @@ type
     procedure TestOutlineCountVisible;
     /// UseOutlines set after the constructor creates the outline root too
     procedure TestUseOutlinesAfterCreate;
+    /// the parent tree of a large tagged document is built in linear time
+    procedure TestParentTreeLinear;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
     procedure TestTaggedStreamedMetadata;
@@ -4007,6 +4009,62 @@ begin
     PDF.Free;
     DeleteFile(fn);
   end;
+end;
+
+// microseconds SaveToStream takes for Pages tagged pages of 100 paragraphs,
+// the fastest of three runs
+function TaggedSaveTime(Pages: integer): Int64;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  run, p, i: integer;
+  start, stop: Int64;
+begin
+  result := high(Int64);
+  for run := 1 to 3 do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.Tagged := true;
+        for p := 1 to Pages do
+        begin
+          PDF.AddPage;
+          for i := 1 to 100 do
+          begin
+            PDF.Canvas.BeginStructContent(psrP);
+            PDF.Canvas.EndStructContent;
+          end;
+        end;
+        QueryPerformanceMicroSeconds(start);
+        PDF.SaveToStream(Stream);
+        QueryPerformanceMicroSeconds(stop);
+      finally
+        PDF.Free;
+      end;
+    finally
+      Stream.Free;
+    end;
+    if stop - start < result then
+      result := stop - start;
+  end;
+  if result <= 0 then
+    result := 1;
+end;
+
+procedure TPdfSmokeTests.TestParentTreeLinear;
+var
+  small, large: Int64;
+begin
+  { the /ParentTree searched every element for each (page, MCID) slot, and
+    each array of the tree searched itself before every append. Measured on
+    Windows for 32 times the pages: about 37 times as long since the fix,
+    about 440 times before it; the bound of 120 leaves room both ways }
+  small := TaggedSaveTime(10);
+  large := TaggedSaveTime(320);
+  CheckUtf8(large < small * 120, 'save time grows linearly (% us, % us)',
+    [small, large]);
 end;
 
 procedure TPdfSmokeTests.TestUseOutlinesAfterCreate;
