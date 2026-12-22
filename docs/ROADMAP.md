@@ -758,6 +758,9 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed (EMF):** after a `SetPixelV`, the lines of a pen of width 0 were
+  stroked at `0 w`, the thinnest line the device can draw; they get the
+  width written for that pen without the pixel again
 - **Fixed (EMF):** `PolyDraw` from the current position, outside a path,
   began with `l` or `c` and no `m`; it starts with its own `m` now. A
   closed figure is closed with `h`, to the start of its subpath, and a

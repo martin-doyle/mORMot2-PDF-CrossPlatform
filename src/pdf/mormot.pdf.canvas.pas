@@ -3006,12 +3006,10 @@ begin
         E.fCanvas.PointI(PEMRSetPixelV(R)^.ptlPixel.X, PEMRSetPixelV(R)^.ptlPixel.Y);
         E.fCanvas.Stroke;
         st^.Moved := false;
-        // rollback pixel size and color
+        // rollback pixel size and color: the next NeedPen writes the pen's
+        // width, with its rule for a width of 0
         if st^.pen.width <> 1 then
-        begin
-          E.fPenWidth := st^.pen.width * Abs(E.fCanvas.fWorldFactorX) * E.fCanvas.fDevScaleX;
-          E.fCanvas.SetLineWidth(E.fPenWidth * E.fCanvas.fFactorX);
-        end;
+          E.fPenWidth := -1;
         if PEMRSetPixelV(R)^.crColor <> cardinal(st^.pen.color) then
           E.fCanvas.SetRGBStrokeColor(st^.pen.color);
       end;

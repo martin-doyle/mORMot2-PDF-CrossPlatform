@@ -110,6 +110,9 @@ type
     // also before a leading PT_BEZIERTO, in the 16-bit and the 32-bit record;
     // PT_CLOSEFIGURE closes the figure with h
     procedure MetaFilePolyDraw;
+    /// after SetPixelV, a line of a pen of width 0 is stroked one pixel wide,
+    // not 0 w
+    procedure MetaFileSetPixelWidth0Pen;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -2847,6 +2850,41 @@ begin
   end;
 end;
 
+procedure TPdfImageGoldenTests.MetaFileSetPixelWidth0Pen;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pen: HPEN;
+  txt, w: RawUtf8;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      pen := CreatePen(PS_SOLID, 0, 0);
+      SelectObject(mc.Handle, pen);
+      SetPixelV(mc.Handle, 10, 10, 0);
+      MoveToEx(mc.Handle, 20, 20, nil);
+      LineTo(mc.Handle, 200, 20);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  // the width the line is stroked with: the last w of the page
+  w := OperandsBefore(txt + '#end', '#end', ' w');
+  Check(w <> '', 'a width written');
+  Check(w <> '0', 'not 0 w');
+  CheckSame(GetExtended(pointer(w)), 0.75, 0.01, 'one pixel');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
 var
   k: integer;
@@ -5251,6 +5289,14 @@ var
   i: integer;
 begin
   for i := 1 to 24 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetPixelWidth0Pen;
+var
+  i: integer;
+begin
+  for i := 1 to 4 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
