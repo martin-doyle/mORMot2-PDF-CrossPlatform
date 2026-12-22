@@ -3105,6 +3105,23 @@ begin
   end;
 end;
 
+{ the literal string after Key followed by '(': inside a literal AddEscape
+  writes '(' as \(, so the random bytes of an earlier string are no match }
+function PdfLiteralAfter(const s, Key: RawByteString): RawByteString;
+var
+  p: integer;
+begin
+  // no Key + '(': FPC 3.2.2 Win32 may drop a RawByteString operand of a +
+  p := PosEx(Key, s);
+  while (p > 0) and
+        (copy(s, p + length(Key), 1) <> '(') do
+    p := PosEx(Key, s, p + 1);
+  if p = 0 then
+    result := ''
+  else
+    result := PdfStringAfter(copy(s, p, maxInt), Key);
+end;
+
 procedure TPdfSmokeTests.TestEscapeBackspace;
 var
   PDF: TPdfDocument;
@@ -3348,24 +3365,26 @@ begin
   Check(PosEx('/V 5', s) > 0, 'V');
   Check(PosEx('/AESV3', s) > 0, 'crypt filter');
   Check(PosEx('/ExtensionLevel 8', s) > 0, 'Adobe extension');
+  // a key's bytes inside an earlier random literal are no match
+  CheckEqual(PdfLiteralAfter('/O(ab/UEcd)/UE(xyz)', '/UE'), 'xyz', 'skips /O');
   // the encryption dictionary from /R on: no match within encrypted bytes
   d := copy(s, PosEx('/R 6', s), maxInt);
   Check(length(d) < length(s), 'R');
   // both passwords unwrap the file key, another one does not
-  u := PdfStringAfter(copy(d, PosEx('/U(', d), maxInt), '/U');
-  o := PdfStringAfter(copy(d, PosEx('/O(', d), maxInt), '/O');
-  h := UnwrapAES256Key('user', u, PdfStringAfter(d, '/UE'), '');
+  u := PdfLiteralAfter(d, '/U');
+  o := PdfLiteralAfter(d, '/O');
+  h := UnwrapAES256Key('user', u, PdfLiteralAfter(d, '/UE'), '');
   Check(CompareMem(@h, @key, 32), 'the user password');
-  h := UnwrapAES256Key('owner', o, PdfStringAfter(d, '/OE'), u);
+  h := UnwrapAES256Key('owner', o, PdfLiteralAfter(d, '/OE'), u);
   Check(CompareMem(@h, @key, 32), 'the owner password');
-  h := UnwrapAES256Key('owner', u, PdfStringAfter(d, '/UE'), '');
+  h := UnwrapAES256Key('owner', u, PdfLiteralAfter(d, '/UE'), '');
   Check(IsZero(h), 'the owner password is no user password');
   FillZero(h);
   // the xref stream stays in clear, no object stream
   Check(PosEx('/XRef', s) > 0, 'xref stream');
   Check(PosEx('/ObjStm', s) = 0, 'no object stream');
   // /Perms: P little-endian, FFFFFFFF, 'T', 'adb'
-  perms := PdfStringAfter(d, '/Perms');
+  perms := PdfLiteralAfter(d, '/Perms');
   if CheckEqual(length(perms), 16, 'Perms') then
   begin
     aes := TAesEcb.Create(key, 256);
@@ -3410,10 +3429,10 @@ begin
   FillCharFast(pointer(long)^, 130, ord('L'));
   s := SavedAES256(Utf8ToString(long), key);
   d := copy(s, PosEx('/R 6', s), maxInt);
-  u := PdfStringAfter(copy(d, PosEx('/U(', d), maxInt), '/U');
-  h := UnwrapAES256Key(copy(long, 1, 127), u, PdfStringAfter(d, '/UE'), '');
+  u := PdfLiteralAfter(d, '/U');
+  h := UnwrapAES256Key(copy(long, 1, 127), u, PdfLiteralAfter(d, '/UE'), '');
   Check(CompareMem(@h, @key, 32), 'the first 127 bytes of a password');
-  h := UnwrapAES256Key(long, u, PdfStringAfter(d, '/UE'), '');
+  h := UnwrapAES256Key(long, u, PdfLiteralAfter(d, '/UE'), '');
   Check(IsZero(h), 'not all 130 bytes, uncut');
   FillZero(h);
   FillZero(key);
