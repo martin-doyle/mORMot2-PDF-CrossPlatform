@@ -498,7 +498,11 @@ procedure TPdfSubsetTests.TestSubsetterRegistered;
 begin
   {$ifdef OSWINDOWS}
   // mormot.lib.uniscribe registers FontSub, unless NO_USE_UNISCRIBE
+  {$ifdef NO_USE_UNISCRIBE}
+  Check(FontSubsetter = nil, 'no FontSub under NO_USE_UNISCRIBE');
+  {$else}
   Check(FontSubsetter <> nil, 'FontSub not registered on Windows');
+  {$endif NO_USE_UNISCRIBE}
   {$else}
   if LoadHarfBuzzSubset then
     Check(FontSubsetter <> nil, 'libharfbuzz-subset loaded but not registered')
@@ -515,7 +519,11 @@ end;
 procedure TPdfSubsetTests.TestShaperRegistered;
 begin
   {$ifdef OSWINDOWS}
+  {$ifdef NO_USE_UNISCRIBE}
+  Check(FontShaper = nil, 'no Uniscribe under NO_USE_UNISCRIBE');
+  {$else}
   Check(FontShaper <> nil, 'Uniscribe not registered on Windows');
+  {$endif NO_USE_UNISCRIBE}
   {$else}
   if LoadHarfBuzz then
     Check(FontShaper <> nil, 'libharfbuzz loaded but no shaper registered')

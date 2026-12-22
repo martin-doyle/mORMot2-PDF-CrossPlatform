@@ -2007,6 +2007,11 @@ var
 begin
   { ScriptLayout was given the whole state byte as the level: 33 for the
     overridden runs, which reordered them against the embedded one }
+  if FontShaper = nil then
+  begin
+    Check(true, 'SKIP: no IFontShaper registered (NO_USE_UNISCRIBE)');
+    exit;
+  end;
   face := TestFace(TEST_SANS);
   if not Check(face <> nil, TEST_SANS) then
     exit;

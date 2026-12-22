@@ -1992,8 +1992,9 @@ begin
     Check(Pos(RawByteString('5B57'), s) > 0, 'ToUnicode maps the CJK text (U+5B57)');
     { joined Arabic letters are presentation forms (U+FExx) or, in a face
       without them as the test font, PUA slots (U+Exxx); unshaped text maps
-      to U+06xx only (R-13). POSIX shapes only when libharfbuzz loaded }
-    if {$ifdef OSWINDOWS} true {$else} FontShaper <> nil {$endif} then
+      to U+06xx only (R-13): only with a shaper - none on POSIX without
+      libharfbuzz, none on Windows under NO_USE_UNISCRIBE }
+    if FontShaper <> nil then
       Check((Pos(RawByteString('> <FE'), s) > 0) or
             (Pos(RawByteString('> <E'), s) > 0), 'the Arabic text is shaped');
     { the WinAnsi peers of the CJK and Arabic faces show no character, and
@@ -2207,13 +2208,12 @@ begin
   { UseUniscribe is the one shaping switch on every platform, RightToLeftText
     only the direction: HarfBuzz used to run on RightToLeftText alone and to
     force LTR otherwise, which shaped Arabic in the wrong order }
-  {$ifndef OSWINDOWS} // Uniscribe is part of Windows
+  // no shaper without libharfbuzz, nor on Windows under NO_USE_UNISCRIBE
   if FontShaper = nil then
   begin
-    Check(true, 'SKIP: no text shaper (libharfbuzz absent)');
+    Check(true, 'SKIP: no text shaper');
     exit;
   end;
-  {$endif OSWINDOWS}
   Check(IsShaped(ShapedPdf(ARABIC_FONT, ARABIC_TEXT, true, false)),
     'UseUniscribe alone shapes, the direction taken from the script');
   Check(not IsShaped(ShapedPdf(ARABIC_FONT, ARABIC_TEXT, false, true)),
@@ -2705,13 +2705,12 @@ begin
     line in the Arabic test font - is shaped again in the fallback face and
     drawn from it (IFontRunShaper), the Arabic still joined: Uniscribe gave
     .notdef for it, HarfBuzz one run of the whole line }
-  {$ifndef OSWINDOWS}
+  // no shaper without libharfbuzz, nor on Windows under NO_USE_UNISCRIBE
   if FontShaper = nil then
   begin
-    Check(true, 'SKIP: no text shaper (libharfbuzz absent)');
+    Check(true, 'SKIP: no text shaper');
     exit;
   end;
-  {$endif OSWINDOWS}
   Check(EnsureTestFonts, 'the test fonts registered');
   arabicFirst := ARABIC_TEXT + ' Ab';
   latinFirst := 'Ab ' + ARABIC_TEXT;
@@ -2768,7 +2767,8 @@ begin
     covers that on every platform) }
   Check(EnsureTestFonts, 'the test fonts registered');
   {$ifdef OSWINDOWS}
-  if not SystemFaceExtra(self, 'Nirmala UI') then
+  if not SystemFaceExtra(self, 'Nirmala UI') or
+     (FontShaper = nil) then // NO_USE_UNISCRIBE: nothing is shaped
     exit;
   {$endif OSWINDOWS}
   Stream := TMemoryStream.Create;
