@@ -2486,6 +2486,8 @@ type
     /// Set the horizontal scaling to (scale/100)
     // - hScaling is a number specifying the percentage of the normal width
     // - Default value is 100 (e.g. normal width)
+    // - not clamped: TPdfPage.HorizontalScaling clamps to 10..300, this
+    // method writes and measures the value it is given
     procedure SetHorizontalScaling(hScaling: single);              {  Tz  }
     /// Set the text leading, Tl, to the specified leading value
     // - leading which is a number expressed in unscaled text space units;
@@ -12918,9 +12920,11 @@ end;
 
 procedure TPdfCanvas.SetHorizontalScaling(hScaling: single);
 begin
-  if fPage.HorizontalScaling = hScaling then
+  if fPage.fHorizontalScaling = hScaling then
     exit;
-  fPage.SetHorizontalScaling(hScaling);
+  // the value given, not the one TPdfPage.HorizontalScaling clamps to
+  // 10..300: TextWidth measures with it and the next call compares with it
+  fPage.fHorizontalScaling := hScaling;
   if fContents <> nil then
     fContents.Writer.Add(hScaling).Add(' Tz'#10);
 end;

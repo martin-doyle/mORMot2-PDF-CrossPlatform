@@ -316,7 +316,7 @@ C.EndText;
 ```pascal
 C.SetCharSpace(value: single);       // inter-character spacing
 C.SetWordSpace(value: single);       // inter-word spacing
-C.SetHorizontalScaling(value: single); // 100 = normal
+C.SetHorizontalScaling(value: single); // 100 = normal; not clamped to 10..300 as the page property is
 C.SetLeading(value: single);         // line spacing
 C.SetTextRenderingMode(trFill);      // fill/stroke/clip modes (TTextRenderingMode)
 C.SetTextRise(rise: single);         // superscript (> 0) / subscript (< 0) offset

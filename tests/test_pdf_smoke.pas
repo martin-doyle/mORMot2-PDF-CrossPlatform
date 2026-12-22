@@ -154,6 +154,8 @@ type
     procedure TestWinAnsiToUnicodeBlocks;
     /// an outline entry refused before the first page leaves the document sound
     procedure TestOutlineBeforePage;
+    /// a Tz outside 10..300 is measured as written, and not skipped after
+    procedure TestHorizontalScalingAsWritten;
     /// a destination's unset (negative) Left or Top is written as null
     procedure TestDestinationNull;
     /// AddTrueTypeFont keeps the fallback font it sorts past
@@ -3685,6 +3687,44 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestHorizontalScalingAsWritten;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  p500, p300: PtrInt;
+  plain, wide: single;
+begin
+  { the cache held the value TPdfPage clamps to 10..300, the stream the
+    caller's: text was measured at 300% while drawn at 500%, and a following
+    SetHorizontalScaling(300) found the cache equal and wrote no Tz }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      UseSansFont(PDF);
+      plain := PDF.Canvas.TextWidth('ABC');
+      PDF.Canvas.SetHorizontalScaling(500);
+      wide := PDF.Canvas.TextWidth('ABC');
+      PDF.Canvas.SetHorizontalScaling(300);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  CheckSame(wide, plain * 5, 0.01, 'measured at the 500% written');
+  p500 := PosEx(RawByteString('500 Tz'), s);
+  p300 := 0;
+  if p500 > 0 then
+    p300 := PosEx(RawByteString('300 Tz'), s, p500);
+  Check(p300 > 0, 'the 300 Tz after the 500 Tz is written');
 end;
 
 // the content of the /OpenAction array of a destination of type Kind with
