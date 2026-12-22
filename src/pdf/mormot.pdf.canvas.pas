@@ -172,7 +172,7 @@ type
     /// TextWidthFrac for UTF-8 text, see TextOutUtf8
     function TextWidthUtf8(const AText: RawUtf8): single;
     /// height of AText in canvas pixels, measured with the PDF font metrics
-    // - matches where TextOut/TextOutFrac put the baseline, i.e. Font.Size
+    // - matches where TextOut/TextOutFrac put the baseline, i.e. abs(Font.Size)
     // below the requested top, plus the descender of the current face
     function TextHeightFrac(const AText: string): single;
     /// integer TextExtent, rounded from TextWidthFrac/TextHeightFrac
@@ -738,7 +738,8 @@ begin
   SyncFont;
   // TPdfCanvas.TextOutW handles the Unicode to WinAnsi/CID mapping
   fPdfCanvas.TextOutW((X + fScale.OriginX) * fScale.ScaleX,
-    PageHeightPt - (Y + Font.Size + fScale.OriginY) * fScale.ScaleY, pointer(AText));
+    PageHeightPt - (Y + abs(Font.Size) + fScale.OriginY) * fScale.ScaleY,
+    pointer(AText)); // abs: SyncFont's size; negative for a positive Height
 end;
 
 procedure TPdfVclCanvas.TextOutFrac(X, Y: single; const AText: string);
@@ -792,8 +793,8 @@ begin
     result := inherited TextExtent(AText).cy; // see TextWidthFrac
     exit;
   end;
-  { TextOutFrac puts the baseline Font.Size below the requested top, so the box
-    of that text is Font.Size plus the descender of the face - the ascender is
+  { TextOutFrac puts the baseline abs(Font.Size) below the requested top, so the
+    box of that text is that plus the descender of the face - the ascender is
     not added, it is already covered by the (larger) Font.Size offset }
   descent := abs(fMeasurer.Current.Descent) / 1000 * abs(Font.Size);
   result := abs(Font.Size) + descent / fScale.ScaleX;

@@ -794,8 +794,9 @@ VC.RectangleFrac(X, Y, X + VC.TextWidthFrac(S), Y + VC.TextHeightFrac(S));
 - widths come from the base-14 AFM tables when `StandardFontsReplace` is set and
   the name is Helvetica/Times/Courier (or an alias), from the platform backend
   otherwise — the resolution order of `TPdfCanvas.SetFont`
-- `TextHeightFrac` is `Font.Size + Descent` of the face, because `TextOut` puts
-  the baseline `Font.Size` below the requested top; a box of that height encloses
+- `TextHeightFrac` is `abs(Font.Size) + Descent` of the face, because `TextOut`
+  puts the baseline `abs(Font.Size)` below the requested top (a Size set from
+  a cell height is negative); a box of that height encloses
   the glyphs including descenders
 - a code point outside WinAnsi has the `hmtx` advance of its glyph, as `/W`
   draws it (the face's cmap, `TPdfTtf.CreateCmap`, and

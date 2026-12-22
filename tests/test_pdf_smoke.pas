@@ -63,6 +63,8 @@ type
     procedure TestVclCanvasClearPenBrush;
     /// FillRect leaves the caller's pen and brush styles as they were
     procedure TestVclCanvasFillRectKeepsStyles;
+    /// text in a font of negative Size (a positive Height) sits as with the positive one
+    procedure TestVclCanvasNegativeFontSize;
     /// a dashed or dotted pen draws its pattern, a solid one after it none
     procedure TestVclCanvasPenStyles;
     {$ifndef NO_USE_PDFSECURITY}
@@ -5941,6 +5943,49 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasNegativeFontSize;
+
+  function TextPos(Size: integer): RawUtf8;
+  var
+    PDF: TPdfDocumentVcl;
+    Stream: TMemoryStream;
+    raw: RawByteString;
+    i: PtrInt;
+  begin
+    result := '';
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.StandardFontsReplace := true;
+        PDF.ScreenLogPixels := 96; // 0.75 pt a pixel, whatever the screen
+        PDF.AddPage;
+        PDF.VclCanvas.Font.Name := 'Helvetica';
+        PDF.VclCanvas.Font.Size := Size;
+        PDF.VclCanvas.TextOut(40, 320, 'Text');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      raw := StreamToRaw(Stream);
+      i := PosEx(' Td', raw);
+      if i = 0 then
+        exit;
+      result := copy(raw, i - 20, 23);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+var
+  pos: RawUtf8;
+begin
+  pos := TextPos(12);
+  Check(PosEx(' 593 Td', pos) > 0, 'baseline 842 - (320 + 12) * 0.75');
+  CheckEqual(TextPos(-12), pos, 'Size -12 as 12');
 end;
 
 procedure TPdfSmokeTests.TestVclCanvasPenStyles;

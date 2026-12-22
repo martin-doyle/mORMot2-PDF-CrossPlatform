@@ -833,6 +833,10 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (TCanvas bridge):** text in a font of negative `Size` - set so,
+  or from a positive `Font.Height` - was drawn with its baseline the size
+  above the requested top instead of below it, twice the size too high.
+  The golden file `canvas_bridge_shapes` moves its three texts down
 - **Fixed (TCanvas bridge):** a pen of style `psDash`, `psDot`,
   `psDashDot` or `psDashDotDot` drew a solid line; it draws the dash
   pattern the EMF path uses for these styles now. Drawings with solid pens
