@@ -1998,10 +1998,15 @@ begin
       libharfbuzz, none on Windows under NO_USE_UNISCRIBE }
     if FontShaper <> nil then
       Check((Pos(RawByteString('> <FE'), s) > 0) or
-            (Pos(RawByteString('> <E'), s) > 0), 'the Arabic text is shaped');
+            (Pos(RawByteString('> <E'), s) > 0), 'the Arabic text is shaped')
+    else
+      Check(true, 'SKIP: no text shaper, the Arabic text not checked');
     { the WinAnsi peers of the CJK and Arabic faces show no character, and
       were written without /FirstChar, /LastChar and /Widths - PAC 2024
-      stopped on them ("'FirstChar' not defined in TrueType font") }
+      stopped on them ("'FirstChar' not defined in TrueType font") - the
+      counts below are of dictionaries found, so these must be there }
+    Check(CountOccurrences('/Subtype/TrueType', s) > 0, 'a simple TrueType font');
+    Check(CountOccurrences('/Subtype/CIDFontType2', s) > 0, 'a CIDFontType2');
     CheckEqual(FontsWithout(s, '/Subtype/TrueType', '/FirstChar'), 0,
       'every simple TrueType font has FirstChar, LastChar and Widths');
     { PDF/UA-1 7.21.3.2 wants the map written even though Identity is the
