@@ -9347,6 +9347,7 @@ begin
     NeedFileFormat(pdf15);
     dic := TPdfDictionary.Create(fXRef);
     dicD := TPdfDictionary.Create(fXRef);
+    dicD.AddItemText('Name', 'Default'); // required by PDF/A-2 and A-3 6.9
     dicD.AddItem('BaseState', 'ON');  // must be ON in default configuration
     dicD.AddItem('OFF', TPdfArray.Create(fXRef));
     dicD.AddItem('Order', TPdfArray.Create(fXRef));

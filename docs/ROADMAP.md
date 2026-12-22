@@ -704,6 +704,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** with `UseOptionalContent`, the default optional-content
+  configuration `/D` had no `/Name`, which PDF/A-2 and A-3 require (6.9);
+  it is named `Default` now
 - **Fixed:** streamed page by page (`SaveToStreamDirectBegin`), a file
   attached after a page flush was missing from the catalog's `/AF` array
   (PDF/A-3 6.8) when an earlier file had been attached before that flush:

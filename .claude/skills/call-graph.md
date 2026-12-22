@@ -745,6 +745,7 @@ TPdfCanvas.DrawXObject(X, Y, W, H, 'SynImg0')
 ```
 TPdfDocument.UseOptionalContent := true
 │  /OCProperties in the catalog (NewDoc), FileFormat >= pdf15
+│  its default configuration /D named 'Default' (PDF/A-2 and A-3 6.9)
 │
 TPdfDocument.CreateOptionalContentGroup(Parent, 'Layer Name', Visible)
 │  creates TPdfOptionalContentGroup (PDF /OCG dictionary), listed in /OCGs

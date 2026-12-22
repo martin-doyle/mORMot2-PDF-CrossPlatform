@@ -38,6 +38,9 @@ type
     /// streamed page by page: an attachment added after a page flush is in
     // the catalog's /AF array too
     procedure TestAttachmentAfterFlushInAF;
+    /// with layers, the default optional-content configuration /D is
+    // named (PDF/A-2 and A-3 6.9)
+    procedure TestOptionalContentConfigName;
     procedure TestXmpExtensionSchemas;
     procedure TestFacturXMetadata;
     procedure TestPdfA3UToUnicodeForEveryFont;
@@ -275,6 +278,48 @@ begin
     'Params/Size counts the bytes read from the file');
   Check(Pos(RawByteString('/AFRelationship/Source'), s) > 0,
     'the file overload takes a relationship');
+end;
+
+procedure TPdfATests.TestOptionalContentConfigName;
+var
+  level: TPdfALevel;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  i, b, e: integer;
+begin
+  for level := pdfa2B to pdfa3B do
+    if level in [pdfa2B, pdfa3B] then
+    begin
+      Stream := TMemoryStream.Create;
+      try
+        PDF := TPdfDocument.Create(false, 0, level);
+        try
+          PDF.CompressionMethod := cmNone;
+          PDF.UseOptionalContent := true;
+          PDF.Info.Title := 'PDF/A test';
+          PDF.AddPage;
+          PDF.CreateOptionalContentGroup(nil, 'Layer', true);
+          PDF.SaveToStream(Stream);
+        finally
+          PDF.Free;
+        end;
+        SetLength(s, Stream.Size);
+        Stream.Position := 0;
+        Stream.Read(pointer(s)^, Stream.Size);
+      finally
+        Stream.Free;
+      end;
+      // the /D dictionary of /OCProperties: from its '<<' to its '>>'
+      i := PosEx('/BaseState', s);
+      b := i;
+      while (b > 1) and not ((s[b] = '<') and (s[b - 1] = '<')) do
+        dec(b);
+      e := PosEx('>>', s, i + 1);
+      Check((i > 0) and (b > 1) and (e > i), 'the /D dictionary');
+      Check(PosEx('/Name', copy(s, b, e - b)) > 0,
+        'the default configuration is named (PDF/A-2 and A-3 6.9)');
+    end;
 end;
 
 procedure TPdfATests.TestXmpExtensionSchemas;
