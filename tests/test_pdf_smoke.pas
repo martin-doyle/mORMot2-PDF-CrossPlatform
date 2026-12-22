@@ -69,6 +69,9 @@ type
     procedure TestHyperLinkUriAscii;
     /// the name of a Do operator is escaped as the /XObject key it names
     procedure TestXObjectNameEscaped;
+    /// an outline /Count counts the entries visible below: none of a closed
+    // entry, which is negative, the number it would show opened
+    procedure TestOutlineCountVisible;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
     procedure TestTaggedStreamedMetadata;
@@ -2984,17 +2987,60 @@ begin
       end;
       Check(raised, 'an outline position before the first page is refused');
       PDF.AddPage;
-      PDF.CreateOutline('Top', 1, 700);
+      PDF.CreateOutline('Top', 1, 700).Opened := true;
+      PDF.CreateOutline('Sub', 2, 600);
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
     end;
     s := StreamToRaw(Stream);
-    CheckEqual(OutlinesDictionary(s), '/Count 1',
-      'the outlines count one entry, not the refused one');
+    CheckEqual(OutlinesDictionary(s), '/Count 2',
+      'the outlines count Top and Sub, not the refused one');
   finally
     Stream.Free;
   end;
+end;
+
+// Top > Sub > SubSub and Next, all closed but Top when TopOpened
+function OutlineTreePdf(TopOpened: boolean): RawByteString;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create({AUseOutlines=}true);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.CreateOutline('Top', 1, 700).Opened := TopOpened;
+      PDF.CreateOutline('Sub', 2, 600);
+      PDF.CreateOutline('SubSub', 3, 500);
+      PDF.CreateOutline('Next', 1, 400);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestOutlineCountVisible;
+var
+  s: RawByteString;
+begin
+  // ISO 32000-1 Table 152 and 153
+  s := OutlineTreePdf(false);
+  CheckEqual(OutlinesDictionary(s), '', 'none open: no /Count in the root');
+  Check(PosEx('/Count -1/Title(Top)', s) > 0, 'Top would show Sub');
+  Check(PosEx('/Count -1/Title(Sub)', s) > 0, 'Sub would show SubSub');
+  Check(PosEx('/Count 0/Title(SubSub)', s) > 0, 'no descendant');
+  s := OutlineTreePdf(true);
+  CheckEqual(OutlinesDictionary(s), '/Count 3', 'Top open: Sub shown too');
+  Check(PosEx('/Count 1/Title(Top)', s) > 0, 'Top shows Sub');
+  Check(PosEx('/Count -1/Title(Sub)', s) > 0, 'Sub still closed');
 end;
 
 procedure TPdfSmokeTests.TestAddFontKeepsFallback;

@@ -192,7 +192,8 @@ Doc.SaveToStream(Stream, ForceModDate)     // save with explicit modification da
 // Bookmarks
 Doc.CreateBookMark(TopY, 'name')           // /XYZ destination, TopY in PDF points from the page bottom;
                                            // the name must be unique and not empty
-Doc.CreateOutline(Title, Level, TopY)      // Level 1=H1, 2=H2 etc. (0 = root); nil without UseOutlines
+Doc.CreateOutline(Title, Level, TopY)      // Level 1=H1, 2=H2 etc. (0 = root); nil without UseOutlines;
+                                           // closed unless .Opened := true, read when saved
 
 // Links & annotations
 Doc.CreateLink(Rect, 'bookmark')           // internal link; the bookmark may be created later

@@ -704,6 +704,11 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** the outline `/Count` counted every descendant, those under
+  a closed entry too: the root of `markdown_demo` said 26 for two closed
+  entries. It counts the entries a reader shows now (ISO 32000-1 Table
+  152, 153), a closed entry minus the number it would show opened, and
+  the root none while no entry is open
 - **Fixed:** an XObject name with a space, a delimiter or another
   character a name escapes - `AddXObject('Company Logo', ...)` - was
   escaped in the `/XObject` resources but written bare in the `Do`

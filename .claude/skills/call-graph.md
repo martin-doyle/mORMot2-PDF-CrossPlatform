@@ -776,7 +776,10 @@ TGDIPages.DrawHeading(1, 'Title')  → THeadingInfo in fHeadings
     TPdfDocument.CreateOutline('Title', 1, Y_pdf)
     │  nothing without UseOutlines
     │  creates a TPdfOutlineEntry below the last one of a lower level
-    └─ linked into the /Outlines tree at SaveToStream
+    └─ linked into the /Outlines tree at SaveToStream; /Count from the
+       entries a reader shows (OutlineVisible, Table 152/153): an open
+       entry's count, minus it for a closed one (entries start closed);
+       the root's only while an entry is open (OutlineAnyOpen)
 
 // From application (manual):
 TPdfDocument.CreateBookMark(Y_pdf, 'anchor')

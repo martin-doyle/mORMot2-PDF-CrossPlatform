@@ -3284,7 +3284,6 @@ type
     fDoc: TPdfDocument;
     fTitle: string;
     fOpened: boolean;
-    fCount: integer;
     fReference: TObject;
     fLevel: integer;
   protected
@@ -8783,18 +8782,8 @@ begin
 end;
 
 function TPdfOutlineEntry.AddChild(TopPosition: integer): TPdfOutlineEntry;
-var
-  TmpEntry: TPdfOutlineEntry;
 begin
   result := TPdfOutlineEntry.Create(self, TopPosition); // may raise
-  // increment total Count variable
-  inc(fCount);
-  TmpEntry := Parent;
-  while TmpEntry <> nil do
-  begin
-    TmpEntry.fCount := TmpEntry.fCount + 1;
-    TmpEntry := TmpEntry.Parent;
-  end;
   if fFirst = nil then
     fFirst := result;
   if fLast <> nil then
@@ -8803,13 +8792,45 @@ begin
   fLast := result;
 end;
 
+// the entries below Entry a reader shows (ISO 32000-1 Table 153): each child,
+// and what an open child shows in turn - read at saving, as Opened may
+// change after the entries were added
+function OutlineVisible(Entry: TPdfOutlineEntry): integer;
+begin
+  result := 0;
+  Entry := Entry.First;
+  while Entry <> nil do
+  begin
+    inc(result);
+    if Entry.Opened then
+      inc(result, OutlineVisible(Entry));
+    Entry := Entry.Next;
+  end;
+end;
+
+// true if an entry below Entry is open
+function OutlineAnyOpen(Entry: TPdfOutlineEntry): boolean;
+begin
+  result := true;
+  Entry := Entry.First;
+  while Entry <> nil do
+  begin
+    if Entry.Opened or
+       OutlineAnyOpen(Entry) then
+      exit;
+    Entry := Entry.Next;
+  end;
+  result := false;
+end;
+
 procedure TPdfOutlineEntry.Save;
 begin
   Data.AddItem('Parent', fParent.Data);
+  // a closed entry: minus the number it would show opened
   if Opened then
-    Data.AddItem('Count', fCount)
+    Data.AddItem('Count', OutlineVisible(self))
   else
-    Data.AddItem('Count', -fCount);
+    Data.AddItem('Count', -OutlineVisible(self));
   Data.AddItemTextString('Title', fTitle);
   if fDest <> nil then
     Data.AddItem('Dest', fDest.GetValue);
@@ -8845,7 +8866,9 @@ end;
 
 procedure TPdfOutlineRoot.Save;
 begin
-  Data.AddItem('Count', fCount);
+  // Table 152: omitted while no entry is open
+  if OutlineAnyOpen(self) then
+    Data.AddItem('Count', OutlineVisible(self));
   if fFirst <> nil then
   begin
     Data.AddItem('First', fFirst.Data);
