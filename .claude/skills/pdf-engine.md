@@ -1054,9 +1054,8 @@ surrogate raises `EPdfInvalidOperation` in `TPdfEncryption.Create`, for
 every level: on Unicode Delphi `StringToUtf8` stops at it or joins it with
 the next character, so the password would be cut, down to an empty one.
 `TestEncryptionAES256` checks
-`Hash2B` against vectors of pypdf, recovers the file key from `/UE` and
-`/OE` with both passwords, and decrypts with it; checked once with pypdf
-too: an empty user password, one beyond ASCII, one beyond 127 bytes.
+`Hash2B` against fixed Algorithm 2.B vectors, recovers the file key from
+`/UE` and `/OE` with both passwords, and decrypts with it.
 With encryption no object stream is written (`ToCrossReference`), the xref
 stream stays in clear.
 

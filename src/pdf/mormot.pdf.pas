@@ -3468,9 +3468,9 @@ type
     constructor CreatePixels(aDoc: TPdfDocument; const aPixels: TPdfImagePixels;
       DontAddToFXref: boolean);
     /// create the image from JPEG content, written as it is
-    // - the image is declared /DeviceRGB: for a grayscale JPEG, use
-    // CreateJpegDirect, which reads the color space from the data
-    // - raises EPdfInvalidValue for no data or no size
+    // - the color space comes from the data: /DeviceGray for one component,
+    // /DeviceRGB otherwise; /Width and /Height are aWidth and aHeight
+    // - raises EPdfInvalidValue for no data, no size or a CMYK JPEG
     constructor CreateJpeg(aDoc: TPdfDocument; aJpeg: pointer; aJpegLen: PtrInt;
       aWidth, aHeight: integer; DontAddToFXref: boolean);
     /// create an image from a supplied JPEG file name
@@ -14951,7 +14951,7 @@ begin
   stdcf := TPdfDictionary.Create(aDoc.fXRef);
   stdcf.AddItem('AuthEvent', 'DocOpen');
   stdcf.AddItem('CFM', 'AESV3');
-  stdcf.AddItem('Length', 32); // bytes, as Acrobat and qpdf write it
+  stdcf.AddItem('Length', 32); // the AESV3 key length in bytes
   cf := TPdfDictionary.Create(aDoc.fXRef);
   cf.AddItem('StdCF', stdcf);
   aDoc.fEncryptionObject.AddItem('Filter', 'Standard');

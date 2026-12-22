@@ -3574,7 +3574,7 @@ end;
 
 procedure TPdfSmokeTests.TestEncryptionAES256;
 const
-  // Algorithm 2.B of pypdf 6.21 (AlgV5.calculate_hash) for salt 1..8:
+  // Algorithm 2.B (ISO 32000-2 7.6.4.3.4) for salt 1..8:
   // 'user' alone, 'owner' with the user key 100..147
   USERHASH: THash256 = (
     $17, $42, $4B, $40, $EA, $D3, $66, $F7, $DD, $EF, $0F, $F0, $73, $60, $8A,
