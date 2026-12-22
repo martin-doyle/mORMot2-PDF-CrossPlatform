@@ -90,6 +90,8 @@ type
     procedure CidPastCharStrings;
     /// a CFF FontSet of more than one font: no font program
     procedure CffFontSet;
+    /// a PostScript name past 127 bytes: /FontName and /BaseFont cut there
+    procedure LongPostScriptName;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -2831,6 +2833,47 @@ begin
     exit;
   t := copy(t, 1, 4) + names + copy(t, 5 + length(names), MaxInt);
   Check(Parse(t, info) = pcInvalid, 'a FontSet of two names');
+end;
+
+// the name after Key in s, up to the next delimiter
+function NameAfter(const s, Key: RawUtf8): RawUtf8;
+var
+  p, e: PtrInt;
+begin
+  result := '';
+  p := PosEx(Key, s);
+  if p = 0 then
+    exit;
+  inc(p, length(Key));
+  e := p;
+  while (e <= length(s)) and
+        not (s[e] in ['/', ' ', '>', '<', '[', ']', '(', ')', #10, #13]) do
+    inc(e);
+  result := copy(s, p, e - p);
+end;
+
+procedure TPdfCffTests.LongPostScriptName;
+var
+  long: RawByteString;
+  s, fontname: RawUtf8;
+  i: integer;
+begin
+  SetLength(long, 130);
+  for i := 1 to 130 do
+    long[i] := 'A';
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+      CffTable(false, FAKE_GLYPHS, ''), '', long), ALIAS_TEXT);
+  finally
+    FakeEmbedded := false;
+  end;
+  // the name limit of ISO 32000-1 annex C, which PDF/A takes over - with a
+  // subset tag where a subsetter is loaded
+  fontname := NameAfter(s, '/FontName/');
+  CheckEqual(length(fontname), 127, '/FontName cut at 127 bytes');
+  Check(NameAfter(s, '/BaseFont/') = fontname, '/BaseFont the same');
+  Check(PosEx(copy(long, 1, 128), s) = 0, 'no name past 127 bytes');
 end;
 
 end.

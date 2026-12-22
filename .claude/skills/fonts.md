@@ -216,7 +216,9 @@ and the rejections on tables built in code.
   subset tag (tables 117, 122): the CIDFontName of a bare CFF
   (`TPdfCffInfo.FontName`), the PostScript name (name ID 6,
   `SfntPostScriptName`) of an OpenType font file, which may differ from its
-  CFF name. A space in a name is `#20` (7.3.5, `ESCAPENAME`)
+  CFF name. A space in a name is `#20` (7.3.5, `ESCAPENAME`); the name with
+  its tag is cut at 127 bytes, the limit of ISO 32000-1 annex C
+  (`LongPostScriptName`)
 - **Not conforming, left as before:** a CFF face the reader refuses
   (malformed, CFF2) is embedded as an OpenType font file with glyph-index
   codes. No name-keyed-to-CID-keyed rewriter (cairo and LuaTeX have one)

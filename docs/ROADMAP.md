@@ -772,6 +772,8 @@ v0.10.0 (2026-09-30).
   first font, its program written as a CFF font of one; the CFF reader
   refuses it now, so the face is handled as any CFF face it refuses
   (fonts.md, "Not conforming")
+- **Fixed:** a PostScript or CFF name longer than 127 bytes went into
+  `/FontName` and `/BaseFont` whole; it is cut at 127 bytes with its tag
 - **Fixed:** saving a tagged document took time quadratic in its size: the
   `/ParentTree` searched every struct element for each marked-content slot,
   and each array of the struct tree searched itself before every append.

@@ -8607,6 +8607,8 @@ begin
             begin
               if sub <> nil then
                 prog.FontName := sub^.Tag + prog.FontName;
+              if length(prog.FontName) > 127 then
+                SetLength(prog.FontName, 127); // the name limit (ISO 32000-1 C)
               TPdfName(fFontDescriptor.ValueByName('FontName')).Value :=
                 prog.FontName;
               TPdfName(Data.ValueByName('BaseFont')).Value := prog.FontName;
