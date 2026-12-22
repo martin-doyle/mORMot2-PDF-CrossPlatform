@@ -103,6 +103,9 @@ type
     /// a line right after EndPath starts with its own m: the m of the path
     // went with the path, not to the page
     procedure MetaFileLineAfterPathBracket;
+    /// Polyline, Polygon, PolyBezier, PolyPolyline, PolyPolygon and SetPixelV
+    // keep the current position: a LineTo after them starts at the MoveTo
+    procedure MetaFileCurrentPositionAfterPoly;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -2632,6 +2635,121 @@ begin
   end;
 end;
 
+// MoveToEx(10,10), a record of Kind (0 Polyline, 1 Polygon, 2 PolyBezier,
+// 3 PolyPolyline, 4 PolyPolygon, 5 SetPixelV, 6 Polyline beyond 16 bits),
+// then LineTo(10,50); Records32 counts the EMR_POLYLINE records
+function PositionAfterPolyEmf(Kind: integer; out Records32: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pts: array[0..3] of Windows.TPoint;
+  counts: array[0..1] of DWORD;
+begin
+  pts[0].X := 100;
+  pts[0].Y := 100;
+  pts[1].X := 150;
+  pts[1].Y := 50;
+  pts[2].X := 200;
+  pts[2].Y := 150;
+  pts[3].X := 250;
+  pts[3].Y := 100;
+  counts[0] := 2;
+  counts[1] := 2;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      MoveToEx(mc.Handle, 10, 10, nil);
+      case Kind of
+        0:
+          Polyline(mc.Handle, PPoint(@pts)^, 4);
+        1:
+          Polygon(mc.Handle, PPoint(@pts)^, 4);
+        2:
+          PolyBezier(mc.Handle, PPoint(@pts)^, 4);
+        3:
+          PolyPolyline(mc.Handle, PPoint(@pts)^, PDWORD(@counts)^, 2);
+        4:
+          PolyPolygon(mc.Handle, PPoint(@pts)^, PInteger(@counts)^, 2);
+        5:
+          SetPixelV(mc.Handle, 30, 30, 0);
+        6:
+          begin
+            pts[3].X := 40000; // a coordinate beyond 16 bits
+            Polyline(mc.Handle, PPoint(@pts)^, 4);
+          end;
+      end;
+      LineTo(mc.Handle, 10, 50);
+    finally
+      mc.Free;
+    end;
+    Records32 := length(EmfRecords(EmfBytes(mf), EMR_POLYLINE));
+    result := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+end;
+
+// the first two operands of the line of Txt that ends at the #10 at P
+procedure LineOperands(const Txt: RawUtf8; P: PtrInt; out X, Y: double);
+var
+  r: PtrInt;
+  line: RawUtf8;
+begin
+  r := P;
+  while (r > 1) and
+        (Txt[r - 1] <> #10) do
+    dec(r);
+  line := copy(Txt, r, P - r);
+  X := GetExtended(pointer(GetCsvItem(pointer(line), 0, ' ')));
+  Y := GetExtended(pointer(GetCsvItem(pointer(line), 1, ' ')));
+end;
+
+procedure TPdfImageGoldenTests.MetaFileCurrentPositionAfterPoly;
+const
+  WHAT: array[0..6] of RawUtf8 = (
+    'Polyline', 'Polygon', 'PolyBezier', 'PolyPolyline', 'PolyPolygon',
+    'SetPixelV', 'Polyline of 32-bit points');
+var
+  k, n32: integer;
+  txt: RawUtf8;
+  p, q: PtrInt;
+  mx, my, lx, ly: double;
+begin
+  for k := 0 to high(WHAT) do
+  begin
+    txt := PositionAfterPolyEmf(k, n32);
+    Check(txt <> '', Utf8ToString(WHAT[k]));
+    if k = 6 then
+      CheckEqual(n32, 1, 'recorded as EMR_POLYLINE');
+    // the LineTo is the last l; the line before it is its own m
+    p := 0;
+    q := PosEx(' l'#10, txt);
+    while q > 0 do
+    begin
+      p := q;
+      q := PosEx(' l'#10, txt, q + 1);
+    end;
+    Check(p > 0, Utf8ToString(WHAT[k]));
+    if p = 0 then
+      continue;
+    LineOperands(txt, p + 2, lx, ly);
+    while (p > 1) and
+          (txt[p - 1] <> #10) do
+      dec(p);
+    dec(p); // the #10 ending the line before
+    Check((txt[p - 1] = 'm') and
+          (txt[p - 2] = ' '), Utf8ToString(WHAT[k]));
+    LineOperands(txt, p, mx, my);
+    // from (10,10) to (10,50) px: x 7.5 pt, 30 pt between both y
+    CheckSame(mx, 7.5, 0.01, Utf8ToString(WHAT[k]));
+    CheckSame(my - ly, 30, 0.01, Utf8ToString(WHAT[k]));
+  end;
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
 var
   k: integer;
@@ -5044,6 +5162,14 @@ var
   i: integer;
 begin
   for i := 1 to 8 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileCurrentPositionAfterPoly;
+var
+  i: integer;
+begin
+  for i := 1 to 36 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

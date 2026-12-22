@@ -2509,10 +2509,11 @@ begin
           E.fCanvas.MoveToI(PEMRPolyLine(R)^.aptl[0].x, PEMRPolyLine(R)^.aptl[0].Y);
           for i := 1 to PEMRPolyLine(R)^.cptl - 1 do
             E.fCanvas.LineToI(PEMRPolyLine(R)^.aptl[i].x, PEMRPolyLine(R)^.aptl[i].Y);
-          if PEMRPolyLine(R)^.cptl > 0 then
-            st^.position := PEMRPolyLine(R)^.aptl[PEMRPolyLine(R)^.cptl - 1]
-          else
-            st^.position := PEMRPolyLine(R)^.aptl[0];
+          if E.fPathRecording then // see PolyPoly
+            if PEMRPolyLine(R)^.cptl > 0 then
+              st^.position := PEMRPolyLine(R)^.aptl[PEMRPolyLine(R)^.cptl - 1]
+            else
+              st^.position := PEMRPolyLine(R)^.aptl[0];
         end
         else
         begin
@@ -2522,10 +2523,13 @@ begin
             for i := 1 to PEMRPolyLine16(R)^.cpts - 1 do
               E.fCanvas.LineToI(
                 PEMRPolyLine16(R)^.apts[i].x, PEMRPolyLine16(R)^.apts[i].Y);
-            st^.position.X := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].x;
-            st^.position.Y := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].Y;
+            if E.fPathRecording then
+            begin
+              st^.position.X := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].x;
+              st^.position.Y := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].Y;
+            end;
           end
-          else
+          else if E.fPathRecording then
           begin
             st^.position.X := PEMRPolyLine16(R)^.apts[0].x;
             st^.position.Y := PEMRPolyLine16(R)^.apts[0].Y;
@@ -2562,10 +2566,11 @@ begin
             PEMRPolyBezier(R)^.aptl[i * 3 + 2].Y,
             PEMRPolyBezier(R)^.aptl[i * 3 + 3].X,
             PEMRPolyBezier(R)^.aptl[i * 3 + 3].Y);
-        if PEMRPolyBezier(R)^.cptl > 0 then
-          st^.position := PEMRPolyBezier(R)^.aptl[PEMRPolyBezier(R)^.cptl - 1]
-        else
-          st^.position := PEMRPolyBezier(R)^.aptl[0];
+        if E.fPathRecording then
+          if PEMRPolyBezier(R)^.cptl > 0 then
+            st^.position := PEMRPolyBezier(R)^.aptl[PEMRPolyBezier(R)^.cptl - 1]
+          else
+            st^.position := PEMRPolyBezier(R)^.aptl[0];
         st^.Moved := false;
         if not E.fCanvas.fNewPath then
           if not st^.pen.null then
@@ -2589,10 +2594,13 @@ begin
               PEMRPolyBezier16(R)^.apts[i * 3 + 2].Y,
               PEMRPolyBezier16(R)^.apts[i * 3 + 3].X,
               PEMRPolyBezier16(R)^.apts[i * 3 + 3].Y);
-          st^.position.X := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].x;
-          st^.position.Y := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].Y;
+          if E.fPathRecording then
+          begin
+            st^.position.X := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].x;
+            st^.position.Y := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].Y;
+          end;
         end
-        else
+        else if E.fPathRecording then
         begin
           st^.position.X := PEMRPolyBezier16(R)^.apts[0].x;
           st^.position.Y := PEMRPolyBezier16(R)^.apts[0].Y;
@@ -3007,10 +3015,8 @@ begin
         end;
         if PEMRSetPixelV(R)^.crColor <> cardinal(st^.pen.color) then
           E.fCanvas.SetRGBStrokeColor(PEMRSetPixelV(R)^.crColor);
-        // draw point
-        st^.position := TPoint(Point(PEMRSetPixelV(R)^.ptlPixel.X, PEMRSetPixelV(R)
-          ^.ptlPixel.Y));
-        E.fCanvas.PointI(st^.position.X, st^.position.Y);
+        // draw point - the current position stays
+        E.fCanvas.PointI(PEMRSetPixelV(R)^.ptlPixel.X, PEMRSetPixelV(R)^.ptlPixel.Y);
         E.fCanvas.Stroke;
         st^.Moved := false;
         // rollback pixel size and color
@@ -3281,6 +3287,9 @@ begin
   end;
 end;
 
+// Polyline, Polygon, PolyBezier, PolyPolyline and PolyPolygon leave the GDI
+// current position as it was; within a path they still set it to their last
+// vertex: a LineTo there writes no m and goes on where the PDF path ended
 procedure TPdfEnum.PolyPoly(data: PEMRPolyPolygon; iType: integer);
 var
   i, j, o, f: DWord;
@@ -3307,8 +3316,8 @@ begin
           for j := 2 to data^.aPolyCounts[i - 1] do
           begin
             fCanvas.LineToI(a[o].x, a[o].Y);
-            fDC[fDCIndex].position := Point(a[o].x,
-              a[o].Y);
+            if fPathRecording then
+              fDC[fDCIndex].position := Point(a[o].x, a[o].Y);
             inc(o);
           end;
           if iType = EMR_POLYPOLYGON then // a polyline stays open
@@ -3331,8 +3340,8 @@ begin
           for j := 2 to data16^.aPolyCounts[i - 1] do
           begin
             fCanvas.LineToI(a16[o].x, a16[o].Y);
-            fDC[fDCIndex].position := Point(a16[o].x,
-              a16[o].Y);
+            if fPathRecording then
+              fDC[fDCIndex].position := Point(a16[o].x, a16[o].Y);
             inc(o);
           end;
           if iType = EMR_POLYPOLYGON16 then
