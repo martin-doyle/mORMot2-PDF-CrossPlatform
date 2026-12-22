@@ -111,7 +111,8 @@ name-keyed: read the face with `PdfFaceCffInfo`.
 `PdfCffParse` (`mormot.pdf`) reads a bare `CFF ` table bounded - every INDEX
 offset, the Top DICT operands, the charset formats 0/1/2 - and refuses
 (`pcInvalid`) rather than guesses: duplicate CIDs, a predefined charset in a
-CIDFont (TN #5176 13), a ROS string that is a CFF standard string (no real
+CIDFont (TN #5176 13), a FontSet of more than one font (one name, one Top
+DICT: `CffFontSet`), a ROS string that is a CFF standard string (no real
 face does that; the 391 names are not carried), CFF2 (variable OpenType:
 no PDF 1.x font program). `PdfFaceCffInfo` reads the table raw through
 `GetFontData` - `GetTtfData` swaps 16-bit words. A name-keyed face (a Latin

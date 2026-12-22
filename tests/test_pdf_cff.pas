@@ -88,6 +88,8 @@ type
     /// a CID-keyed face with fewer charstrings than glyphs: a cmap glyph
     // past them is missing, not drawn as CID 0
     procedure CidPastCharStrings;
+    /// a CFF FontSet of more than one font: no font program
+    procedure CffFontSet;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -2811,6 +2813,24 @@ begin
   Check(raised or
         ((PosEx('<0000008', s) = 0) and // the first character, CID 0
          (PosEx('/W [0[', s) = 0)), 'PDF/A: no CID 0 drawn or measured');
+end;
+
+procedure TPdfCffTests.CffFontSet;
+var
+  t: RawByteString;
+  names: RawByteString;
+  info: TPdfCffInfo;
+begin
+  t := CffTable(false, FAKE_GLYPHS, '');
+  Check(Parse(t, info) = pcNameKeyed, 'one font');
+  // the Name INDEX of one name 'Test' replaced by two names of the same
+  // size, the offsets after it unchanged
+  names := IndexOf(['Te', 's']);
+  if CheckFailed(copy(t, 5, length(names)) = IndexOf(['Test']),
+       'the Name INDEX found') then
+    exit;
+  t := copy(t, 1, 4) + names + copy(t, 5 + length(names), MaxInt);
+  Check(Parse(t, info) = pcInvalid, 'a FontSet of two names');
 end;
 
 end.

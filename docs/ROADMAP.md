@@ -768,6 +768,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** in a CID-keyed CFF face with fewer charstrings than glyphs, a
   cmap glyph past them was drawn as CID 0, `.notdef`, also under PDF/A; it
   is missing now
+- **Fixed:** a `CFF ` table of several fonts (a FontSet) was read as its
+  first font, its program written as a CFF font of one; the CFF reader
+  refuses it now, so the face is handled as any CFF face it refuses
+  (fonts.md, "Not conforming")
 - **Fixed:** saving a tagged document took time quadratic in its size: the
   `/ParentTree` searched every struct element for each marked-content slot,
   and each array of the struct tree searched itself before every append.

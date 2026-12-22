@@ -7949,9 +7949,9 @@ begin
      (P[0] <> 1) or
      (P[2] < 4) or
      not CffReadIndex(P, Len, P[2], names) or
-     (names.Count < 1) or
+     (names.Count <> 1) or // a FontSet of several fonts is no font program
      not CffReadIndex(P, Len, names.Next, tops) or
-     (tops.Count < 1) or
+     (tops.Count <> 1) or
      not CffReadIndex(P, Len, tops.Next, strings) then
     exit;
   CffIndexItem(P, names, 0, pos, stop);
