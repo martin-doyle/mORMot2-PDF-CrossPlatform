@@ -134,6 +134,9 @@ type
     /// elAES_256 writes the R=6 handler: both passwords unwrap the file key,
     // strings, streams and /Perms decrypt with it
     procedure TestEncryptionAES256;
+    /// AES encrypts an empty string and an empty stream too: an IV and one
+    // padding block, 32 bytes (ISO 32000-1 7.6.2)
+    procedure TestAesEmptyStringAndStream;
     {$endif NO_USE_PDFSECURITY}
     /// the float writers write PDF numbers: no Inf or NaN, no exponent
     procedure TestWriterRealNumbers;
@@ -3057,6 +3060,59 @@ begin
     result := StreamToRaw(Stream);
   finally
     Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestAesEmptyStringAndStream;
+var
+  level: TPdfEncryptionLevel;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s, dict: RawByteString;
+  p, b, e: integer;
+begin
+  for level := elAES_128 to elAES_256 do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone,
+        TPdfEncryption.New(level, '', 'owner', PDF_PERMISSION_ALL));
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.AddPage;
+        PDF.CreateFileAttachmentFrom('', 'empty.txt', '', 'text/plain', 0, 0);
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      s := StreamToRaw(Stream);
+    finally
+      Stream.Free;
+    end;
+    // the empty /Desc: '(' then encrypted bytes, not ')' at once
+    p := PosEx('/Desc', s);
+    if p > 0 then
+    begin
+      inc(p, 5);
+      while (p < length(s)) and
+            (s[p] = ' ') do
+        inc(p);
+    end;
+    Check((p > 0) and
+          (s[p] = '(') and
+          (s[p + 1] <> ')'), 'the empty /Desc is encrypted');
+    // the dictionary of the embedded file stream
+    p := PosEx('/Type/EmbeddedFile', s);
+    b := p;
+    while (b > 1) and
+          not ((s[b] = '<') and (s[b - 1] = '<')) do
+      dec(b);
+    e := PosEx('stream', s, p);
+    dict := '';
+    if (p > 0) and
+       (e > p) then
+      dict := copy(s, b, e - b);
+    Check(PosEx('/Length 32', dict) > 0, 'the empty file is an IV and a block');
   end;
 end;
 

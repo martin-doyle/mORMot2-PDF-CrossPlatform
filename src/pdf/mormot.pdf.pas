@@ -752,7 +752,8 @@ type
 
   /// handle PDF security with AES-128-CBC (PDF 1.6, Standard Security Handler R=4)
   // - uses the same MD5-based key derivation as elRC4_128, but AES-128-CBC cipher
-  // - output size is 16 (IV) + ceil(input/16)*16 bytes - use GetEncryptedSize()
+  // - output size is 16 (IV) + (input div 16 + 1)*16 bytes, 32 for an
+  // empty input - use GetEncryptedSize()
   TPdfEncryptionAES128 = class(TPdfEncryption)
   protected
     fUserPass, fOwnerPass: TPdfBuffer32;
@@ -5041,7 +5042,7 @@ begin
         buf := tmp.buf;
       end;
     {$ifdef USE_PDFSECURITY}
-    if (buflen > 0) and (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
+    if (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
       encLen := W.fDoc.fEncryption.GetEncryptedSize(buflen)
     else
       encLen := cardinal(buflen);
@@ -5053,7 +5054,8 @@ begin
       fAttributes.AddItem('Filter', fFilter);
     fAttributes.DirectWriteTo(W, fSecondaryAttributes);
     {$ifdef USE_PDFSECURITY}
-    if (buflen > 0) and (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
+    // AES: an empty stream is an IV and one padding block too (7.6.2)
+    if (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
     begin
       if encLen = cardinal(buflen) then
         // RC4: in-place encryption, same output size
@@ -5323,18 +5325,23 @@ var
   tmp: TSynTempBuffer;
 {$endif USE_PDFSECURITY}
 begin
-  if Text <> '' then
-    {$ifdef USE_PDFSECURITY}
-    if fDoc.fEncryption <> nil then
+  {$ifdef USE_PDFSECURITY}
+  // AES: an empty string is an IV and one padding block too (7.6.2)
+  if fDoc.fEncryption <> nil then
+  begin
+    if (Text <> '') or
+       (fDoc.fEncryption.GetEncryptedSize(0) > 0) then
     begin
       tmp.Init(integer(fDoc.fEncryption.GetEncryptedSize(length(Text))));
       fDoc.fEncryption.EncodeBuffer(pointer(Text)^, tmp.buf^, length(Text));
       AddEscape(tmp.buf, tmp.len);
       tmp.Done;
-    end
-    else
-    {$endif USE_PDFSECURITY}
-      AddEscape(pointer(Text), length(Text));
+    end;
+  end
+  else
+  {$endif USE_PDFSECURITY}
+  if Text <> '' then
+    AddEscape(pointer(Text), length(Text));
   result := self;
 end;
 

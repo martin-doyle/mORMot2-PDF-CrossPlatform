@@ -985,7 +985,9 @@ With encryption no object stream is written (`ToCrossReference`), the xref
 stream stays in clear.
 
 AES output size: `16 (IV) + (N div 16 + 1) * 16` bytes (PKCS#7 adds a
-whole block when N is a multiple of 16) per encrypted object/string. The stream `Length` attribute is updated automatically before writing.
+whole block when N is a multiple of 16) per encrypted object/string -
+an empty one too, 32 bytes (`TPdfStream.InternalWriteTo` and
+`TPdfWrite.AddEscapeContent` ask `GetEncryptedSize(0)`, 0 for RC4). The stream `Length` attribute is updated automatically before writing.
 
 A string is encrypted whole: a text string written as UTF-16 (beyond
 Latin-1, or with U+00A0 or U+00AD) as its byte order mark and UTF-16BE

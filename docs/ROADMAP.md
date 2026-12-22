@@ -36,6 +36,10 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** with AES encryption an empty string or stream - the
+  empty `/Desc` of an attachment, an empty embedded file - was written
+  as nothing, without the IV and the padding block ISO 32000-1 7.6.2
+  asks for; it is encrypted as 32 bytes now, as RC4 leaves it empty
 - **Fixed:** the WinAnsi `/Widths` and the advances of shaped glyphs were
   not always those of the embedded program, which PDF/A (6.2.11.5) and
   PDF/UA (7.21.5) require. On Windows they were GDI's, hinted at the size
