@@ -130,6 +130,8 @@ type
     procedure TestZeroRealIsWritten;
     /// SetTextRise writes a negative rise, as a subscript needs
     procedure TestTextRiseNegative;
+    /// SetFillAlpha and SetStrokeAlpha raise the header to PDF 1.4
+    procedure TestAlphaNeedsPdf14;
     /// a backspace in a string is written as \b, the escape PDF defines
     procedure TestEscapeBackspace;
     {$ifndef NO_USE_PDFSECURITY}
@@ -2885,6 +2887,42 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+// the header of a plain document drawn with SetFillAlpha (Stroke false) or
+// SetStrokeAlpha (Stroke true)
+function AlphaHeader(Stroke: boolean): RawByteString;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.AddPage;
+      if Stroke then
+        PDF.Canvas.SetStrokeAlpha(0.5)
+      else
+        PDF.Canvas.SetFillAlpha(0.5);
+      PDF.Canvas.Rectangle(10, 10, 100, 100);
+      PDF.Canvas.FillStroke;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := copy(StreamToRaw(Stream), 1, 8);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestAlphaNeedsPdf14;
+begin
+  { /ca and /CA are PDF 1.4 entries: a plain document wrote them under a
+    %PDF-1.3 header }
+  CheckEqual(AlphaHeader(false), '%PDF-1.4', 'fill alpha');
+  CheckEqual(AlphaHeader(true), '%PDF-1.4', 'stroke alpha');
 end;
 
 procedure TPdfSmokeTests.TestTextRiseNegative;

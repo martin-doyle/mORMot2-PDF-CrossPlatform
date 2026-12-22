@@ -343,8 +343,8 @@ C.SetStrokeAlpha(0.8);  // stroke opacity
 Both methods lazily create a named `ExtGState` entry in the page's
 `/Resources` dictionary and emit a `/<name> gs` operator: `/Fca<n>` (`/ca`)
 and `/SCA<n>` (`/CA`), `<n>` the opacity in percent, so the same value gives
-the same name on a page and no duplicate entry. Transparency needs PDF 1.4;
-the methods do not raise `FileFormat` - set `pdf14` or higher yourself.
+the same name on a page and no duplicate entry. Transparency needs PDF 1.4:
+the methods raise `FileFormat` to `pdf14` themselves (`NeedFileFormat`).
 `TPdfDocumentVcl` has both methods too.
 
 ### Paths & Shapes

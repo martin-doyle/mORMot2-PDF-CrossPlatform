@@ -2577,10 +2577,12 @@ type
     /// Set the fill (non-stroking) opacity via an ExtGState graphics state
     // - Value is clamped to [0..1]: 0=fully transparent, 1=fully opaque
     // - emits a named ExtGState entry (/ca operator) into page resources
+    // - raises FileFormat to pdf14 at least
     procedure SetFillAlpha(Value: single);
     /// Set the stroke opacity via an ExtGState graphics state
     // - Value is clamped to [0..1]: 0=fully transparent, 1=fully opaque
     // - emits a named ExtGState entry (/CA operator) into page resources
+    // - raises FileFormat to pdf14 at least
     procedure SetStrokeAlpha(Value: single);
 
     /// assign the canvas to the specified page
@@ -13115,6 +13117,7 @@ var
 begin
   if fContents = nil then
     exit;
+  fDoc.NeedFileFormat(pdf14); // /ca and /CA are PDF 1.4 entries
   if Value < 0 then
     Value := 0
   else if Value > 1 then
@@ -13146,6 +13149,7 @@ var
 begin
   if fContents = nil then
     exit;
+  fDoc.NeedFileFormat(pdf14); // /ca and /CA are PDF 1.4 entries
   if Value < 0 then
     Value := 0
   else if Value > 1 then
