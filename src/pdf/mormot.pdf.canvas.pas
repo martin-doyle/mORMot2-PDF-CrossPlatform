@@ -4789,6 +4789,7 @@ var
   cur: cardinal;
   ws, ss, xs, ys, ww, mw, w, h, hscale: single;
   a, acos, asin, fscaleX, fscaleY: single;
+  bx, by, dirx, diry: single; // the background box: corner, directions
   dx: PIntegerArray; // the record's advances, nil when not used
   posi: TPoint;
   tmp: array of WideChar; // R.emrtext is not #0 terminated -> use tmp[]
@@ -5151,8 +5152,31 @@ begin
           (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
           (R.emrtext.rcl.Bottom > R.emrtext.rcl.Top)) then
         backbox := fCanvas.BoxExclI(TRect(R.emrtext.rcl))
+      else if (fDC[fDCIndex].Font.spec.angle = 0) and
+              (fDC[fDCIndex].WorldTransform.eM12 = 0) and
+              (fDC[fDCIndex].WorldTransform.eM21 = 0) and
+              (sx > 0) and
+              (sy > 0) then
+      begin
+        // upright text: the cell where the default branch below draws it,
+        // from its aligned start, ascent above and descent below its
+        // baseline - in single precision, a fraction of a unit is not lost
+        dirx := 1;
+        if fCanvas.fViewSize.cx <= 0 then
+          dirx := -1;
+        diry := 1;
+        if fCanvas.fViewSize.cy <= 0 then
+          diry := -1;
+        bx := posi.X - dirx * w;
+        by := posi.Y - diry * (h + abs(fDC[fDCIndex].Font.spec.ascent));
+        backbox := NormalizedBox(PdfBox(fCanvas.S2X(bx), fCanvas.S2Y(by),
+          fCanvas.S2X(bx + dirx * ww) - fCanvas.S2X(bx),
+          fCanvas.S2Y(by + diry * (abs(fDC[fDCIndex].Font.spec.ascent) +
+            abs(fDC[fDCIndex].Font.spec.descent))) - fCanvas.S2Y(by)));
+      end
       else
-        // in single precision: a fraction of a logical unit is not lost
+        // a font angle, a world rotation or shear, one axis mirrored: at the
+        // reference point, as before
         backbox := NormalizedBox(PdfBox(fCanvas.S2X(posi.X),
           fCanvas.S2Y(posi.Y), fCanvas.S2X(posi.X + ww) -
           fCanvas.S2X(posi.X), fCanvas.S2Y(posi.Y +

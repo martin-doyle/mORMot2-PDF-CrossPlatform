@@ -833,6 +833,13 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** the background of upright text in the `OPAQUE` mode
+  without a clip rectangle was filled at the reference point, beside text
+  aligned `TA_RIGHT`, `TA_CENTER` or `TA_BOTTOM`, and the height of the font
+  only, short by its internal leading for a font of negative height (every
+  VCL font); it fills the cell where the text is drawn now. Text at a font
+  angle, under a world rotation or shear, or mirrored on one axis keeps the
+  box at the reference point
 - **Fixed (Delphi):** a pf8bit bitmap given a palette of fewer than 256
   entries in code raised "no 256-color palette" when drawn or exported; it
   is written indexed now, the missing entries black

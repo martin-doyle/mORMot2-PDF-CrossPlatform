@@ -167,6 +167,9 @@ type
     /// EMR_EXTTEXTOUTA after a stock font reads bytes in the system code page
     procedure MetaFileAnsiStockFont;
     procedure MetaFileStockFontMetrics;
+    /// the OPAQUE background of unclipped text sits where its alignment puts
+    // the text, not at the reference point
+    procedure MetaFileBackgroundAligned;
     /// a stock font reads its bytes in the code page of its own charset
     procedure MetaFileStockCodePages;
     /// EMR_STRETCHDIBITS under a flipped transform flips a copy of its header
@@ -4600,9 +4603,9 @@ begin
   end;
 end;
 
-// SYSTEM_FONT text on an opaque background at device pixel 320,320, aligned
-// by Align, at Mapped device pixels per logical unit
-function StockTextEmf(Mapped, Align: integer): RawUtf8;
+// SYSTEM_FONT (or Font) text on an opaque background at device pixel 320,320,
+// aligned by Align, at Mapped device pixels per logical unit
+function StockTextEmf(Mapped, Align: integer; Font: HFONT = 0): RawUtf8;
 var
   mf: TMetaFile;
   mc: TMetaFileCanvas;
@@ -4623,7 +4626,9 @@ begin
         SetWindowExtEx(dc, 100, 100, nil);
         SetViewportExtEx(dc, 100 * Mapped, 100 * Mapped, nil);
       end;
-      SelectObject(dc, GetStockObject(SYSTEM_FONT));
+      if Font = 0 then
+        Font := GetStockObject(SYSTEM_FONT);
+      SelectObject(dc, Font);
       SelectObject(dc, brush); // the background drawn in the brush's colour
       SetBkMode(dc, OPAQUE);
       SetBkColor(dc, $0000FF);
@@ -4715,6 +4720,79 @@ begin
       inc(e);
     result := result + copy(Txt, p + 10, e - p - 10) + ' ';
     p := PosEx('/BaseFont/', Txt, e);
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBackgroundAligned;
+const
+  ALIGNS: array[0..3] of integer = (
+    TA_LEFT or TA_TOP, TA_RIGHT or TA_TOP, TA_CENTER or TA_TOP,
+    TA_LEFT or TA_BOTTOM);
+  REFX = 240; // 320 px at 3/4 pt
+  REFY = 602; // 842 - 240
+var
+  a: PtrInt;
+  paths: TRawUtf8DynArray;
+  b: TPdfBox;
+  h, v: boolean;
+  font: HFONT;
+  old: HGDIOBJ;
+  dc: HDC;
+  tm: TTextMetric;
+begin
+  // a font of negative height, as the VCL makes them: its cell is taller
+  // than the height by the internal leading - GDI's tmHeight
+  font := CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, 0, 0, 0,
+    0, 'Arial');
+  try
+    dc := GetDC(0);
+    old := SelectObject(dc, font);
+    GetTextMetrics(dc, tm);
+    SelectObject(dc, old);
+    ReleaseDC(0, dc);
+    for a := 0 to 1 do
+    begin
+      paths := PaintedPaths(StockTextEmf(1, ALIGNS[a * 3], font));
+      if length(paths) = 1 then
+        b := PathBox(paths[0])
+      else
+        b := Box(0, 0, 0, 0);
+      Check(Abs(b.Height - tm.tmHeight * 0.75) < 0.5, 'the whole cell');
+      if a = 0 then
+        Check(Abs(b.Top + b.Height - REFY) < 0.5, 'its top at the reference')
+      else
+        Check(Abs(b.Top - REFY) < 0.5, 'its bottom at the reference');
+    end;
+  finally
+    DeleteObject(font);
+  end;
+  for a := 0 to high(ALIGNS) do
+  begin
+    paths := PaintedPaths(StockTextEmf(1, ALIGNS[a]));
+    CheckEqual(length(paths), 1, 'one background box');
+    if length(paths) <> 1 then
+    begin
+      Check(false, 'no box to place');
+      Check(false, 'no box to place');
+      continue;
+    end;
+    b := PathBox(paths[0]);
+    case ALIGNS[a] and TA_CENTER of
+      TA_RIGHT:
+        h := Abs(b.Left + b.Width - REFX) < 0.5;
+      TA_CENTER:
+        h := Abs(b.Left + b.Width / 2 - REFX) < 0.5;
+    else
+      h := Abs(b.Left - REFX) < 0.5;
+    end;
+    Check(h, 'horizontally at the reference as aligned');
+    case ALIGNS[a] and TA_BASELINE of
+      TA_BOTTOM:
+        v := Abs(b.Top - REFY) < 0.5;
+    else
+      v := Abs(b.Top + b.Height - REFY) < 0.5;
+    end;
+    Check(v, 'vertically at the reference as aligned');
   end;
 end;
 
@@ -6870,6 +6948,14 @@ var
   i: integer;
 begin
   for i := 1 to 4 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBackgroundAligned;
+var
+  i: integer;
+begin
+  for i := 1 to 16 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
