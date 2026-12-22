@@ -685,6 +685,17 @@ The `windows` unit of FPC 3.2.2 declares them with the native `LOGBRUSH` and
 offset 20 instead of 16): every brush and extended pen was black there.
 FPC trunk and Delphi have the 32-bit layout (`MetaFileRecordLayout`).
 
+Brushes are solid colours only. A hatched brush (`BS_HATCHED`) fills with
+its `lbColor` as a solid area - the hatch lines and the gaps between them
+are not drawn. A mono or DIB pattern brush (`EMR_CREATEMONOBRUSH`,
+`EMR_CREATEDIBPATTERNBRUSHPT`, which the FPC `windows` unit does not
+declare) is registered as an empty brush: its shapes are not filled,
+rather than filled with the brush selected before it
+(`MetaFilePatternBrush`). An empty brush leaves pie and chord unfilled, as
+every other shape; `EMR_FILLRGN` fills with its own brush and keeps the
+selected one for the shapes after it. A tiling pattern for either is a
+feature, after the freeze.
+
 ### Text Metrics
 
 ```pascal

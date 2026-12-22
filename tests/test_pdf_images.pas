@@ -137,6 +137,9 @@ type
     /// the private comments of a metafile from elsewhere: no file read, no
     // group of another document followed
     procedure MetaFileForeignComments;
+    /// a mono or DIB pattern brush fills nothing: the brush selected before
+    // it never fills its shape
+    procedure MetaFilePatternBrush;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1612,6 +1615,8 @@ const
   R_POLYBEZIER16 = 85;
   R_POLYGON16 = 86;
   R_POLYDRAW16 = 92;
+  R_CREATEMONOBRUSH = 93;
+  R_CREATEDIBPATTERNBRUSHPT = 94;
   R_SAVEDC = 33;
   R_SELECTOBJECT = 37;
   R_EXTCREATEFONTINDIRECTW = 82;
@@ -3547,6 +3552,90 @@ begin
   finally
     docA.Free;
     DeleteFile(fn);
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePatternBrush;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  bmp: HBITMAP;
+  brush: HBRUSH;
+  rgn: HRGN;
+  dib: RawByteString;
+  hdr: PBitmapInfoHeader;
+  txt: RawUtf8;
+  kind: integer;
+const
+  MONOBITS: array[0..7] of word = ($AA, $55, $AA, $55, $AA, $55, $AA, $55);
+begin
+  for kind := 0 to 1 do
+  begin
+    bmp := 0;
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 200;
+      mf.Height := 100;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        dc := mc.Handle;
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        SelectObject(dc, GetStockObject(BLACK_BRUSH));
+        Rectangle(dc, 10, 10, 50, 50); // filled black
+        if kind = 0 then
+        begin
+          bmp := CreateBitmap(8, 8, 1, 1, @MONOBITS);
+          brush := CreatePatternBrush(bmp);
+        end
+        else
+        begin
+          // a packed DIB: 8x8 pixels of 24 bits, rows of 24 bytes
+          FastSetRawByteString(dib, nil, SizeOf(TBitmapInfoHeader) + 8 * 24);
+          FillCharFast(pointer(dib)^, length(dib), $80);
+          hdr := pointer(dib);
+          FillCharFast(hdr^, SizeOf(hdr^), 0);
+          hdr^.biSize := SizeOf(hdr^);
+          hdr^.biWidth := 8;
+          hdr^.biHeight := 8;
+          hdr^.biPlanes := 1;
+          hdr^.biBitCount := 24;
+          hdr^.biCompression := BI_RGB;
+          brush := CreateDIBPatternBrushPt(pointer(dib), DIB_RGB_COLORS);
+        end;
+        SelectObject(dc, brush);
+        Rectangle(dc, 100, 10, 140, 50); // the pattern: not filled black
+        SelectObject(dc, GetStockObject(BLACK_PEN));
+        Pie(dc, 10, 60, 50, 95, 50, 60, 10, 60); // stroked, not filled
+        Chord(dc, 60, 60, 100, 95, 100, 60, 60, 60);
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        SelectObject(dc, GetStockObject(BLACK_BRUSH));
+        rgn := CreateRectRgn(150, 10, 190, 50);
+        FillRgn(dc, rgn, brush); // its own brush, black stays selected
+        DeleteObject(rgn);
+        Rectangle(dc, 150, 60, 190, 100); // filled black
+        DeleteObject(brush);
+      finally
+        mc.Free;
+      end;
+      if kind = 0 then
+        Check(length(EmfRecords(EmfBytes(mf), R_CREATEMONOBRUSH)) = 1,
+          'a mono brush recorded')
+      else
+        Check(length(EmfRecords(EmfBytes(mf), R_CREATEDIBPATTERNBRUSHPT)) = 1,
+          'a DIB pattern brush recorded');
+      txt := RenderedEmf(mf);
+      CheckEqual(CountOccurrences(#10'f'#10, txt), 2, 'only the black rectangles filled');
+      CheckEqual(CountOccurrences(#10'S'#10, txt), 2, 'pie and chord stroked only');
+      Check(PosEx(#10'7.5 804.5 30 30 re'#10'f'#10, txt) > 0,
+        'the first black rectangle where it was drawn');
+      Check(PosEx(#10'112.5 767 30 30 re'#10'f'#10, txt) > 0,
+        'black selected again after FillRgn');
+    finally
+      mf.Free;
+      if bmp <> 0 then
+        DeleteObject(bmp);
+    end;
   end;
 end;
 
@@ -6034,6 +6123,14 @@ var
   i: integer;
 begin
   for i := 1 to 12 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePatternBrush;
+var
+  i: integer;
+begin
+  for i := 1 to 10 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

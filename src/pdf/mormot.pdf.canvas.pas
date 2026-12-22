@@ -2266,6 +2266,9 @@ type
 
 const
   ETO_PDY = $2000; // ExtTextOut: dx holds an x,y pair per glyph
+  // record types the FPC windows unit does not declare
+  EMR_CREATEMONOBRUSH = 93;
+  EMR_CREATEDIBPATTERNBRUSHPT = 94;
   STOCKBRUSHCOLOR: array[WHITE_BRUSH..BLACK_BRUSH] of integer = (
     clWhite, $AAAAAA, $808080, $666666, clBlack);
   STOCKPENCOLOR: array[WHITE_PEN..BLACK_PEN] of integer = (
@@ -2427,6 +2430,8 @@ var
   bmicopy: RawByteString;
   i: PtrInt;
   cp: TPoint;
+  brushnull: boolean;
+  brushcolor, brushstyle: integer;
   InitTransX: XForm;
   polytypes: PByteArray;
 begin
@@ -2519,6 +2524,20 @@ begin
           E.fObj[n].BrushColor := PEmrCreateBrushIndirect32(R)^.lbColor;
           E.fObj[n].BrushNull := (PEmrCreateBrushIndirect32(R)^.lbStyle = BS_NULL);
           E.fObj[n].BrushStyle := PEmrCreateBrushIndirect32(R)^.lbStyle;
+        end;
+      end;
+    EMR_CREATEMONOBRUSH,
+    EMR_CREATEDIBPATTERNBRUSHPT:
+      begin
+        // a pattern is not drawn: selected, it fills nothing, rather than
+        // leave the brush before it filling the shape
+        n := PEmrCreateBrushIndirect32(R)^.ihBrush - 1; // the same offset
+        if n < cardinal(length(E.fObj)) then
+        begin
+          E.fObj[n].kind := OBJ_BRUSH;
+          E.fObj[n].BrushColor := 0;
+          E.fObj[n].BrushNull := true;
+          E.fObj[n].BrushStyle := BS_NULL;
         end;
       end;
     EMR_EXTCREATEFONTINDIRECTW:
@@ -2623,7 +2642,12 @@ begin
           PEMRPie(R)^.ptlEnd.x, PEMRPie(R)^.ptlEnd.y,
           E.fDC[E.fDCIndex].ArcDirection = AD_CLOCKWISE, acPie, st^.position);
         if not E.fPathRecording then // else painted by the painting record
-          if st^.pen.null then
+          if st^.brush.null then
+            if st^.pen.null then
+              E.fCanvas.NewPath
+            else
+              E.fCanvas.Stroke
+          else if st^.pen.null then
             E.fCanvas.Fill
           else
             E.fCanvas.FillStroke;
@@ -2639,7 +2663,12 @@ begin
           PEMRChord(R)^.ptlEnd.x, PEMRChord(R)^.ptlEnd.y,
           E.fDC[E.fDCIndex].ArcDirection = AD_CLOCKWISE, acChoord, st^.position);
         if not E.fPathRecording then // else painted by the painting record
-          if st^.pen.null then
+          if st^.brush.null then
+            if st^.pen.null then
+              E.fCanvas.NewPath
+            else
+              E.fCanvas.Stroke
+          else if st^.pen.null then
             E.fCanvas.Fill
           else
             E.fCanvas.FillStroke;
@@ -2648,10 +2677,17 @@ begin
       if EmfRecordRgn(R, @PEMRFillRgn(R)^.RgnData,
            PEMRFillRgn(R)^.cbRgnData) <> nil then
       begin
+        // the record's own brush: the selected one stays for the shapes after it
+        brushnull := st^.brush.null;
+        brushcolor := st^.brush.color;
+        brushstyle := st^.brush.style;
         E.SelectObjectFromIndex(PEMRFillRgn(R)^.ihBrush);
         E.NeedBrushAndPen;
         E.FillRectangle(
           TRect(PRgnDataHeader(@PEMRFillRgn(R)^.RgnData[0])^.rcBound));
+        st^.brush.null := brushnull;
+        st^.brush.color := brushcolor;
+        st^.brush.style := brushstyle;
       end;
     EMR_POLYGON,
     EMR_POLYLINE,
