@@ -1148,7 +1148,7 @@ a PAC error like "unbalanced marked content" then names no culprit.
 | Delphi build and Win32 run (R-19, R-20, R-25) | **Windows** VM with Delphi 7 and Delphi 2010 (`dcc32`) |
 | Delphi 13: Win32, Win64 (R-27) | **Windows**, in every check session |
 | Delphi 13: Linux64, Android64 (R-27) | none of ours — the community; a change is not re-run there unless a contributor does it |
-| `veraPDF` (`ua1`, `3b`, `3u`, `3a`) | installed on macOS since 2026-09-22; the Windows and Linux files are copied there |
+| `veraPDF` (`ua1`, `3b`, `3u`, `3a`) | scripted in the Linux CI job (`ua1` on the tagged demos, `3u` on `zugferd_demo`, with Mustang: `docs/CI.md`); by hand on macOS since 2026-09-22 for the check sessions, the Windows files copied there |
 
 **PAC caveat.** The traffic-light status is not enough: a flat tree of
 individually valid `Table`/`TR`/`TD` elements passes while the nesting is
@@ -1170,8 +1170,8 @@ static libraries for aarch64-win64, so `mormot.defines.inc` takes the pure
 pascal fallbacks there, and the ORM parts (`mormot_demo`) need an aarch64
 `sqlite3-64.dll`. Build every project with `-B`: stale
 `.ppu` files in `examples/*/lib/` outlive a unit-path change and will hide it.
-Where the only `pdftotext` available is xpdf's rather than poppler's, there is
-no `-bbox` — use `-layout` for column and line alignment. Without `pdffonts`,
+Where `pdftotext` has no `-bbox`, use `-layout` for column and line
+alignment. Without `pdffonts`,
 `/BaseFont` survives as plain text in an uncompressed file, so
 `grep -a -oE "/BaseFont[ ]*/[A-Za-z0-9+,#_-]+"` tells a subset (six-letter
 prefix) from a whole face well enough.
@@ -1441,10 +1441,10 @@ structure, as for table grids and frames:
   `/O /Layout /BBox` on `Figure`). On a `Link` the role says enough, the
   attribute does no harm
 
-Screen readers hardly announce `TextDecorationType` (NVDA, JAWS; not
-tested): where a strike-out carries meaning, a cancelled price, it belongs
-in the text ("statt 50,00") or an `/ActualText` - the caller's part, not
-the engine's.
+Where a strike-out carries meaning, a cancelled price, it belongs in the
+text ("statt 50,00") or an `/ActualText` - the caller's part, not the
+engine's; what screen readers announce of `TextDecorationType` is not
+tested here.
 
 Tests: the line in the content stream for both styles, on layer 1 and
 through `TGDIPages`; in tagged output the line inside `/Artifact BMC … EMC`
@@ -1564,9 +1564,9 @@ is compact, but it is two tables in the structure tree. Two ways to get one:
 
 ### R-24 — Tests on GitHub Actions — priority 2, alongside R-28
 
-**Why.** `test_runner` runs by hand on three machines today; a push should
-build and test by itself — on Linux first (`ubuntu-26.04`, Lazarus 4.4),
-Windows and macOS later.
+**Why.** A push should build and test by itself. The Linux job runs
+(`ubuntu-26.04`, Lazarus 4.4: build, `test_runner`, `no_hbsubset.sh`,
+veraPDF and Mustang, `docs/CI.md`); Windows and macOS later.
 
 **How:** `docs/CI.md` — the rule against unmaintained actions
 (`gcarreno/setup-lazarus` rejected 2026-09-26), the three ways to install
@@ -1586,7 +1586,7 @@ passed the `zugferd_demo` files of all five with R-26. `chinese_demo` and
 | Open | Why it matters |
 |---|---|
 | HarfBuzz older than 2.9 | loads, but lacks `hb_subset_or_fail`. The **missing** library is covered by `tests/no_hbsubset.sh`; an old one is still the default on Ubuntu 22.04 LTS and RHEL 9 (2.7.4) — untested here. HarfBuzz 8.3.0 (< 10.0) was tested this way: an `ubuntu:24.04` container running the Debian-built `test_runner`, with `libgtk2.0-0t64`, `xvfb` and the README fonts |
-| veraPDF in the routine runs | installed on macOS with `ua1`, `3a`, `3b`, `3u` (path in `CLAUDE.local.md`); run by hand on each platform's files, not scripted |
+| veraPDF in the routine runs | scripted for the Linux files in the Linux CI job (`ua1`, `3u`, and Mustang); the macOS, Windows, PAC and cross-platform checks stay by hand (veraPDF on macOS with `ua1`, `3a`, `3b`, `3u`, path in `CLAUDE.local.md`) |
 | Delphi GUI | the preview and the demo windows — R-20 steps 7 and 8 |
 
 **Comparing the platforms — but not pixel by pixel.** The demos resolve
@@ -1731,8 +1731,9 @@ list on both platforms, then drop the exclusion.
 (Windows: subset by FontSub; Linux and macOS: embedded whole); no demo uses
 a symbolic face.
 
-Related and equally untested: what `CreateFontPackage` does with a **CFF** face
-on Windows - Windows 11 ships none; a failed subset embeds the whole face.
+Related: `TestSubsetAcceptsCff` checks that FontSub refuses the CFF test
+face (Test CJK) on Windows, so the whole face is embedded (golden case
+`cjk_subset`); a real CFF system face is untested - Windows 11 ships none.
 The CFF series of R-28 tests the CFF programs, the PDF/A-1 refusal of a
 name-keyed face and the routing with a synthetic face (`test_pdf_cff`, not
 tagged); veraPDF and PAC on real CFF output (macOS) are still to run.

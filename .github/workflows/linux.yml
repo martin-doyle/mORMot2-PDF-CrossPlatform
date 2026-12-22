@@ -138,10 +138,9 @@ jobs:
           done
           exit $rc
 
-      # exits non-zero unless the invoice is completely valid; runs after a
-      # veraPDF failure too, so both reports are there. The exit code alone
-      # would pass a file read as BASIC or MINIMUM: the report has to name
-      # the profile EN 16931, and every summary in it has to be valid
+      # runs after a veraPDF failure too, so both reports are there; fails on
+      # a non-zero exit code, and the report has to name the profile
+      # EN 16931, and every summary in it has to be valid
       - name: Mustang
         if: ${{ !cancelled() && steps.demos.outcome == 'success' }}
         run: |

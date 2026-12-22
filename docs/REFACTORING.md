@@ -121,8 +121,8 @@ veraPDF `ua1` on the seven tagged files (six demos and `tagged_unicode`),
 
 **The golden files never leave `golden/` beside `test_runner`:** not
 copied to the folder, not given to veraPDF or PAC. They are compared there
-automatically; their names lack the system; five are untagged on purpose,
-so a validator reports them as failures that are none; and they are
+automatically; their names lack the system; most of them are untagged on
+purpose, so a validator reports them as failures that are none; and they are
 recorded again from the baseline commit if lost
 
 ---
@@ -1324,8 +1324,8 @@ Process, agreed in the forum:
   used HarfBuzz's repacker, the same tables in other bytes (found when the
   new font was added - every existing file differed). The fallback finding
   of 3b, corrected by Codex and Fable from the code: on Windows any item
-  Uniscribe shapes with S_OK keeps its `.notdef` (Microsoft: the caller
-  must scan for `wgDefault`; `fskPlain` also comes from `E_OUTOFMEMORY` and
+  Uniscribe shapes with S_OK keeps its `.notdef` (the shaper did not scan
+  for `wgDefault`; `fskPlain` also comes from `E_OUTOFMEMORY` and
   failed retries, not only `USP_E_SCRIPT_NOT_IN_FONT`); with HarfBuzz the
   one run takes the first script other than Common/Inherited, so
   `<Arabic> Ab` is shaped as Arabic with the Latin as `.notdef`, and only
