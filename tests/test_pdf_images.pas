@@ -82,6 +82,8 @@ type
     procedure BitmapBridgeRaising;
     /// a CMYK JPEG, which /DCTDecode here does not take, is drawn decoded
     procedure BitmapBridgeCmykJpeg;
+    /// a pf8bit bitmap given a palette of 16 entries in code (the VCL keeps it)
+    procedure BitmapShortPalette;
     procedure MetaFileCanvas;
     procedure MetaFileRender;
     procedure MetaFileForm;
@@ -1334,6 +1336,56 @@ begin
   CheckEqual(CountOccurrences('/Subtype/Image', txt), 1, 'one image');
   CheckEqual(CountOccurrences('/DCTDecode', txt), 0, 'decoded');
 end;
+
+procedure TPdfImageGoldenTests.BitmapShortPalette;
+{$ifndef FPC} // the LCL reads the pixels, not the palette
+var
+  doc: TPdfDocument;
+  bmp: TBitmap;
+  lp: record
+    Version, Count: word;
+    Entry: array[0..15] of TPaletteEntry;
+  end;
+  i: integer;
+  name: PdfString;
+  pdf: RawByteString;
+  txt, err: RawUtf8;
+begin
+  bmp := NewBitmap(pf8bit, 0);
+  doc := TPdfDocument.Create;
+  try
+    lp.Version := $300;
+    lp.Count := 16;
+    for i := 0 to 15 do
+    begin
+      lp.Entry[i].peRed := i * 16;
+      lp.Entry[i].peGreen := 0;
+      lp.Entry[i].peBlue := 0;
+      lp.Entry[i].peFlags := 0;
+    end;
+    bmp.Palette := CreatePalette(PLogPalette(@lp)^);
+    doc.AddPage;
+    name := '';
+    try
+      name := CreateOrGetBitmapImage(doc, bmp);
+    except
+      on EPdfInvalidValue do
+        name := '';
+    end;
+    Check(name <> '', 'not refused');
+    pdf := SaveDoc(doc);
+  finally
+    doc.Free;
+    bmp.Free;
+  end;
+  txt := NormalizePdf(pdf, err);
+  CheckEqual(err, '');
+  CheckEqual(CountOccurrences('/Indexed', txt), 1, 'indexed, as 256 entries');
+end;
+{$else}
+begin
+end;
+{$endif FPC}
 
 procedure TPdfImageGoldenTests.BitmapJpeg;
 var

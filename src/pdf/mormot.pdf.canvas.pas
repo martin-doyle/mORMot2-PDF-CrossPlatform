@@ -1708,10 +1708,10 @@ begin
         begin
           if bmp.PixelFormat <> pf8bit then
             NeedBitmap(pf8bit);
-          SetLength(entry, 256);
-          if GetPaletteEntries(bmp.Palette, 0, 256, entry[0]) <> 256 then
+          SetLength(entry, 256); // zeroed: a shorter palette pads with black
+          if GetPaletteEntries(bmp.Palette, 0, 256, entry[0]) = 0 then
             // a call, not raise: Delphi 7/2010 then see result set (W1035)
-            EPdfInvalidValue.RaiseU('CreateGraphicImage: no 256-color palette');
+            EPdfInvalidValue.RaiseU('CreateGraphicImage: no palette');
           SetLength(px.Palette, 768);
           p := pointer(px.Palette);
           for i := 0 to 255 do

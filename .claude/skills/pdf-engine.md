@@ -461,7 +461,8 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
   win32), so a DIB row length would read past the last row - after the
   palette entries and the color key of a pf24bit bitmap
 - pf1bit/pf4bit/pf8bit with the VCL: converted to pf8bit and written indexed
-  (`/Indexed /DeviceRGB 255`) from the bitmap's 256-entry palette;
+  (`/Indexed /DeviceRGB 255`) from the bitmap's palette - a shorter one,
+  assigned in code, padded with black (`BitmapShortPalette`);
   `EPdfInvalidValue` without one. The LCL keeps no palette
   (`GetPaletteEntries` returns 0 on win32, GTK2 and Cocoa): such a bitmap is
   8-bit gray (pf4bit, pf8bit) or 1-bit mono, and `LclPixels` writes it
