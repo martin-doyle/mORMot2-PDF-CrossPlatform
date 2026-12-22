@@ -2430,6 +2430,31 @@ begin
   Pdf.EmbeddedTtfIgnore.Add(FAKE_FACE);
 end;
 
+var
+  // DrawIgnoreThenUndo: the save with the face excluded raised
+  FakeIgnoreRaised: boolean;
+
+// the same, saved once: refused before the save began, the exclusion is
+// taken back and FakeFacePdf saves the document
+procedure DrawIgnoreThenUndo(Pdf: TPdfDocument);
+var
+  stream: TMemoryStream;
+begin
+  DrawThenIgnore(Pdf);
+  stream := TMemoryStream.Create;
+  try
+    try
+      Pdf.SaveToStream(stream);
+    except
+      on EPdfInvalidOperation do
+        FakeIgnoreRaised := true;
+    end;
+  finally
+    stream.Free;
+  end;
+  Pdf.EmbeddedTtfIgnore.Clear;
+end;
+
 procedure TPdfCffTests.EmbeddedPrograms;
 var
   s: RawUtf8;
@@ -2537,6 +2562,17 @@ begin
     FakeEmbedded := false;
   end;
   Check(raised, 'EmbeddedTtfIgnore after the text: refused');
+  // refused before the save began: taken back, the document saves
+  FakeIgnoreRaised := false;
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+      CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawIgnoreThenUndo);
+  finally
+    FakeEmbedded := false;
+  end;
+  Check(FakeIgnoreRaised, 'EmbeddedTtfIgnore after the text: refused once');
+  Check(PosEx('/FontFile3', s) > 0, 'taken back: saved with its program');
   // a glyf face as before
   FakeEmbedded := true;
   try

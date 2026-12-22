@@ -1629,6 +1629,7 @@ type
     /// can be useful in descendant objects in other units
     fTPdfPageClass: TPdfPageClass;
     procedure RaiseInvalidOperation;
+    procedure CheckStructClosed;
     procedure CheckNotSaved;
     procedure CreateInfo;
     /// get the PostScript Name of a TrueType Font
@@ -1764,7 +1765,9 @@ type
     // - return false on any writing error (e.g. if the file is opened in the
     // Acrobat Reader)
     // - raise the ESynException of SaveToStream (e.g. EPdfInvalidOperation for
-    // a struct element left open), and delete the file it began
+    // a struct element left open, or for a document saved before)
+    // - the file it began is deleted whenever it fails, raising or returning
+    // false
     function SaveToFile(const aFileName: TFileName): boolean;
 
     /// convert a UTF-8 text into a PdfString of this document CodePage
@@ -3158,6 +3161,8 @@ type
     procedure PrepareForSaving;
     // true if this font file is to be embedded into the PDF
     function IsEmbedded: boolean;
+    // raise if the embedding was switched off after the text was drawn
+    procedure CheckEmbeddingKept;
     // true for a symbol font, whose glyphs are reached through the (3,0) cmap
     function IsSymbolic: boolean;
     // the whole face as returned by the platform backend
@@ -7652,6 +7657,19 @@ begin
              not fDoc.FontIgnored(fTrueTypeFontsIndex - 1));
 end;
 
+procedure TPdfFontTrueType.CheckEmbeddingKept;
+begin
+  // a name-keyed CFF face, or one without a (3,1) or (3,0) cmap, drew its text
+  // as glyph indexes when it was created embedded: without its program
+  // they would mean nothing
+  if fInternal and
+     fType0Used and // created but never selected: no text to protect
+     (GetCff <> pcCidKeyed) and
+     not IsEmbedded then
+    raise EPdfInvalidOperation.CreateUtf8('% drew its text through its ' +
+      'Type0 font: embedding cannot be switched off after it', [Name]);
+end;
+
 function TPdfFontTrueType.IsSymbolic: boolean;
 var
   flags: TPdfObject;
@@ -8468,15 +8486,7 @@ begin
         WR.Add('[').AddWithSpace(fWinAnsiWidth[' ']);
         fData.AddItem('Widths', TPdfRawText.Create(WR.Add(']').ToPdfString));
       end;
-      // a name-keyed CFF face, or one without a (3,1) or (3,0) cmap, drew its text
-      // as glyph indexes when it was created embedded: without its program
-      // they would mean nothing
-      if fInternal and
-         fType0Used and // created but never selected: no text to protect
-         (GetCff <> pcCidKeyed) and
-         not IsEmbedded then
-        raise EPdfInvalidOperation.CreateUtf8('% drew its text through its ' +
-          'Type0 font: embedding cannot be switched off after it', [Name]);
+      CheckEmbeddingKept; // streamed: pages are drawn after the begin
       // embedd true Type font into the PDF file (allow subset of used glyph)
       if IsEmbedded then
       begin
@@ -9641,6 +9651,9 @@ procedure TPdfDocument.SaveToStream(AStream: TStream; ForceModDate: TDateTime = 
 begin
   if fCanvas.Page = nil then
     RaiseInvalidOperation;
+  // before SaveToStreamDirectBegin, which consumes the document: the caller
+  // may close the element and save again
+  CheckStructClosed;
   SaveToStreamDirectBegin(AStream, ForceModDate);
   SaveToStreamDirectEnd;
 end;
@@ -9648,6 +9661,16 @@ end;
 procedure TPdfDocument.RaiseInvalidOperation;
 begin
   raise EPdfInvalidOperation.Create('TPdfDocument.Document is null');
+end;
+
+procedure TPdfDocument.CheckStructClosed;
+begin
+  if fTagged and
+     (fStructTree <> nil) and
+     (fStructStack.Count > 0) then
+    raise EPdfInvalidOperation.CreateUtf8(
+      '% struct element(s) left open: missing EndStructContent',
+      [fStructStack.Count]);
 end;
 
 procedure TPdfDocument.CheckNotSaved;
@@ -9946,10 +9969,7 @@ begin
     // serialize Tagged PDF structure tree before writing pending objects
     if fTagged and (fStructTree <> nil) then
     begin
-      if fStructStack.Count > 0 then
-        raise EPdfInvalidOperation.CreateUtf8(
-          '% struct element(s) left open: missing EndStructContent',
-          [fStructStack.Count]);
+      CheckStructClosed; // streamed: pages are drawn after the begin
       SerializeStructTree;
       WriteTaggedMetadata;
     end;
@@ -10542,6 +10562,8 @@ end;
 
 procedure TPdfDocument.CheckFontProgram(aFont: TPdfFontTrueType);
 begin
+  // before fSaveStarted: the caller may undo it and save again
+  aFont.CheckEmbeddingKept;
   // a CFF face without CIDs (name-keyed, or one the reader refused) is
   // embedded as an OpenType font file (ISO 32000-1 table 126: PDF 1.6)
   if aFont.Unicode or
@@ -11348,10 +11370,12 @@ begin
   // so switching it once pages exist would break lines with one face and set
   // them with another; switched off, the catalog and the open BDCs of the
   // tagged pages would stay without the tree they refer to
-  if (Value <> fTagged) and
-     (fRawPages.Count > 0) then
-    raise ESynException.Create('TPdfDocument.Tagged must be set before the ' +
-      'first AddPage: it selects the fonts the document is measured with');
+  if fRawPages.Count > 0 then
+    if Value = fTagged then
+      exit // nothing to switch: the font flags set since stay as they are
+    else
+      raise ESynException.Create('TPdfDocument.Tagged must be set before ' +
+        'the first AddPage: it selects the fonts the document is measured with');
   {$ifdef USE_PDFSECURITY}
   // PDF/UA-1 7.16: assistive technology may extract the content of an
   // encrypted file - P bit 10, or bit 5 for the revision 2 of RC4-40, which

@@ -972,7 +972,7 @@ end;
 procedure TPdfSmokeTests.TestTaggedAfterAddPageRaises;
 var
   PDF: TPdfDocument;
-  Raised: boolean;
+  Raised, whole: boolean;
 begin
   PDF := TPdfDocument.Create(false, 0, pdfaNone);
   try
@@ -1008,6 +1008,19 @@ begin
     Check(PDF.Tagged, 'and leaves the document tagged');
     PDF.Tagged := true; // the same value again is allowed
     PDF.Canvas.EndStructContent;
+  finally
+    PDF.Free;
+  end;
+  { the same value again after AddPage changed the font flags set since }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    // the opposite of what Tagged chose, whether a subsetter is loaded or not
+    whole := not PDF.EmbeddedWholeTtf;
+    PDF.EmbeddedWholeTtf := whole;
+    PDF.AddPage;
+    PDF.Tagged := true;
+    Check(PDF.EmbeddedWholeTtf = whole, 'EmbeddedWholeTtf kept');
   finally
     PDF.Free;
   end;
@@ -3961,6 +3974,32 @@ begin
     second.Free;
     first.Free;
   end;
+  { a save refused for an element left open is no save: once it is closed,
+    the document saves }
+  first := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.Tagged := true;
+      PDF.AddPage;
+      PDF.Canvas.BeginStructContent(psrP);
+      raised := false;
+      try
+        PDF.SaveToStream(first);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'an element left open raises');
+      PDF.Canvas.EndStructContent;
+      PDF.SaveToStream(first);
+    finally
+      PDF.Free;
+    end;
+    Check(PosEx('%%EOF', StreamToRaw(first)) > 0, 'then the save succeeds');
+  finally
+    first.Free;
+  end;
   { SaveToFile emptied the file of the first save before it failed }
   fn := TemporaryFileName;
   PDF := TPdfDocument.Create(false, 0, pdfaNone);
@@ -4005,6 +4044,10 @@ begin
     end;
     Check(raised, 'the struct element left open is reported');
     Check(not FileExists(fn), 'and no truncated file is left');
+    // the failed save did not consume the document
+    PDF.Canvas.EndStructContent;
+    Check(PDF.SaveToFile(fn), 'closed, the document saves');
+    Check(FileExists(fn), 'to the file');
   finally
     PDF.Free;
     DeleteFile(fn);
