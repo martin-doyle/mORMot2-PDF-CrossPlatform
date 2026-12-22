@@ -83,6 +83,7 @@ type
     procedure TestExportClosesOpenList;
     /// a table header row that does not fit moves to the next page
     procedure TestTableHeaderPageBreak;
+    procedure TestTableBandingAcrossPageBreak;
     /// an outline destination uses the bottom margin of its own page
     procedure TestOutlinePerPageMargin;
     /// a call out of order or with a wrong argument raises EPdfReport
@@ -1902,6 +1903,58 @@ begin
     Report.EndDoc;
     CheckEqual(PageOfText(Report, 'HEAD'), 1, 'the header on the next page');
     CheckEqual(PageOfText(Report, 'ROW'), 1, 'its row below it');
+  finally
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestTableBandingAcrossPageBreak;
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+  p, i, LastTR: integer;
+  Fills: array[0..1] of TIntegerDynArray;
+  Cmd: TDrawCommand;
+begin
+  { the header repeated on a continuation page is no body row: the stripes
+    go on alternating across the break }
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    FillChar(Layout, SizeOf(Layout), 0);
+    SetLength(Layout.ColumnWidths, 1);
+    SetLength(Layout.ColumnAligns, 1);
+    Layout.ColumnWidths[0] := 17000;
+    Layout.AlternateRowColor := $F5F5F5;
+    Layout.BodyBkColor := clWhite;
+    Report.BeginTable(Layout);
+    Report.DrawTableHeader(['HEAD']);
+    while Report.PageCount < 2 do
+      Report.DrawTableRow(['ROW']);
+    Report.EndTable;
+    Report.EndDoc;
+    CheckEqual(Report.PageCount, 2, 'the table crosses one page break');
+    for p := 0 to 1 do
+    begin
+      Fills[p] := nil;
+      LastTR := -1;
+      for i := 0 to high(Report.Pages[p].Commands) do
+      begin
+        Cmd := Report.Pages[p].Commands[i];
+        if Cmd.Kind = dckBeginTR then
+          LastTR := Cmd.Color
+        else if (Cmd.Kind = dckFillRect) and (LastTR = 0) then
+        begin
+          SetLength(Fills[p], length(Fills[p]) + 1);
+          Fills[p][high(Fills[p])] := Cmd.Color;
+          LastTR := -1; // one fill per row
+        end;
+      end;
+    end;
+    Check((Fills[0] <> nil) and (Fills[1] <> nil), 'body rows on both pages');
+    if (Fills[0] <> nil) and (Fills[1] <> nil) then
+      Check(Fills[0][high(Fills[0])] <> Fills[1][0],
+        'the first row of page 2 differs from the last of page 1');
   finally
     Report.Free;
   end;

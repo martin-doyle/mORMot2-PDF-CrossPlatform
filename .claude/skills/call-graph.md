@@ -199,6 +199,8 @@ Application
   │              TDrawCommand(dckDrawRect, Layout.GridColor, LineWidth 1)
   │              EmitTextCmd → TDrawCommand(dckDrawText)
   │                (footer with FooterRowHeader: first cell RowHeader)
+  │    Inc(fTableRowIndex), except for kind 2: a repeated header keeps the
+  │      stripes of the body rows in phase across the break
   │    TDrawCommand(dckEndTR)
   │  DrawTableRow:
   │    RowHeight := LineHeightMM + CELL_PADDING  ← measured BEFORE SaveLayout

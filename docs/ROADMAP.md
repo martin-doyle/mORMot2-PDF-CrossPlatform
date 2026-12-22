@@ -62,6 +62,10 @@ v0.10.0 (2026-09-30).
   bookmark without an H element, and before `NewPage` a heading on page
   -1 that the export read past its pages; it raises `EPdfReport` now, as
   for an empty title
+- **Fixed:** the `AlternateRowColor` stripes of a `TGDIPages` table went
+  out of phase at every page break: the repeated header counted as a body
+  row, so the first row of the new page took the colour of the last row
+  before it
 - **Fixed:** a `TGDIPages` drawing call after `EndDoc` raised only with
   room left on the page: at its bottom the automatic page break reopened
   the report and recorded a stray page. `NewPage` raises after `EndDoc`

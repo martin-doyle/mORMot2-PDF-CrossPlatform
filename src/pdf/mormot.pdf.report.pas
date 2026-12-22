@@ -2159,7 +2159,8 @@ begin
 
   RestoreLayout;
   inc(fCurrentY, CellHeight);
-  inc(fTableRowIndex);
+  if ARowKind <> 2 then // a repeated header must not shift the stripes
+    inc(fTableRowIndex);
   TRCmd := NewCommand;
   TRCmd.Kind := dckEndTR;
   AddCommand(TRCmd);

@@ -290,6 +290,9 @@ begin
   result.HeaderBkColor     := $E0E0E0;
   result.BodyBkColor       := $FFFFFF;
   result.AlternateRowColor := $F5F5F5;   // 0 = no alternation
+  { body rows at an odd index take it, counted from the table's first row
+    (the header, if any, is row 0); a header repeated after a page break
+    is not counted }
   { leaving all four Footer* fields at '' / 0 / [] / 0 makes the row drawn by
     DrawTableFooter look exactly like the header row; a background of 0 is
     never black: header $E0E0E0, body clWhite, footer the header's }
