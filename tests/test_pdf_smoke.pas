@@ -82,6 +82,9 @@ type
     procedure TestLineToWritesCompletePath;
     {$endif PDF_HASVCLCANVAS}
     procedure TestTaggedTableRowGroups;
+    /// a Table on one page carries its /BBox layout attribute, one across
+    // two pages none (ISO 32000-1 Table 344)
+    procedure TestTaggedTableBBox;
     procedure TestTaggedUnicode;
     procedure TestShapingSwitch;
     procedure TestShapedAfterFallback;
@@ -576,7 +579,8 @@ begin
       0.75 pt pen: PAC wants the bounding box of a one-page Figure (B-13) }
     Check(Pos(RawByteString('/O/Layout/BBox['), s) > 0,
       'the Figure carries its /BBox layout attribute');
-    bb := Pos(RawByteString('/BBox['), s);
+    // the Figure's box: the one-page Table carries its own
+    bb := PosEx(RawByteString('/BBox['), s, Pos(RawByteString('/S/Figure'), s));
     Val(string(copy(s, bb + 6, PosEx(RawByteString(' '), s, bb) - bb - 6)),
       left, code);
     Check((bb > 0) and (code = 0) and (abs(left - 7.125) < 0.01),
@@ -1118,7 +1122,7 @@ end;
 { text of the object whose /S role is ARole, '' if absent }
 function ObjectTextOfRole(const Pdf, ARole: RawByteString): RawByteString;
 var
-  p, n, b, last, e: PtrInt;
+  p, n, b, last, e, depth: PtrInt;
 begin
   result := '';
   p := Pos(RawByteString('/S/') + ARole, Pdf);
@@ -1127,7 +1131,28 @@ begin
   { inside an object stream there is no object header to walk back to: the
     element ends at the next '>>' that closes its dictionary }
   e := PosEx(RawByteString('endobj'), Pdf, p);
-  n := PosEx(RawByteString('>>'), Pdf, p);
+  { the '>>' that closes the element, past an inline /A dictionary }
+  n := p;
+  depth := 1;
+  while (n < length(Pdf)) and
+        (depth > 0) do
+    if (Pdf[n] = '<') and
+       (Pdf[n + 1] = '<') then
+    begin
+      inc(depth);
+      inc(n, 2);
+    end
+    else if (Pdf[n] = '>') and
+            (Pdf[n + 1] = '>') then
+    begin
+      dec(depth);
+      if depth > 0 then
+        inc(n, 2);
+    end
+    else
+      inc(n);
+  if depth > 0 then
+    n := 0;
   if (n > 0) and
      ((e = 0) or (n < e)) then
   begin
@@ -1253,6 +1278,92 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestTaggedTableBBox;
+
+  { Layout 0: on one page; 1: rows on two pages; 2: opened on page 1, all
+    rows on page 2; 3: rows on page 1, a border drawn on page 2 before the
+    table is closed }
+  function TablePdf(Layout: integer): RawByteString;
+  var
+    PDF: TPdfDocument;
+    Stream: TMemoryStream;
+    r: integer;
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.Tagged := true;
+        PDF.AddPage;
+        UseSansFont(PDF, 12);
+        PDF.Canvas.BeginStructContent(psrTable);
+        if Layout = 2 then
+        begin
+          PDF.AddPage;
+          UseSansFont(PDF, 12);
+        end;
+        PDF.Canvas.BeginStructContent(psrTBody);
+        for r := 1 to 2 do
+        begin
+          if (Layout = 1) and
+             (r = 2) then
+          begin
+            PDF.AddPage;
+            UseSansFont(PDF, 12);
+          end;
+          PDF.Canvas.BeginStructContent(psrTR);
+          PDF.Canvas.BeginStructContent(psrTD);
+          DrawUtf8Text(PDF, 20 * PX, PAGE_H - (20 * r) * PX, 'Cell');
+          PDF.Canvas.EndStructContent;
+          PDF.Canvas.EndStructContent;
+        end;
+        PDF.Canvas.EndStructContent;
+        if Layout = 3 then
+        begin
+          PDF.AddPage;
+          StrokeRectPx(PDF, 10, 10, 100, 30);
+        end;
+        PDF.Canvas.EndStructContent;
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      SetLength(result, Stream.Size);
+      Stream.Position := 0;
+      Stream.Read(pointer(result)^, Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+var
+  tbl: RawByteString;
+  bb, code: integer;
+  left: double;
+begin
+  tbl := ObjectTextOfRole(TablePdf(0), 'Table');
+  Check(tbl <> '', 'the Table element is in the struct tree');
+  Check(PosEx('/O/Layout', tbl) > 0, 'a table on one page has a layout attribute');
+  bb := PosEx('/BBox[', tbl);
+  Check(bb > 0, 'a table on one page has its bounding box');
+  left := 0;
+  code := 1;
+  if bb > 0 then
+    Val(string(copy(tbl, bb + 6, PosEx(' ', tbl, bb) - bb - 6)), left, code);
+  Check((code = 0) and (abs(left - 20 * PX) < 0.01),
+    'the box starts where the cell text does');
+  tbl := ObjectTextOfRole(TablePdf(1), 'Table');
+  Check(tbl <> '', 'the split Table element is in the struct tree');
+  Check(PosEx('/BBox', tbl) = 0, 'a table across two pages has none');
+  tbl := ObjectTextOfRole(TablePdf(2), 'Table');
+  Check((tbl <> '') and (PosEx('/BBox', tbl) = 0),
+    'none for a table opened on the page before its rows');
+  tbl := ObjectTextOfRole(TablePdf(3), 'Table');
+  Check((tbl <> '') and (PosEx('/BBox', tbl) = 0),
+    'none for a table drawn on the page after its rows');
 end;
 
 const

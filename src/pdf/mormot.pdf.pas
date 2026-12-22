@@ -9921,15 +9921,19 @@ type
     AltText: RawUtf8;
     /// indirect dictionary, assigned in SerializeStructTree
     Dic: TPdfDictionary;
-    /// true once BBox* hold the extent of what was drawn inside a Figure
+    /// true once BBox* hold the extent of what was drawn inside a Figure or
+    // a Table
     HasBBox: boolean;
-    /// extent of a Figure in PDF user space, written as its /BBox layout
-    // attribute (PDF/UA-1 7.3, PAC: "Figure element ... with no bounding box")
+    /// extent of a Figure or Table in PDF user space, written as its /BBox
+    // layout attribute (ISO 32000-1 Table 344; PDF/UA-1 7.3, PAC: "Figure
+    // element ... with no bounding box")
     BBoxLeft, BBoxBottom, BBoxRight, BBoxTop: single;
+    /// the page BBox* were drawn on; -2 once drawing went on another page
+    BBoxPage: integer;
     destructor Destroy; override;
     procedure AddKid(aKid: TPdfStructElement);
     procedure AddMCID(aMCID, aPageIndex: integer);
-    procedure ExtendBBox(x1, y1, x2, y2: single);
+    procedure ExtendBBox(x1, y1, x2, y2: single; aPage: integer);
   end;
 
 const
@@ -9972,7 +9976,7 @@ begin
   aKid.Parent := self;
 end;
 
-procedure TPdfStructElement.ExtendBBox(x1, y1, x2, y2: single);
+procedure TPdfStructElement.ExtendBBox(x1, y1, x2, y2: single; aPage: integer);
 var
   tmp: single;
 begin
@@ -9991,12 +9995,15 @@ begin
   if not HasBBox then
   begin
     HasBBox := true;
+    BBoxPage := aPage;
     BBoxLeft := x1;
     BBoxBottom := y1;
     BBoxRight := x2;
     BBoxTop := y2;
     exit;
   end;
+  if aPage <> BBoxPage then
+    BBoxPage := -2; // a box of two pages' coordinates means nothing
   if x1 < BBoxLeft then
     BBoxLeft := x1;
   if y1 < BBoxBottom then
@@ -10024,7 +10031,7 @@ end;
 
 procedure TPdfDocument.SerializeStructTree;
 var
-  i, j, pageIdx, maxPage, mcid: integer;
+  i, j, pageIdx, maxPage, mcid, onePage: integer;
   elem: TPdfStructElement;
   docDic, parentTreeDic, attr: TPdfDictionary;
   kidsArr, numsArr, pageArr, mcrArr: TPdfArray;
@@ -10054,6 +10061,24 @@ var
     for m := 0 to aElem.MCIDCount - 1 do
       if aElem.MCIDPages[m] <> aElem.PageIndex then
         exit;
+    result := true;
+  end;
+
+  // a container has no regions of its own: its descendants' decide
+  function TreeOnOnePage(aElem: TPdfStructElement; var aPage: integer): boolean;
+  var
+    m: integer;
+  begin
+    result := false;
+    for m := 0 to aElem.MCIDCount - 1 do
+      if aPage < 0 then
+        aPage := aElem.MCIDPages[m]
+      else if aElem.MCIDPages[m] <> aPage then
+        exit;
+    if aElem.Kids <> nil then
+      for m := 0 to aElem.Kids.Count - 1 do
+        if not TreeOnOnePage(TPdfStructElement(aElem.Kids.List[m]), aPage) then
+          exit;
     result := true;
   end;
 
@@ -10137,15 +10162,20 @@ begin
     // PDF/UA-1 7.5: a header cell has to name the cells it heads (PAC: "no
     // associated subcells") - psrTH heads its column,
     // psrTHRow its row, e.g. the label of a totals line
+    onePage := elem.PageIndex;
     if elem.Role = psrTH then
       elem.Dic.AddItem('A', TPdfRawText.Create('<</O/Table/Scope/Column>>'))
     else if elem.Role = psrTHRow then
       elem.Dic.AddItem('A', TPdfRawText.Create('<</O/Table/Scope/Row>>'))
-    // PDF/UA-1 7.3: a Figure on one page needs its bounding box (PAC: "Figure
-    // element on a single page with no bounding box")
-    else if (elem.Role = psrFigure) and
-            elem.HasBBox and
-            FigureOnOnePage(elem) then
+    // a Figure or Table on one page needs its bounding box (ISO 32000-1
+    // Table 344; PDF/UA-1 7.3, PAC: "Figure element on a single page with
+    // no bounding box")
+    else if elem.HasBBox and
+            (((elem.Role = psrFigure) and
+              FigureOnOnePage(elem)) or
+             ((elem.Role = psrTable) and
+              (elem.BBoxPage = elem.PageIndex) and
+              TreeOnOnePage(elem, onePage))) then
     begin
       attr := TPdfDictionary.Create(fXRef);
       attr.AddItem('O', 'Layout');
@@ -13386,8 +13416,8 @@ begin
   for i := 0 to fDoc.fStructStack.Count - 1 do
   begin
     elem := TPdfStructElement(fDoc.fStructStack.List[i]);
-    if elem.Role = psrFigure then
-      elem.ExtendBBox(x1, y1, x2, y2);
+    if elem.Role in [psrFigure, psrTable] then
+      elem.ExtendBBox(x1, y1, x2, y2, fPage.fStructParents);
   end;
 end;
 

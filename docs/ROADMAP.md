@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** a tagged `Table` that lies on one page had no `/BBox` layout
+  attribute, which ISO 32000-1 Table 344 asks of tables as of figures; it
+  gets the box of what was drawn inside it now, as a `Figure` does - when
+  that is the page it was opened on (`pdf-engine.md`, Tagged PDF)
 - **Fixed:** with `UseOptionalContent`, the default optional-content
   configuration `/D` had no `/Name`, which PDF/A-2 and A-3 require (6.9);
   it is named `Default` now

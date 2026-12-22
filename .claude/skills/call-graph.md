@@ -975,7 +975,9 @@ SaveToStreamDirectEnd (called by ExportPdfStream):
       element with kids → /K [kid dicts and own MCR dicts], merged in
         document order via KidSeqs[]/MCIDSeqs[] (a P with Span kids)
       a Figure gets /Alt and a /BBox layout attribute from what was drawn
-        inside it (ExtendFigure)
+        inside it (ExtendFigure); a Table the same /BBox when all regions of
+        its descendants and all drawing while it was open sit on the page
+        it was opened on (ISO 32000-1 Table 344)
       /ParentTree /Nums: per page an array indexed by MCID; an element
         continued across a page break appears in both pages' arrays
 ```
