@@ -436,7 +436,7 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
   The same pixels give the same image, across pages too. An empty bitmap (no
   width or no height) gives no image: it returns ''
 - `BitmapHash` (public) is that reuse key: CRC32C lanes over the rows - the
-  DIB row on the VCL, `RawImage.Description.BytesPerLine` on the LCL, which
+  DIB row on the VCL (pf15bit at its 16 bits per pixel), `RawImage.Description.BytesPerLine` on the LCL, which
   may align rows less than a DIB (a pf1bit row of 10 pixels: 2 bytes on LCL
   win32), so a DIB row length would read past the last row - after the
   palette entries and the color key of a pf24bit bitmap

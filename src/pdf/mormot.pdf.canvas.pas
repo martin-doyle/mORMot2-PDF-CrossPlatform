@@ -1366,7 +1366,8 @@ var
   pal: array of TPaletteEntry;
   key: integer;
 const
-  PERROW: array[TPixelFormat] of byte = (0, 1, 4, 8, 15, 16, 24, 32, 0);
+  // pf15bit is stored as 16 bits per pixel: its DIB rows are that long
+  PERROW: array[TPixelFormat] of byte = (0, 1, 4, 8, 16, 16, 24, 32, 0);
 begin
   FillZero(result.b);
   w := B.Width;

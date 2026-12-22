@@ -947,6 +947,27 @@ begin
     result.c[y and 3] := crc32c(result.c[y and 3], B.ScanLine[y], row);
 end;
 
+{$ifndef FPC}
+// 17 x 2 pixels of pf15bit, black - or with the last pixel of each row red
+function NewBitmap15(RedLast: boolean): TBitmap;
+var
+  y: integer;
+  p: PWordArray;
+begin
+  result := TBitmap.Create;
+  result.PixelFormat := pf15bit;
+  result.Width := 17;
+  result.Height := 2;
+  for y := 0 to 1 do
+  begin
+    p := result.ScanLine[y];
+    FillChar(p^, 17 * 2, 0);
+    if RedLast then
+      p^[16] := $7C00;
+  end;
+end;
+{$endif FPC}
+
 // the reuse key: the same pixels with a color key are another image, unless
 // the key writes no /Mask; a width whose rows the LCL does not pad to four
 // bytes is hashed as the LCL holds it
@@ -990,6 +1011,23 @@ begin
   CheckEqual(n4, n3, 'a width of 10 pixels: the same bitmap, one image');
   CheckEqual(n5, n3, 'the same pixels in another bitmap: one image');
   CheckEqual(n7, n6, 'pf32bit: the color key changes nothing');
+  {$ifndef FPC}
+  // pf15bit holds 16 bits per pixel: a difference in the last pixel of a
+  // row is another image (on Delphi 7 pf15bit reads back as pfCustom)
+  b1 := NewBitmap15(false);
+  b2 := NewBitmap15(true);
+  doc := TPdfDocument.Create;
+  try
+    doc.AddPage;
+    n1 := CreateOrGetBitmapImage(doc, b1);
+    n2 := CreateOrGetBitmapImage(doc, b2);
+  finally
+    doc.Free;
+    b1.Free;
+    b2.Free;
+  end;
+  Check(n2 <> n1, 'pf15bit: the last pixel of a row is hashed');
+  {$endif FPC}
   // four rows of 10 pixels, 1 and 8 bits: the row length of the framework -
   // lanes 1 to 3 hold rows only (lane 0 the palette of the VCL first)
   for pf := pf1bit to pf8bit do

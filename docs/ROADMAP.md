@@ -704,6 +704,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** on Delphi, the image reuse key of a pf15bit `TBitmap` read its
+  rows as 15 bits per pixel, though the DIB holds 16: two bitmaps that
+  differed only near the right edge became one image; it reads 16 now
 - **Fixed (docs):** the bridge's unit header and `VclCanvas` said only
   Delphi loses calls through a plain `TCanvas` reference; on FPC `FillRect`,
   `Polyline`, `Polygon` and `StretchDraw` are reintroduced as well, which
