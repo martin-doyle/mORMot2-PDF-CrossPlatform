@@ -146,7 +146,10 @@ begin
     Doc.EndStructContent; // TBody
   Doc.EndStructContent; // Table
 
-  Doc.SaveToFile(PdfFileName); // pdf_demo_<os>_<cpu>_<compiler>.pdf next to the executable
+  // pdf_demo_<os>_<cpu>_<compiler>.pdf next to the executable; false when
+  // the file cannot be written, e.g. while a viewer holds it
+  if not Doc.SaveToFile(PdfFileName) then
+    ExitCode := 1;
   Doc.Free;
 end;
 ```

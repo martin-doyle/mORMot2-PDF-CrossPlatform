@@ -94,6 +94,7 @@ var
   SansFont, SerifFont,
   MonoFont:             string;
   PdfSize:              Int64;
+  Saved:                boolean;
 
 begin
   Doc := TPdfDocumentVcl.Create;
@@ -144,9 +145,15 @@ begin
     C.Font.Size  := 16;
     C.TextOutUtf8(40, 250, CJK_SENTENCE);
 
-    Doc.SaveToFile(PdfFileName);
+    // false when the file cannot be written, e.g. while a viewer holds it
+    Saved := Doc.SaveToFile(PdfFileName);
   finally
     Doc.Free;
+  end;
+  if not Saved then
+  begin
+    WriteLn('Cannot write ', PdfFileName, ' - is it open in a viewer?');
+    Halt(1);
   end;
 
   PdfSize := mormot.core.os.FileSize(PdfFileName);
