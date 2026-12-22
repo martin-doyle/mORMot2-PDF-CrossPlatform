@@ -4206,20 +4206,26 @@ const
   UNKNOWN = 'No Such mORMot Font';
 var
   PDF: TPdfDocument;
+  proportional: TPdfFont;
 begin
   { the cache of a resolved raster font name ignored AIsFixedWidth: a name
     resolved to the proportional fallback stayed it when asked for as fixed
     width, which takes Courier New - where Courier New is missing, both are
-    the fallback }
+    the fallback and nothing can be told apart: skipped there }
   Check(EnsureTestFonts, 'the test fonts registered');
+  if not SystemFaceExtra(self, 'Courier New') then
+    exit;
   PDF := TPdfDocument.Create(false, 0, pdfaNone);
   try
     PDF.FontFallBackName := TEST_SANS;
     PDF.AddPage;
-    PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET); // resolved, cached
+    // resolved, cached
+    proportional := PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET);
     Check(PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET, -1, true) =
           PDF.Canvas.SetFont('Courier New', 12, [], TEST_FONT_CHARSET),
       'fixed width: Courier New');
+    Check(PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET, -1, true) <>
+          proportional, 'not the cached proportional fallback');
   finally
     PDF.Free;
   end;
