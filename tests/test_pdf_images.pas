@@ -132,6 +132,8 @@ type
     procedure MetaFileBitmapOutsideRecord;
     /// a region record whose rectangles do not fit it is skipped
     procedure MetaFileMalformedRegion;
+    /// a text record whose characters lie outside it draws no text
+    procedure MetaFileMalformedText;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -3377,6 +3379,72 @@ begin
   Check(PosEx(' re'#10, txt) > 0, 'the rectangle after them drawn');
 end;
 
+// 'Hello' by ExtTextOutW, then a rectangle; the text record patched: nChars
+// $FFFFFFFF (Kind 0) or 200000 (1), offString far (2); '' when it raised
+function MalformedTextEmf(Kind: integer; out Raised: boolean): RawUtf8;
+const
+  HELLO: array[0..4] of WideChar = ('H', 'e', 'l', 'l', 'o');
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+begin
+  result := '';
+  Raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      ExtTextOutW(mc.Handle, 10, 10, 0, nil, @HELLO, 5, nil);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Rectangle(mc.Handle, 50, 50, 100, 100); // drawn after it
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    UniqueRawUtf8(RawUtf8(bytes));
+    recs := EmfRecords(bytes, R_EXTTEXTOUTW);
+    if length(recs) <> 1 then
+      exit;
+    // EMRTEXT.nChars at 44, offString at 48
+    case Kind of
+      0:
+        PCardinal(@PByteArray(bytes)[recs[0] + 44])^ := $FFFFFFFF;
+      1:
+        PCardinal(@PByteArray(bytes)[recs[0] + 44])^ := 200000;
+    else
+      PCardinal(@PByteArray(bytes)[recs[0] + 48])^ := $7FFFFFF0;
+    end;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      result := RenderedEmf(mf, 0, 0, tcNeverClip);
+    except
+      Raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedText;
+var
+  k: integer;
+  raised: boolean;
+  txt: RawUtf8;
+begin
+  for k := 0 to 2 do
+  begin
+    txt := MalformedTextEmf(k, raised);
+    Check(not raised, 'rendered without an exception');
+    Check(PosEx(' Tj'#10, txt) = 0, 'no text of the record');
+    Check(PosEx(' re'#10, txt) > 0, 'the rectangle after it drawn');
+  end;
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
 var
   k: integer;
@@ -5845,6 +5913,14 @@ var
   i: integer;
 begin
   for i := 1 to 6 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedText;
+var
+  i: integer;
+begin
+  for i := 1 to 9 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

@@ -4548,6 +4548,14 @@ var
   end;
 
 begin
+  // characters outside the record: skipped, as a whole (dx is checked below)
+  if (R.emr.iType = EMR_EXTTEXTOUTA) and
+     (R.emrtext.fOptions and ETO_GLYPH_INDEX = 0) then
+    i := 1 // bytes
+  else
+    i := 2; // WideChars or glyph indices
+  if Int64(R.emrtext.offString) + Int64(R.emrtext.nChars) * i > R.emr.nSize then
+    exit;
   inpath := fPathRecording;
   // ETO_OPAQUE fills its rectangle in the background colour, the brush aside
   opaquerect := (R.emrtext.fOptions and ETO_OPAQUE <> 0) and

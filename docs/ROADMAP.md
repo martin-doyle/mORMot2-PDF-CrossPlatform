@@ -792,6 +792,11 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** an `ExtTextOut` record of a metafile from outside whose
+  characters (`nChars`, `offString`) do not fit the record read past it,
+  up to an access violation out of `RenderMetaFile`, or put the bytes after
+  it into the page text; such a record is skipped now (its advances were
+  checked with the `ETO_PDY` fix)
 - **Fixed (EMF):** an `ExtSelectClipRgn` record of a metafile from outside
   read its region's rectangles by their count, unchecked: a count beyond
   the record raised out of `RenderMetaFile` or wrote garbage clip
