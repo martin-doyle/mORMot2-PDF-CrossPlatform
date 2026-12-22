@@ -721,9 +721,10 @@ v0.10.0 (2026-09-30).
   pixels but took the screen's dpi: on a scaled Windows display (150%) the
   lines were drawn into each other; both pin `ScreenLogPixels := 96` now
 - **Fixed:** `tests\build_delphi7.bat` stopped on a fresh clone at the
-  `{$R *.res}` of five demos - the file lazbuild makes, not versioned. It
-  and `build_delphi2010.bat` compile an empty resource file in its place now
-  when the project folder has none
+  `{$R *.res}` of a demo that carries one (`chinese_demo`, run) - the file
+  lazbuild makes, not versioned. It compiles an empty resource file in its
+  place now when the project folder has none; `build_delphi2010.bat` does
+  the same, not yet run on Delphi 2010
 - **Fixed:** a `TTableLayout` background left at 0 filled its cells black
   under the black cell text (header, data rows, a footer setting only some
   `Footer*` fields), and `BeginTable(ColWidths, ColAligns)` kept the layout
