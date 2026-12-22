@@ -2121,6 +2121,9 @@ type
     end;
   end;
 
+  // the rectangles of a clip region, as PDF boxes
+  TPdfBoxDynArray = array of TPdfBox;
+
   /// internal state machine used during EMF drawing
   // - contain the EMF enumeration engine state parameters
   TPdfEnum = class
@@ -2157,7 +2160,7 @@ type
     fDC: array of TPdfEnumState;
     // the clip regions as PDF boxes, kept so that RestoreDC can apply the
     // one of the state it restores
-    fClipRegions: array of array of TPdfBox;
+    fClipRegions: array of TPdfBoxDynArray;
     // a region SetMetaRgn kept, inside the ones kept before it (Parent)
     fMetaClips: array of record
       Region, Parent: integer;
@@ -2258,6 +2261,14 @@ type
     // included - normalized
     function DeviceBoundsBox(const Rect: TRect): TPdfBox;
     procedure ExtSelectClipRgn(data: PEMRExtSelectClipRgn);
+    // the boxes of the current region, normalized: around the header bounds if none
+    function CurrentBoxes: TPdfBoxDynArray;
+    // Boxes as a new region, selected: none clips everything
+    procedure SelectRegion(const Boxes: TPdfBoxDynArray);
+    // EMR_EXCLUDECLIPRECT: the current region without Rect
+    procedure ExcludeClip(const Rect: TRect);
+    // EMR_OFFSETCLIPRGN: the current region moved by logical units
+    procedure OffsetClip(const Offset: TPoint);
     // get current clipping area
     function GetClipRect: TPdfBox;
     procedure GradientFill(Data: PEMGradientFill);
@@ -3110,6 +3121,10 @@ begin
       E.ExtSelectClipRgn(PEMRExtSelectClipRgn(R));
     EMR_INTERSECTCLIPRECT:
       E.IntersectClip(TRect(PEMRIntersectClipRect(R)^.rclClip));
+    EMR_EXCLUDECLIPRECT: // the layout of EMR_INTERSECTCLIPRECT
+      E.ExcludeClip(TRect(PEMRIntersectClipRect(R)^.rclClip));
+    EMR_OFFSETCLIPRGN: // emr, ptlOffset
+      E.OffsetClip(PPoint(PAnsiChar(R) + SizeOf(TEMR))^);
     EMR_SETMAPMODE:
       E.SetExtents(false, st^.ViewSize, PEMRSetMapMode(R)^.iMode);
     EMR_BEGINPATH:
@@ -4227,44 +4242,154 @@ begin
   SelectClip(fDC[fDCIndex].MetaClip, n + 1);
 end;
 
+// a box of a region, unless it is empty
+procedure AddBox(var Boxes: TPdfBoxDynArray; const Box: TPdfBox);
+begin
+  if (Box.Width > 0) and
+     (Box.Height > 0) then
+  begin
+    SetLength(Boxes, length(Boxes) + 1);
+    Boxes[high(Boxes)] := Box;
+  end;
+end;
+
 procedure TPdfEnum.ExtSelectClipRgn(data: PEMRExtSelectClipRgn);
 var
-  i, n: integer;
+  i, j: integer;
   d: PRgnData;
   pr: PRect;
+  rgn, cur, res: TPdfBoxDynArray;
 begin
   // see http://www.codeproject.com/Articles/1944/Guide-to-WIN-Regions
-  if data^.iMode <> RGN_COPY then
-    exit; // we are handling RGN_COPY (5) only
+  if (data^.iMode <> RGN_COPY) and
+     (data^.iMode <> RGN_AND) then
+    exit; // RGN_OR, RGN_DIFF and RGN_XOR are not handled
   if Data^.cbRgnData > 0 then
   begin
     d := EmfRecordRgn(pointer(Data), @Data^.RgnData, Data^.cbRgnData);
     if d = nil then
       exit; // the rectangles do not fit the record: skipped
     pr := pointer(PtrUInt(d) + d^.rdh.dwSize);
-    n := length(fClipRegions);
-    SetLength(fClipRegions, n + 1);
-    SetLength(fClipRegions[n], d^.rdh.nCount);
+    SetLength(rgn, d^.rdh.nCount);
     for i := 0 to integer(d^.rdh.nCount) - 1 do
     begin
-      fClipRegions[n][i] := DeviceBox(pr^);
+      rgn[i] := DeviceBox(pr^); // unnormalized: RGN_COPY writes the 're' as before
       inc(pr);
+    end;
+    if (data^.iMode = RGN_AND) and
+       (fDC[fDCIndex].ClipRegion <> 0) then
+    begin
+      // the part both regions cover: each pair of their rectangles
+      cur := CurrentBoxes;
+      res := nil;
+      for i := 0 to high(cur) do
+        for j := 0 to high(rgn) do
+          AddBox(res, IntersectClipRect(cur[i], rgn[j]));
+      rgn := res;
     end;
     // an empty region clips everything: one empty box, as IntersectClip -
     // without a rectangle the clip was 'n h W n', no path at all
-    if fClipRegions[n] = nil then
-    begin
-      SetLength(fClipRegions[n], 1);
-      fClipRegions[n][0] := PdfBox(0, 0, 0, 0);
-    end;
-    fDC[fDCIndex].ClipRegion := n + 1;
-    // the text and bitmaps clip to its box: it was never set, so empty
-    fDC[fDCIndex].ClipRgn := RegionBox(n + 1);
+    SelectRegion(rgn);
+  end
+  else if data^.iMode = RGN_COPY then
+  begin
+    fDC[fDCIndex].ClipRegion := 0;
+    fDC[fDCIndex].ClipRgnNull := true;
+    SelectClip(fDC[fDCIndex].MetaClip, 0);
+  end;
+end;
+
+function TPdfEnum.CurrentBoxes: TPdfBoxDynArray;
+var
+  i, cur: PtrInt;
+  b: TPdfBox;
+begin
+  result := nil;
+  cur := fDC[fDCIndex].ClipRegion;
+  if cur = 0 then
+  begin
+    // the header bounds, a device pixel wider: a stroke is centred on its
+    // edge; a far box only without them, as a box written for the clip
+    // widens a figure's /BBox
+    b := NormalizedBox(fInitMetaRgn);
+    if (b.Width > 0) and
+       (b.Height > 0) then
+      AddBox(result, PdfBox(b.Left - fCanvas.fDevScaleX, b.Top - fCanvas.fDevScaleY,
+        b.Width + 2 * fCanvas.fDevScaleX, b.Height + 2 * fCanvas.fDevScaleY));
+    if result = nil then
+      AddBox(result, PdfBox(-100000, -100000, 200000, 200000));
   end
   else
-    fDC[fDCIndex].ClipRegion := 0;
-  fDC[fDCIndex].ClipRgnNull := fDC[fDCIndex].ClipRegion = 0;
-  SelectClip(fDC[fDCIndex].MetaClip, fDC[fDCIndex].ClipRegion);
+    for i := 0 to high(fClipRegions[cur - 1]) do
+      AddBox(result, NormalizedBox(fClipRegions[cur - 1][i]));
+end;
+
+procedure TPdfEnum.SelectRegion(const Boxes: TPdfBoxDynArray);
+var
+  n: PtrInt;
+begin
+  n := length(fClipRegions);
+  SetLength(fClipRegions, n + 1);
+  fClipRegions[n] := Boxes;
+  if fClipRegions[n] = nil then
+  begin
+    SetLength(fClipRegions[n], 1);
+    fClipRegions[n][0] := PdfBox(0, 0, 0, 0);
+  end;
+  fDC[fDCIndex].ClipRegion := n + 1;
+  // the text and bitmaps clip to its box
+  fDC[fDCIndex].ClipRgn := RegionBox(n + 1);
+  fDC[fDCIndex].ClipRgnNull := false;
+  SelectClip(fDC[fDCIndex].MetaClip, n + 1);
+end;
+
+procedure TPdfEnum.ExcludeClip(const Rect: TRect);
+var
+  x, i: TPdfBox;
+  cur, res: TPdfBoxDynArray;
+  k: PtrInt;
+begin
+  x := NormalizedBox(fCanvas.BoxExclI(Rect)); // exclusive, as IntersectClip
+  cur := CurrentBoxes;
+  res := nil;
+  for k := 0 to high(cur) do
+  begin
+    i := IntersectClipRect(cur[k], x);
+    if (i.Width <= 0) or
+       (i.Height <= 0) then
+    begin
+      AddBox(res, cur[k]);
+      continue;
+    end;
+    // what is left of the box: below, above, left and right of the hole
+    AddBox(res, PdfBox(cur[k].Left, cur[k].Top, cur[k].Width,
+      i.Top - cur[k].Top));
+    AddBox(res, PdfBox(cur[k].Left, i.Top + i.Height, cur[k].Width,
+      cur[k].Top + cur[k].Height - i.Top - i.Height));
+    AddBox(res, PdfBox(cur[k].Left, i.Top, i.Left - cur[k].Left, i.Height));
+    AddBox(res, PdfBox(i.Left + i.Width, i.Top,
+      cur[k].Left + cur[k].Width - i.Left - i.Width, i.Height));
+  end;
+  SelectRegion(res);
+end;
+
+procedure TPdfEnum.OffsetClip(const Offset: TPoint);
+var
+  cur: TPdfBoxDynArray;
+  dx, dy: single;
+  k: PtrInt;
+begin
+  if fDC[fDCIndex].ClipRegion = 0 then
+    exit; // no region to move
+  dx := fCanvas.I2X(Offset.X) - fCanvas.I2X(0);
+  dy := fCanvas.I2Y(Offset.Y) - fCanvas.I2Y(0);
+  cur := CurrentBoxes;
+  for k := 0 to high(cur) do
+  begin
+    cur[k].Left := cur[k].Left + dx;
+    cur[k].Top := cur[k].Top + dy;
+  end;
+  SelectRegion(cur);
 end;
 
 procedure TPdfEnum.SelectClip(Meta, Region: integer);

@@ -140,6 +140,9 @@ type
     /// a mono or DIB pattern brush fills nothing: the brush selected before
     // it never fills its shape
     procedure MetaFilePatternBrush;
+    /// ExcludeClipRect, ExtSelectClipRgn with RGN_AND and OffsetClipRgn
+    // change the clip as GDI does
+    procedure MetaFileClipRecords;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1615,6 +1618,8 @@ const
   R_POLYBEZIER16 = 85;
   R_POLYGON16 = 86;
   R_POLYDRAW16 = 92;
+  R_OFFSETCLIPRGN = 26;
+  R_EXCLUDECLIPRECT = 29;
   R_CREATEMONOBRUSH = 93;
   R_CREATEDIBPATTERNBRUSHPT = 94;
   R_SAVEDC = 33;
@@ -3637,6 +3642,89 @@ begin
         DeleteObject(bmp);
     end;
   end;
+end;
+
+// a black square at 0,0-40,40 after one of the clip records
+function ClipRecordEmf(Kind: integer; out Records: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  rgn: HRGN;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+begin
+  Records := 0;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      dc := mc.Handle;
+      SelectObject(dc, GetStockObject(NULL_PEN));
+      SelectObject(dc, GetStockObject(BLACK_BRUSH));
+      case Kind of
+        0:
+          ExcludeClipRect(dc, 10, 10, 20, 20);
+        1:
+          begin
+            IntersectClipRect(dc, 0, 0, 30, 30);
+            rgn := CreateRectRgn(10, 10, 50, 50);
+            ExtSelectClipRgn(dc, rgn, RGN_AND);
+            DeleteObject(rgn);
+          end;
+      else
+        begin
+          IntersectClipRect(dc, 0, 0, 20, 20);
+          OffsetClipRgn(dc, 10, 10);
+        end;
+      end;
+      Rectangle(dc, 0, 0, 41, 41);
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    case Kind of
+      0:
+        Records := length(EmfRecords(bytes, R_EXCLUDECLIPRECT));
+      1:
+        begin
+          // EMREXTSELECTCLIPRGN.iMode at 12
+          recs := EmfRecords(bytes, R_EXTSELECTCLIPRGN);
+          if (length(recs) = 1) and
+             (PInteger(@PByteArray(bytes)[recs[0] + 12])^ = RGN_AND) then
+            Records := 1;
+        end;
+    else
+      Records := length(EmfRecords(bytes, R_OFFSETCLIPRGN));
+    end;
+    result := RenderedEmf(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileClipRecords;
+var
+  txt: RawUtf8;
+  n: integer;
+begin
+  // the hole at 7.5..15 pt: four boxes around it, within the header bounds
+  // GDI records for this square (0..30 pt) a device pixel wider, clip it
+  txt := ClipRecordEmf(0, n);
+  CheckEqual(n, 1, 'ExcludeClipRect recorded');
+  Check(PosEx(#10'W'#10, txt) > 0, 'a clip');
+  CheckEqual(CountOccurrences(' re'#10, txt), 5, 'four boxes and the square');
+  Check(PosEx(#10'15 827 15.75 7.5 re'#10, txt) > 0, 'the box right of the hole');
+  // 0..30 and 10..50: 10..30 px, 7.5..22.5 pt
+  txt := ClipRecordEmf(1, n);
+  CheckEqual(n, 1, 'ExtSelectClipRgn RGN_AND recorded');
+  Check(PosEx(#10'7.5 819.5 15 15 re'#10, txt) > 0, 'the intersection clips');
+  // 0..20 moved by 10: 10..30 px
+  txt := ClipRecordEmf(2, n);
+  CheckEqual(n, 1, 'OffsetClipRgn recorded');
+  Check(PosEx(#10'7.5 819.5 15 15 re'#10, txt) > 0, 'the moved region clips');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
@@ -6131,6 +6219,14 @@ var
   i: integer;
 begin
   for i := 1 to 10 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileClipRecords;
+var
+  i: integer;
+begin
+  for i := 1 to 8 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

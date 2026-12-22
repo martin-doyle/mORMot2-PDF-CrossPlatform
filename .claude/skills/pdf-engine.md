@@ -583,7 +583,16 @@ canvas hold that one (`fClipActive`): from `ExtSelectClipRgn`, `RestoreDC`
 and, with 0, at the end of `RenderMetaFile`. `EMR_INTERSECTCLIPRECT` is such
 a region too (`IntersectClip`): each rectangle of the current region within
 the record's, or the record's alone without one, an empty box when nothing is
-left - GDI clips all output to it, shapes as well. The state's `ClipRgn` is
+left - GDI clips all output to it, shapes as well. Three more records make a
+region of their own the same way (`SelectRegion`, `MetaFileClipRecords`):
+`EMR_EXCLUDECLIPRECT` cuts its rectangle out of each box of the current
+region (up to four boxes left of each; without a region, of the bounds of
+`EMR_HEADER` a device pixel wider - a stroke on their edge is drawn centred
+on it - or of a far box when the bounds are empty: a far box written for
+every clip would widen the `/BBox` of a tagged figure), `EMR_EXTSELECTCLIPRGN` with `RGN_AND` keeps the parts of
+each pair of boxes both regions cover, and `EMR_OFFSETCLIPRGN` moves the
+boxes by its logical offset. `RGN_OR`, `RGN_DIFF` and `RGN_XOR` are not
+handled: the clip stays as it was. The state's `ClipRgn` is
 the box around its region, which the text (`tcAlwaysClip`) and bitmaps clip
 to besides: it was never set for a region, so the text after
 `SelectClipRgn` clipped to an empty box. `SetMetaRgn` keeps the `q` of the
