@@ -717,6 +717,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** the TCanvas bridge stroked a shape with `Pen.Style = psClear`
   when the brush was `bsClear`, and drew a `Polyline` under `psClear`; it
   draws nothing then, as `LineTo` already did
+- **Fixed:** `rtl_demo` and `chinese_demo` laid out their lines in 96-dpi
+  pixels but took the screen's dpi: on a scaled Windows display (150%) the
+  lines were drawn into each other; both pin `ScreenLogPixels := 96` now
 - **Fixed:** `tests\build_delphi7.bat` stopped on a fresh clone at the
   `{$R *.res}` of five demos - the file lazbuild makes, not versioned. It
   and `build_delphi2010.bat` compile an empty resource file in its place now

@@ -110,6 +110,9 @@ var
 begin
   Doc := TPdfDocumentVcl.Create;
   try
+    // the layout below is in pixels of 96 dpi, the font sizes in points:
+    // not the screen's dpi, or a scaled display draws the lines into each other
+    Doc.ScreenLogPixels  := 96;
     Doc.EmbeddedTTF      := true;
     // subset: both subsetters are fed the shaped glyph IDs themselves, so the
     // GSUB output survives - hb-subset on Linux/macOS (R-12), CreateFontPackage

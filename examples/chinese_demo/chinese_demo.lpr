@@ -98,6 +98,9 @@ var
 begin
   Doc := TPdfDocumentVcl.Create;
   try
+    // the layout below is in pixels of 96 dpi, the font sizes in points:
+    // not the screen's dpi, or a scaled display draws the lines into each other
+    Doc.ScreenLogPixels  := 96;
     Doc.EmbeddedTTF      := true;
     Doc.EmbeddedWholeTtf := false; // subset: hb-subset on POSIX (R-12),
                                    // CreateFontPackage on Windows (R-15) -
