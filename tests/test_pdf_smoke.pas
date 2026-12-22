@@ -359,8 +359,11 @@ begin
       PDF.VclCanvas.Font.Name := 'Helvetica';
       c.TextOut(40, 40, 'Through TCanvas');
       c.Rectangle(40, 80, 140, 120);
-      // reintroduced on every compiler: the measuring DC gets it
+      // reintroduced on every compiler: not the bridge's - Windows only, on
+      // GTK2 the call prints a Gdk-CRITICAL warning in the test run
+      {$ifdef MSWINDOWS}
       c.FillRect(c.ClipRect);
+      {$endif MSWINDOWS}
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
@@ -370,7 +373,7 @@ begin
     Check(PosEx('(Through TCanvas) Tj', s) > 0, 'the text');
     CheckEqual(CountOccurrences(' re'#10, s), 1, 'the rectangle');
     {$else}
-    Check(PosEx('Through TCanvas', s) = 0, 'no text: the measuring DC got it');
+    Check(PosEx('Through TCanvas', s) = 0, 'no text: the bridge was bypassed');
     CheckEqual(CountOccurrences(' re'#10, s), 0, 'no rectangle');
     {$endif FPC}
   finally
@@ -4648,8 +4651,10 @@ begin
     s := StreamToRaw(Stream);
     Check(PosEx('165 445 120 60 re', s) > 0, 'the rectangle on the landscape page');
     Check(PosEx(' 556 Td', s) > 0, 'the text on the landscape page');
-    // 642 = 792 - 150: the new default, which the page does not have
-    Check(PosEx('165 642 120 60 re', s) = 0,
+    // 642 = 792 - 150: the new default, which the page does not have;
+    // 692 = 842 - 150: the A4 height the page was added with
+    Check((PosEx('165 642 120 60 re', s) = 0) and
+          (PosEx('165 692 120 60 re', s) > 0),
       'the page added before the default changed keeps its height');
   finally
     Stream.Free;

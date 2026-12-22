@@ -2,12 +2,13 @@
 
 ## TPdfDocumentVcl — TCanvas Methods
 
-Coordinates in pixels, origin top-left. Requires LCL.
+Coordinates in pixels, origin top-left. Requires the LCL (FPC) or the VCL
+(Delphi).
 
 `C` is `Doc.VclCanvas`, of type `TPdfVclCanvas`: keep that type. Through a
 plain `TCanvas` reference the methods reintroduced by the bridge - all of
 them on Delphi; `FillRect`, `Polyline`, `Polygon` and `StretchDraw` on FPC -
-bypass the bridge and use the measuring device: nothing reaches the PDF.
+bypass the bridge: nothing reaches the PDF.
 
 ### Text
 

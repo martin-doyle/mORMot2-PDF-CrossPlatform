@@ -25,7 +25,7 @@ interface
 
 // the LCL declares the TCanvas drawing methods virtual, Delphi 7's VCL does
 // not: there they are reintroduced, and only a TPdfVclCanvas reference
-// reaches them - a call through TCanvas draws on the measuring DC; FillRect,
+// reaches them - a call through TCanvas bypasses the bridge; FillRect,
 // Polyline, Polygon and StretchDraw are reintroduced on FPC as well
 {$ifdef FPC}
   {$define PDF_CANVASVIRTUAL}

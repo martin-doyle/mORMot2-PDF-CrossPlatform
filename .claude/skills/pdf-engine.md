@@ -23,7 +23,7 @@ builds layer 1 only. The `TCanvas` drawing methods are virtual in the LCL and
 static in Delphi 7's VCL. `TPdfVclCanvas` overrides them under FPC and
 reintroduces them under Delphi (`PDF_CANVASVIRTUAL`, defined for FPC only),
 so on Delphi only a `TPdfVclCanvas` reference reaches the PDF: a call through
-`TCanvas` draws on the measuring DC. On FPC the same holds for `FillRect`,
+`TCanvas` bypasses the bridge, nothing reaches the PDF. On FPC the same holds for `FillRect`,
 `Polyline`, `Polygon` and `StretchDraw`, which are reintroduced there too. `VclCanvas` therefore has the type
 `TPdfVclCanvas`; keep it. Code for every compiler follows the rule in
 `CLAUDE.md` (Coding Conventions): mORMot2 functions first — `PosEx`, not the
