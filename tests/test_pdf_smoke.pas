@@ -4248,9 +4248,9 @@ begin
   end;
 end;
 
-// microseconds SaveToStream takes for Pages tagged pages of 100 paragraphs,
-// the fastest of three runs
-function TaggedSaveTime(Pages: integer): Int64;
+// microseconds SaveToStream takes for Pages pages of 100 paragraphs, each a
+// small filled box, tagged or not; the fastest of Runs runs
+function SaveTime(Pages: integer; Tagged: boolean; Runs: integer): Int64;
 var
   PDF: TPdfDocument;
   Stream: TMemoryStream;
@@ -4258,20 +4258,24 @@ var
   start, stop: Int64;
 begin
   result := high(Int64);
-  for run := 1 to 3 do
+  for run := 1 to Runs do
   begin
     Stream := TMemoryStream.Create;
     try
       PDF := TPdfDocument.Create(false, 0, pdfaNone);
       try
-        PDF.Tagged := true;
+        PDF.Tagged := Tagged;
         for p := 1 to Pages do
         begin
           PDF.AddPage;
           for i := 1 to 100 do
           begin
-            PDF.Canvas.BeginStructContent(psrP);
-            PDF.Canvas.EndStructContent;
+            if Tagged then
+              PDF.Canvas.BeginStructContent(psrP);
+            PDF.Canvas.Rectangle(10, i * 7, 5, 5);
+            PDF.Canvas.Fill;
+            if Tagged then
+              PDF.Canvas.EndStructContent;
           end;
         end;
         QueryPerformanceMicroSeconds(start);
@@ -4292,16 +4296,29 @@ end;
 
 procedure TPdfSmokeTests.TestParentTreeLinear;
 var
-  small, large: Int64;
+  round: integer;
+  ts, us, tl, ul: Int64;
+  growth, best: double;
 begin
   { the /ParentTree searched every element for each (page, MCID) slot, and
-    each array of the tree searched itself before every append. Measured on
-    Windows for 32 times the pages: about 37 times as long since the fix,
-    about 440 times before it; the bound of 120 leaves room both ways }
-  small := TaggedSaveTime(10);
-  large := TaggedSaveTime(320);
-  CheckUtf8(large < small * 120, 'save time grows linearly (% us, % us)',
-    [small, large]);
+    each array of the tree searched itself before every append: the save of
+    a tagged document grew with the square of its size. Its time is taken
+    against the same document untagged, measured beside it in each round,
+    and the least growth of five rounds counts: a load that slows one save
+    of a round does not decide. For 32 times the pages the tagged save grows
+    as the untagged one does (measured 1.1 to 1.3); the square made it 13 }
+  best := 1E9;
+  for round := 1 to 5 do
+  begin
+    tl := SaveTime(320, true, 1);
+    ul := SaveTime(320, false, 3);
+    ts := SaveTime(10, true, 3);
+    us := SaveTime(10, false, 3);
+    growth := (tl / ul) / (ts / us);
+    if growth < best then
+      best := growth;
+  end;
+  CheckUtf8(best < 4, 'tagged save grows as the untagged one (%)', [best]);
 end;
 
 procedure TPdfSmokeTests.TestUseOutlinesAfterCreate;
