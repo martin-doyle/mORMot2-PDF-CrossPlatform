@@ -2207,6 +2207,7 @@ type
       dwRop: DWord; transparent: TPdfColorRGB = $FFFFFFFF);
     procedure FillRectangle(const Rect: TRect);
     procedure FillBox(const Box: TPdfBox);
+    procedure FillBoxColor(const Box: TPdfBox; Color: integer);
     // the current value set to SetRGBFillColor (rg)
     property FillColor: integer
       read fFillColor write SetFillColor;
@@ -3107,6 +3108,8 @@ begin
   fPenStyle := -1;
   fPenWidth := -1;
   fDC[0].brush.null := true;
+  // white as the page, so nothing is filled before a SetBkColor
+  fDC[0].Font.BkColor := clWhite;
   fInitTransformMatrix := DefaultIdentityMatrix;
   fDC[0].WorldTransform := fInitTransformMatrix;
   fInitMetaRgn := PdfBox(0, 0, 0, 0);
@@ -3374,10 +3377,14 @@ end;
 
 procedure TPdfEnum.FillBox(const Box: TPdfBox);
 begin
-  if fDC[fDCIndex].brush.null then
-    exit;
+  if not fDC[fDCIndex].brush.null then
+    FillBoxColor(Box, fDC[fDCIndex].brush.color);
+end;
+
+procedure TPdfEnum.FillBoxColor(const Box: TPdfBox; Color: integer);
+begin
   fCanvas.NewPath;
-  FillColor := fDC[fDCIndex].brush.color;
+  FillColor := Color;
   fCanvas.Rectangle(Box.Left, Box.Top, Box.Width, Box.Height);
   fCanvas.Fill;
 end;
@@ -4285,7 +4292,7 @@ var
   dx: PIntegerArray; // the record's advances, nil when not used
   posi: TPoint;
   tmp: array of WideChar; // R.emrtext is not #0 terminated -> use tmp[]
-  hasdx, clipped, isopaque, inpath: boolean;
+  hasdx, clipped, isopaque, opaquerect, inpath: boolean;
   n: integer; // the WideChars of tmp, or the glyphs
   stride: integer; // the integers per glyph in dx: 2 with ETO_PDY
   cp: cardinal;
@@ -4400,6 +4407,16 @@ var
 
 begin
   inpath := fPathRecording;
+  // ETO_OPAQUE fills its rectangle in the background colour, the brush aside
+  opaquerect := (R.emrtext.fOptions and ETO_OPAQUE <> 0) and
+                (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
+                (R.emrtext.rcl.Bottom > R.emrtext.rcl.Top);
+  if (R.emrtext.nChars = 0) and
+     opaquerect and
+     not inpath and
+     (fDC[fDCIndex].Font.BkColor <> clWhite) then
+    FillBoxColor(fCanvas.BoxExclI(TRect(R.emrtext.rcl)),
+      fDC[fDCIndex].Font.BkColor);
   if R.emrtext.nChars > 0 then
   begin
     if (R.emr.iType = EMR_EXTTEXTOUTA) and
@@ -4575,7 +4592,8 @@ begin
     // detect clipping
     if fCanvas.fUseMetaFileTextClipping <> tcNeverClip then
     begin
-      clipped := (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
+      clipped := (R.emrtext.fOptions and ETO_CLIPPED <> 0) and
+                 (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
                  (R.emrtext.rcl.Bottom > R.emrtext.rcl.Top);
       if clipped then
         clip := fCanvas.BoxExclI(TRect(R.emrtext.rcl)) // exclusive
@@ -4614,13 +4632,16 @@ begin
       end;
     end;
     isopaque := not inpath and
-               not fDC[fDCIndex].brush.null and
-               (fDC[fDCIndex].brush.Color <> clWhite) and
-               ((R.emrtext.fOptions and ETO_OPAQUE <> 0) or
-                ((fDC[fDCIndex].Font.BkMode = OPAQUE) and
+               (fDC[fDCIndex].Font.BkColor <> clWhite) and
+               (opaquerect or
+                (not fDC[fDCIndex].brush.null and
+                 (fDC[fDCIndex].Font.BkMode = OPAQUE) and
                  (fDC[fDCIndex].Font.BkColor = fDC[fDCIndex].brush.color)));
     if isopaque then
-      if clipped then
+      if opaquerect or
+         ((R.emrtext.fOptions and ETO_CLIPPED <> 0) and
+          (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
+          (R.emrtext.rcl.Bottom > R.emrtext.rcl.Top)) then
         backbox := fCanvas.BoxExclI(TRect(R.emrtext.rcl))
       else
         // in single precision: a fraction of a logical unit is not lost
@@ -4638,7 +4659,7 @@ begin
       fCanvas.Clip;
       if isopaque then
       begin
-        FillBox(backbox);
+        FillBoxColor(backbox, fDC[fDCIndex].Font.BkColor);
         isopaque := false; //do not handle more
       end
       else
@@ -4648,7 +4669,7 @@ begin
     if isopaque then
       // don't handle BkMode, since global to the page, but only specific text
       // don't handle rotation here, since should not be used much
-      FillBox(backbox);
+      FillBoxColor(backbox, fDC[fDCIndex].Font.BkColor);
     // draw text
     if not inpath then // else the brush or the pen of the painting record
       FillColor := fDC[fDCIndex].Font.color;

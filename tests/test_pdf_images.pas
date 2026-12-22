@@ -118,6 +118,9 @@ type
     /// ExtTextOut with ETO_PDY: its dx holds x,y pairs, the x advances alone
     // place the glyphs and give the text's width
     procedure MetaFileTextPdy;
+    /// ExtTextOut with ETO_OPAQUE fills its rectangle in the background
+    // colour, also with no characters; only ETO_CLIPPED clips the text to it
+    procedure MetaFileOpaqueBackground;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -3018,6 +3021,75 @@ begin
     OperandsBefore(ref, ' Tz', ' Tz'), 'exact positions given up');
 end;
 
+procedure TPdfImageGoldenTests.MetaFileOpaqueBackground;
+const
+  W8: array[0..7] of WideChar = ('W', 'W', 'W', 'W', 'W', 'W', 'W', 'W');
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  brush: HBRUSH;
+  r1, r2: Windows.TRect;
+  txt: RawUtf8;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      brush := CreateSolidBrush($0000FF); // red
+      SelectObject(mc.Handle, brush);
+      SetBkColor(mc.Handle, $FF0000); // blue
+      SetBkMode(mc.Handle, TRANSPARENT);
+      SetRect(r1, 10, 10, 30, 40);
+      ExtTextOutW(mc.Handle, 10, 10, ETO_OPAQUE, @r1, @W8, 8, nil);
+      SetRect(r2, 100, 60, 140, 80);
+      ExtTextOutW(mc.Handle, 100, 60, ETO_OPAQUE, @r2, nil, 0, nil);
+      SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+      DeleteObject(brush);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcClipReference);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  Check(PosEx(#10'0 0 1 rg'#10, txt) > 0, 'filled in the background colour');
+  Check(PosEx(#10'1 0 0 rg'#10, txt) = 0, 'not in the brush colour');
+  Check(PosEx(#10'W'#10, txt) = 0, 'the text not clipped: no ETO_CLIPPED');
+  // (10,10)-(30,40) and (100,60)-(140,80) px, each filled
+  Check(PosEx(#10'7.5 812 15 22.5 re'#10'f'#10, txt) > 0, 'the text rectangle');
+  Check(PosEx(#10'75 782 30 15 re'#10'f'#10, txt) > 0,
+    'the rectangle with no characters');
+  // ETO_CLIPPED text right-aligned in the OPAQUE mode: the background fills
+  // the clip rectangle (50,100)-(130,130) px
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      brush := CreateSolidBrush($FF0000);
+      SelectObject(mc.Handle, brush);
+      SetBkColor(mc.Handle, $FF0000);
+      SetBkMode(mc.Handle, OPAQUE);
+      SetTextAlign(mc.Handle, TA_RIGHT);
+      SetRect(r1, 50, 100, 130, 130);
+      ExtTextOutW(mc.Handle, 130, 100, ETO_CLIPPED, @r1, @W8, 2, nil);
+      SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+      DeleteObject(brush);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcClipReference);
+  finally
+    mf.Free;
+  end;
+  Check(PosEx(#10'37.5 744.5 60 22.5 re'#10'f'#10, txt) > 0,
+    'the background of the clipped text');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
 var
   k: integer;
@@ -5442,6 +5514,14 @@ begin
 end;
 
 procedure TPdfImageGoldenTests.MetaFileTextPdy;
+var
+  i: integer;
+begin
+  for i := 1 to 7 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileOpaqueBackground;
 var
   i: integer;
 begin

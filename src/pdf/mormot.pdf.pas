@@ -341,9 +341,10 @@ type
     tpExactTextCharacterPositining);
 
   /// is used to define how TMetaFile text is clipped
-  // - by default, text will be clipped with the specified TEMRText.ptlReference
-  // - you could set tcClipExplicit to clip following the specified rclBounds
-  // - or tcAlwaysClip to use the current clipping region (if any)
+  // - by default, the text of a record with ETO_CLIPPED is clipped to its
+  // rectangle (TEMRText.rcl), other text is not clipped
+  // - you could set tcClipExplicit to clip other text to the record's rclBounds
+  // - or tcAlwaysClip to clip it to the current clipping region (if any)
   // - finally, tcNeverClip would disable whole text clipping process, which
   // has been reported to be preferred e.g. on Wine
   TPdfCanvasRenderMetaFileTextClipping = (

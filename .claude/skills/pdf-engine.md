@@ -559,7 +559,11 @@ shape. A
 `FillRect` (`EMR_BITBLT` with `PATCOPY`), `FillRgn` and the opaque rectangle
 of `ExtTextOut` are stored as called: `BoxExclI`, as are the exclusive
 rectangles of `EMR_INTERSECTCLIPRECT` and of an `ETO_CLIPPED` `ExtTextOut`
-(`MetaFileClipBoxes`). `BoxI` takes one logical unit off; the EMF renderer
+(`MetaFileClipBoxes`). The opaque rectangle is filled in the background
+colour of `SetBkColor`, not the brush's, also for a record with no
+characters; white - the start value - fills nothing, as a white brush
+does not. Only `ETO_CLIPPED` clips the text to it (`TPdfEnum.TextOut`,
+`MetaFileOpaqueBackground`). `BoxI` takes one logical unit off; the EMF renderer
 no longer uses it for shapes, fills and those two rectangles. The corners of
 `RoundRectI` go through the mapping as the coordinates do. The metric map
 modes set the viewport from `fPrinterPxPerInch` (`TPdfEnum.ScaleMatrix`), not
