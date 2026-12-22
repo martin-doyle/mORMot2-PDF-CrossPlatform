@@ -88,8 +88,13 @@ Metrics and widths are those of a 1000 units per em face: the engine asks
 for `Height = -1000`; GDI scales to the requested height, the FreeType face
 always to 1000 units. A face belongs to the thread that uses it: the GDI
 face's DC is made by the thread which first measures it and is valid while
-that thread lives, and all FreeType faces share one `FT_Library`, whose
-`FT_New_Face`/`FT_Done_Face` are not serialized. The FreeType unit unloads
+that thread lives, and all FreeType faces share one `FT_Library`: creating
+and releasing a face (`FT_New_Face`, `FT_New_Memory_Face`, `FT_Done_Face`)
+run under one lock of the unit (`FaceLock`) - the font directory scans of
+the provider's and the enumerator's constructors run before any face and
+take none, nor do the other calls on a face. `TestFacesOnThreads` is a
+smoke test only: it passes without the lock too, the backend ignores the
+result of `FT_Done_Face`. The FreeType unit unloads
 the library only once the last face is released. The GDI face
 (`TGdiFontFace`) owns its HFONT and a compatible DC made when first needed,
 with the font selected into it for the face's lifetime; its destructor

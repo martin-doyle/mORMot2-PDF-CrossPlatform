@@ -55,6 +55,8 @@ type
     {$endif OSWINDOWS}
     procedure TestFontData;
     procedure TestFacesKeepTheirState;
+    /// faces created and released on several threads at once
+    procedure TestFacesOnThreads;
     procedure TestPdfDocumentCreate;
     procedure TestPdfMultiPage;
     procedure TestRegisteredFont;
@@ -157,6 +159,68 @@ var
 function SystemFaceExtra(Test: TSynTestCase; const Name: RawUtf8): boolean;
 
 implementation
+
+type
+  /// creates and releases faces in a loop, comparing an advance each time
+  TFaceChurnThread = class(TThread)
+  protected
+    fFamilies: array[0..2] of RawUtf8;
+    fExpected: array[0..2] of integer;
+    fRounds: integer;
+    fFailures: integer;
+    procedure Execute; override;
+  public
+    /// starts at once: the fields are set before the inherited constructor
+    // (Delphi 7 has no TThread.Start)
+    constructor Create(const Families: array of RawUtf8;
+      const Expected: array of integer; Rounds: integer);
+    /// faces that could not be created or measured differently
+    property Failures: integer
+      read fFailures;
+  end;
+
+// the advance of 'A' in a face of Family at -1000, -1 if it fails
+function FaceAdvanceOfA(const Family: RawUtf8): integer;
+var
+  req: TFontRequest;
+  f: IFontFace;
+  abc: TFontCharAbcArray;
+begin
+  result := -1;
+  FillChar(req, SizeOf(req), 0);
+  req.FaceName := Utf8ToSynUnicode(Family);
+  req.Height := -1000;
+  req.Weight := 400;
+  req.CharSet := TEST_FONT_CHARSET;
+  f := FontProvider.CreateFace(req);
+  if (f <> nil) and
+     f.GetCharAbcWidths(ord('A'), ord('A'), abc) and
+     (length(abc) = 1) then
+    result := abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC;
+end;
+
+constructor TFaceChurnThread.Create(const Families: array of RawUtf8;
+  const Expected: array of integer; Rounds: integer);
+var
+  i: PtrInt;
+begin
+  for i := 0 to 2 do
+  begin
+    fFamilies[i] := Families[i];
+    fExpected[i] := Expected[i];
+  end;
+  fRounds := Rounds;
+  inherited Create(false);
+end;
+
+procedure TFaceChurnThread.Execute;
+var
+  i: integer;
+begin
+  for i := 0 to fRounds - 1 do
+    if FaceAdvanceOfA(fFamilies[i mod 3]) <> fExpected[i mod 3] then
+      inc(fFailures);
+end;
 
 function SystemFaceExtra(Test: TSynTestCase; const Name: RawUtf8): boolean;
 var
@@ -1224,6 +1288,41 @@ begin
   Check(len = 4, 'GetFontData(head,4 bytes) must return 4');
   Check((buf[0] = 0) and (buf[1] = 1) and (buf[2] = 0) and (buf[3] = 0),
     'head version 1.0');
+end;
+
+procedure TPdfCrossPlatTests.TestFacesOnThreads;
+const
+  THREAD_COUNT = 8;
+var
+  threads: array[0..THREAD_COUNT - 1] of TFaceChurnThread;
+  families: array[0..2] of RawUtf8;
+  expected: array[0..2] of integer;
+  i, j: integer;
+begin
+  // two registered faces (from memory) and a system face (a file on
+  // POSIX): every face of every thread is created and released on the one
+  // FreeType library
+  if not Check(EnsureTestFonts, 'test fonts') then
+    exit;
+  families[0] := TEST_SANS;
+  families[1] := TEST_ARABIC;
+  families[2] := REQUIRED_SYSTEM_FACES[high(REQUIRED_SYSTEM_FACES)];
+  if not SystemFaceExtra(self, families[2]) then
+    families[2] := TEST_SANS;
+  for j := 0 to 2 do
+    expected[j] := FaceAdvanceOfA(families[j]);
+  Check((expected[0] > 0) and (expected[1] > 0) and (expected[2] > 0),
+    'advances of the faces');
+  for i := 0 to THREAD_COUNT - 1 do
+    threads[i] := TFaceChurnThread.Create(families, expected, 500);
+  for i := 0 to THREAD_COUNT - 1 do
+  begin
+    threads[i].WaitFor;
+    CheckUtf8((threads[i].FatalException = nil) and
+              (threads[i].Failures = 0), 'thread %: % faces failed',
+      [i, threads[i].Failures]);
+    threads[i].Free;
+  end;
 end;
 
 procedure TPdfCrossPlatTests.TestFacesKeepTheirState;
