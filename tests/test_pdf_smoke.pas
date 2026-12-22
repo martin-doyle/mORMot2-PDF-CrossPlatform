@@ -2781,8 +2781,15 @@ begin
   finally
     Stream.Free;
   end;
+  // on Windows the face is there: a fallback not taken is the regression
+  {$ifdef OSWINDOWS}
+  if not Check(Pos(RawByteString('NirmalaUI'), s) > 0,
+       'the Nirmala UI fallback is taken') then
+    exit;
+  {$else}
   if Pos(RawByteString('NirmalaUI'), s) = 0 then
-    exit; // no Nirmala UI, or no fallback taken
+    exit; // no Nirmala UI here
+  {$endif OSWINDOWS}
   Check(IsShaped(s), 'the Arabic item is shaped');
   CheckEqual(CountOccurrences('> Tj'#10'<', s), 0,
     'the shaped item switches back to the main font after the fallback');
