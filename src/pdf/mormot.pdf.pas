@@ -1613,6 +1613,7 @@ type
     procedure SetDefaultPageWidth(Value: cardinal);
     procedure SetScreenLogPixels(Value: integer);
     procedure SetUseOptionalContent(Value: boolean);
+    procedure SetUseOutlines(Value: boolean);
     procedure SetPdfA(Value: TPdfALevel);
     function GetDefaultPageLandscape: boolean;
     procedure SetDefaultPageLandscape(Value: boolean);
@@ -1922,9 +1923,10 @@ type
     property EmbeddedWholeTtf: boolean
       read fEmbeddedWholeTtf write fEmbeddedWholeTtf;
     /// used to define if the PDF document will use outlines
-    // - must be set to true before any use of the OutlineRoot property
+    // - must be set to true before any use of the OutlineRoot property, here
+    // or as AUseOutlines of the constructor
     property UseOutlines: boolean
-      read fUseOutlines write fUseOutlines;
+      read fUseOutlines write SetUseOutlines;
     /// used to define if the PDF document will use optional content (layers)
     // - will also force PDF 1.5 as minimal file format
     // - must be set to true before calling NewDoc
@@ -11235,6 +11237,18 @@ procedure TPdfDocument.SetUseOptionalContent(Value: boolean);
 begin
   fUseOptionalContent := Value;
   NewDoc;
+end;
+
+procedure TPdfDocument.SetUseOutlines(Value: boolean);
+begin
+  fUseOutlines := Value;
+  // NewDoc creates the root only when the flag is set before it runs
+  if Value and
+     (fOutlineRoot = nil) then
+  begin
+    fOutlineRoot := TPdfOutlineRoot.Create(self);
+    fRoot.Data.AddItem('Outlines', fOutlineRoot.Data);
+  end;
 end;
 
 procedure TPdfDocument.SetPdfA(Value: TPdfALevel);

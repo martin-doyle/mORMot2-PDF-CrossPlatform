@@ -79,6 +79,8 @@ type
     /// an outline /Count counts the entries visible below: none of a closed
     // entry, which is negative, the number it would show opened
     procedure TestOutlineCountVisible;
+    /// UseOutlines set after the constructor creates the outline root too
+    procedure TestUseOutlinesAfterCreate;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
     procedure TestTaggedStreamedMetadata;
@@ -4005,6 +4007,34 @@ begin
     PDF.Free;
     DeleteFile(fn);
   end;
+end;
+
+procedure TPdfSmokeTests.TestUseOutlinesAfterCreate;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { only NewDoc created the root: CreateOutline and the save ran into nil }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.UseOutlines := true;
+      PDF.AddPage;
+      Check(PDF.CreateOutline('Chapter', 1, 700) <> nil, 'outline created');
+      Check(PDF.Root.Data.ValueByName('Outlines') = PDF.OutlineRoot.Data,
+        'the catalog names the root');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx('(Chapter)', s) > 0, 'with its entry');
 end;
 
 procedure TPdfSmokeTests.TestNewDocClosesArtifact;

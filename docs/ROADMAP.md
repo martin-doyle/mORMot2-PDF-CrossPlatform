@@ -36,6 +36,10 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** `UseOutlines := true` after the constructor left the
+  document without an outline root: `CreateOutline` raised and a save
+  would have run into nil. The setter creates the root now, as
+  `AUseOutlines` of the constructor does
 - **Fixed:** `TPdfDocument.SaveToFile` turned every error into `false`
   and left the file it had begun: a struct element left open, a font
   PDF/A cannot embed or read gave an empty or truncated PDF and no

@@ -162,7 +162,7 @@ document.
 | `PdfA` | `TPdfALevel` | PDF/A conformance level; the setter calls `NewDoc` |
 | `PdfAMetadaExtension` | `RawUtf8` | Raw XMP appended to the packet (below) |
 | `CompressionMethod` | `TPdfCompressionMethod` | cmNone or cmFlateDecode (default) |
-| `UseOutlines` | boolean | Must be true (or `AUseOutlines` of the constructor) before `OutlineRoot` or `CreateOutline` is used |
+| `UseOutlines` | boolean | Must be true (or `AUseOutlines` of the constructor) before `OutlineRoot` or `CreateOutline` is used; the setter creates the outline root `NewDoc` creates for the constructor's flag |
 | `OutlineRoot` | `TPdfOutlineRoot` | Bookmarks root |
 | `UseOptionalContent` | boolean | Enable PDF optional content (layers); forces PDF 1.5; the setter calls `NewDoc` |
 | `UseFontFallBack` | boolean | Draw glyphs missing from the current face with `FontFallBackName`; default true |
