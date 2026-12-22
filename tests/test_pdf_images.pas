@@ -127,6 +127,9 @@ type
     /// poly records whose point counts do not fit their size are skipped,
     // never read past the record
     procedure MetaFileMalformedPolyCounts;
+    /// a bitmap record whose header or bits lie outside the record draws
+    // no image, and raises nothing
+    procedure MetaFileBitmapOutsideRecord;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1596,6 +1599,7 @@ const
   // the record types, by number: the windows unit of FPC lacks some names
   R_POLYPOLYLINE = 7;
   R_POLYDRAW = 56;
+  R_BITBLT = 76;
   R_POLYBEZIER16 = 85;
   R_POLYGON16 = 86;
   R_POLYDRAW16 = 92;
@@ -3214,6 +3218,103 @@ begin
   Check(PosEx(' l'#10, txt) = 0, 'no line of the skipped records');
   Check(PosEx(' c'#10, txt) = 0, 'no curve of the skipped records');
   Check(PosEx(' re'#10, txt) > 0, 'the rectangle after them drawn');
+end;
+
+// a 4x4 bitmap by StretchDIBits (Kind 0) or BitBlt (Kind 1), the record
+// patched by Patch: its offBmiSrc moved far (0) or its DIB header made
+// 64x64 for the 4x4 bits (1); the rendered page, '' when it raised
+function BitmapRecordEmf(Kind, Patch: integer; out Raised: boolean): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bmi: TBitmapInfo;
+  pix: array[0..15] of cardinal;
+  bmp: TBitmap;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+  rec: PAnsiChar;
+  offbmi: PCardinal;
+begin
+  result := '';
+  Raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 200;
+    mf.Height := 200;
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf24bit;
+      bmp.Width := 4;
+      bmp.Height := 4;
+      bmp.Canvas.Brush.Color := clRed;
+      bmp.Canvas.Pixels[0, 0] := clRed;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        if Kind = 0 then
+        begin
+          FillChar(bmi, SizeOf(bmi), 0);
+          bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+          bmi.bmiHeader.biWidth := 4;
+          bmi.bmiHeader.biHeight := 4;
+          bmi.bmiHeader.biPlanes := 1;
+          bmi.bmiHeader.biBitCount := 32;
+          FillChar(pix, SizeOf(pix), $80);
+          StretchDIBits(mc.Handle, 10, 10, 40, 40, 0, 0, 4, 4, @pix, bmi,
+            DIB_RGB_COLORS, SRCCOPY);
+        end
+        else
+          BitBlt(mc.Handle, 10, 10, 4, 4, bmp.Canvas.Handle, 0, 0, SRCCOPY);
+      finally
+        mc.Free;
+      end;
+    finally
+      bmp.Free;
+    end;
+    bytes := EmfBytes(mf);
+    if Kind = 0 then
+      recs := EmfRecords(bytes, R_STRETCHDIBITS)
+    else
+      recs := EmfRecords(bytes, R_BITBLT);
+    if length(recs) <> 1 then
+      exit;
+    UniqueRawUtf8(RawUtf8(bytes));
+    rec := @PByteArray(bytes)[recs[0]];
+    if Kind = 0 then
+      offbmi := @PEMRStretchDIBits(rec)^.offBmiSrc
+    else
+      offbmi := @PEMRBitBlt(rec)^.offBmiSrc;
+    if Patch = 0 then
+      offbmi^ := $7FFFFFF0
+    else
+    begin
+      PBitmapInfoHeader(rec + offbmi^)^.biWidth := 64;
+      PBitmapInfoHeader(rec + offbmi^)^.biHeight := 64;
+    end;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      result := RenderedEmf(mf);
+    except
+      Raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapOutsideRecord;
+var
+  kind, patch: integer;
+  raised: boolean;
+  txt: RawUtf8;
+begin
+  for kind := 0 to 1 do
+    for patch := 0 to 1 do
+    begin
+      txt := BitmapRecordEmf(kind, patch, raised);
+      Check(not raised, 'no exception');
+      Check(txt <> '', 'rendered');
+      CheckEqual(CountOccurrences('/Subtype/Image', txt), 0, 'no image');
+    end;
 end;
 
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
@@ -5668,6 +5769,14 @@ var
   i: integer;
 begin
   for i := 1 to 8 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapOutsideRecord;
+var
+  i: integer;
+begin
+  for i := 1 to 12 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

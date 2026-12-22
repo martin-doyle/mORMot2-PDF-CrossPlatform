@@ -792,6 +792,12 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** the bitmap records (`BitBlt`, `StretchBlt`,
+  `StretchDIBits`, `TransparentBlt`, `AlphaBlend`) of a metafile from outside
+  used their bitmap header and bits unchecked: an offset beyond the record
+  raised an access violation out of `RenderMetaFile`, a header asking for
+  more bits than the record holds put bytes from after it into the image;
+  such a record draws no image now
 - **Fixed (EMF):** a poly record (`Polygon`, `Polyline`, `PolyBezier`,
   `PolyPolygon`, `PolyDraw` and their 16-bit and `To` forms) of a metafile
   from outside whose point counts do not fit its size read past the record,

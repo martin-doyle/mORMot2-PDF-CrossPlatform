@@ -2258,6 +2258,39 @@ end;
 // - draw most content on PDF canvas (do not render 100% GDI content yet)
 // false for a poly record whose point counts do not fit its size, or a
 // bezier record without whole curves: its handler would read past it
+// the DIB of a bitmap record, nil unless its header and its bits lie within
+// the record: a raster operation without a source leaves the sizes 0
+function EmfRecordDib(R: PEnhMetaRecord; OffBmi, CbBmi, OffBits,
+  CbBits: cardinal): PBitmapInfo;
+var
+  h: PBitmapInfoHeader;
+  stride: Int64;
+begin
+  result := nil;
+  if (OffBmi = 0) or
+     (OffBits = 0) or
+     (CbBmi < SizeOf(TBitmapInfoHeader)) or
+     (CbBits = 0) or
+     (Int64(OffBmi) + CbBmi > R^.nSize) or
+     (Int64(OffBits) + CbBits > R^.nSize) then
+    exit;
+  h := pointer(PtrUInt(R) + OffBmi);
+  if (h^.biSize < SizeOf(TBitmapInfoHeader)) or
+     (h^.biSize > CbBmi) or
+     (h^.biWidth = 0) or
+     (h^.biHeight = 0) then
+    exit;
+  if (h^.biCompression = BI_RGB) or
+     (h^.biCompression = BI_BITFIELDS) then
+  begin
+    // the bits StretchDIBits reads: rows padded to 32 bits
+    stride := ((Int64(Abs(h^.biWidth)) * h^.biBitCount + 31) div 32) * 4;
+    if stride * Abs(h^.biHeight) > CbBits then
+      exit;
+  end;
+  result := pointer(h);
+end;
+
 function EmfPolyFits(R: PEnhMetaRecord): boolean;
 var
   head, n, sum: Int64;
@@ -2880,11 +2913,12 @@ begin
     EMR_BITBLT:
       begin
         bb := PEMRBitBlt(R); // only handle RGB bitmaps (no palette)
-        if (bb^.offBmiSrc <> 0) and
-           (bb^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, bb^.offBmiSrc, bb^.cbBmiSrc, bb^.offBitsSrc,
+          bb^.cbBitsSrc);
+        if bmi <> nil then
           E.DrawBitmap(bb^.xSrc, bb^.ySrc, bb^.cxDest, bb^.cyDest, bb^.xDest,
             bb^.yDest, bb^.cxDest, bb^.cyDest, bb^.iUsageSrc,
-            pointer(PtrUInt(R) + bb^.offBmiSrc), pointer(PtrUInt(R) + bb^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + bb^.offBitsSrc),
             @bb^.rclBounds, @bb^.xformSrc, bb^.dwRop)
         else
           case bb^.dwRop of // we only handle PATCOPY = fillrect
@@ -2896,11 +2930,12 @@ begin
     EMR_STRETCHBLT:
       begin
         sb := PEMRStretchBlt(R); // only handle RGB bitmaps (no palette)
-        if (sb^.offBmiSrc <> 0) and
-           (sb^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, sb^.offBmiSrc, sb^.cbBmiSrc, sb^.offBitsSrc,
+          sb^.cbBitsSrc);
+        if bmi <> nil then
           E.DrawBitmap(sb^.xSrc, sb^.ySrc, sb^.cxSrc, sb^.cySrc, sb^.xDest,
             sb^.yDest, sb^.cxDest, sb^.cyDest, sb^.iUsageSrc,
-            pointer(PtrUInt(R) + sb^.offBmiSrc), pointer(PtrUInt(R) + sb^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + sb^.offBitsSrc),
             @sb^.rclBounds, @sb^.xformSrc, sb^.dwRop)
         else
           case sb^.dwRop of // we only handle PATCOPY = fillrect
@@ -2912,16 +2947,10 @@ begin
     EMR_STRETCHDIBITS:
       begin
         sdib := PEMRStretchDIBits(R); // only handle RGB bitmaps (no palette)
-        // a source within the record: a raster operation without one, as
-        // PATCOPY, leaves the sizes 0
-        if (sdib^.offBmiSrc <> 0) and
-           (sdib^.offBitsSrc <> 0) and
-           (sdib^.cbBmiSrc >= SizeOf(TBitmapInfoHeader)) and
-           (sdib^.cbBitsSrc > 0) and
-           (sdib^.offBmiSrc + sdib^.cbBmiSrc <= R^.nSize) and
-           (sdib^.offBitsSrc + sdib^.cbBitsSrc <= R^.nSize) then
+        bmi := EmfRecordDib(R, sdib^.offBmiSrc, sdib^.cbBmiSrc,
+          sdib^.offBitsSrc, sdib^.cbBitsSrc);
+        if bmi <> nil then
         begin
-          bmi := pointer(PtrUInt(R) + sdib^.offBmiSrc);
           if st^.WorldTransform.eM22 < 0 then
           begin
             // flipped in a copy: the record belongs to the metafile
@@ -2945,23 +2974,25 @@ begin
     EMR_TRANSPARENTBLT:
       begin
         tb := PEMRTransparentBLT(R); // only handle RGB bitmaps (no palette)
-        if (tb^.offBmiSrc <> 0) and
-           (tb^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, tb^.offBmiSrc, tb^.cbBmiSrc, tb^.offBitsSrc,
+          tb^.cbBitsSrc);
+        if bmi <> nil then
           E.DrawBitmap(tb^.xSrc, tb^.ySrc, tb^.cxSrc, tb^.cySrc, tb^.xDest,
             tb^.yDest, tb^.cxDest, tb^.cyDest, tb^.iUsageSrc,
-            pointer(PtrUInt(R) + tb^.offBmiSrc), pointer(PtrUInt(R) + tb^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + tb^.offBitsSrc),
             @tb^.rclBounds, @tb^.xformSrc, SRCCOPY,
             tb^.dwRop); // dwRop stores the transparent color
       end;
     EMR_ALPHABLEND:
       begin
         ab := PEMRAlphaBlend(R); // only handle RGB bitmaps (no palette nor transparency)
-        if (ab^.offBmiSrc <> 0) and
-           (ab^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, ab^.offBmiSrc, ab^.cbBmiSrc, ab^.offBitsSrc,
+          ab^.cbBitsSrc);
+        if bmi <> nil then
           // drawn opaque: dwRop is a BLENDFUNCTION, no transparent colour
           E.DrawBitmap(ab^.xSrc, ab^.ySrc, ab^.cxSrc, ab^.cySrc, ab^.xDest,
             ab^.yDest, ab^.cxDest, ab^.cyDest, ab^.iUsageSrc,
-            pointer(PtrUInt(R) + ab^.offBmiSrc), pointer(PtrUInt(R) + ab^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + ab^.offBitsSrc),
             @ab^.rclBounds, @ab^.xformSrc, SRCCOPY)
         else
           case ab^.dwRop of // we only handle PATCOPY = fillrect
