@@ -1758,7 +1758,9 @@ type
     procedure SaveToStreamDirectEnd;
     /// save the PDF file content into a specified file
     // - return false on any writing error (e.g. if the file is opened in the
-    // Acrobar Reader)
+    // Acrobat Reader)
+    // - raise the ESynException of SaveToStream (e.g. EPdfInvalidOperation for
+    // a struct element left open), and delete the file it began
     function SaveToFile(const aFileName: TFileName): boolean;
 
     /// convert a UTF-8 text into a PdfString of this document CodePage
@@ -9653,8 +9655,13 @@ var
   str: TStream;
 begin
   CheckNotSaved; // before fmCreate empties the file of the first save
+  result := false;
   try
     str := TFileStreamEx.Create(aFileName, fmCreate);
+  except
+    exit; // the file cannot be created (opened in a reader?)
+  end;
+  try
     try
       SaveToStream(str);
       result := true;
@@ -9662,8 +9669,14 @@ begin
       str.Free;
     end;
   except
-    on E: Exception do // error on file creation (opened in reader?)
-      result := false;
+    on E: Exception do
+    begin
+      DeleteFile(aFileName); // never leave a truncated file
+      // a caller error or a conformance stop (a struct element left open,
+      // an unreadable font under PDF/A) keeps its message, as SaveToStream
+      if E.InheritsFrom(ESynException) then
+        raise;
+    end;
   end;
 end;
 

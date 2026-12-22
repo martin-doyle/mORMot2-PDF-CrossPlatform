@@ -186,7 +186,9 @@ The viewer settings are properties of the catalog, not of the document:
 ```pascal
 Doc.NewDoc                                 // reset the document (the constructor calls it)
 Doc.AddPage                                // new page; Canvas switches automatically
-Doc.SaveToFile('out.pdf')                  // save to file; returns false on error
+Doc.SaveToFile('out.pdf')                  // save to file; false when it cannot be written;
+                                           // an ESynException of SaveToStream is raised,
+                                           // the file begun deleted
 Doc.SaveToStream(Stream)                   // save to stream
 Doc.SaveToStream(Stream, ForceModDate)     // save with explicit modification date
                                            // once per document: a second save raises

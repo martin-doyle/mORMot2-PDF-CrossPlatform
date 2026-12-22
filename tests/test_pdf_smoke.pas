@@ -171,6 +171,8 @@ type
     /// a second save of one document raises: its objects carry the offsets
     // of the first, which wrote them
     procedure TestSecondSaveRaises;
+    /// SaveToFile raises what SaveToStream raises and leaves no file
+    procedure TestSaveToFileRaises;
     /// NewDoc closes an artifact left open on the freed page
     procedure TestNewDocClosesArtifact;
     /// the catalog getters read what the setters wrote
@@ -3971,6 +3973,34 @@ begin
     end;
     Check(raised, 'a second SaveToFile raises');
     Check((size > 0) and (FileSize(fn) = size), 'and keeps the first file');
+  finally
+    PDF.Free;
+    DeleteFile(fn);
+  end;
+end;
+
+procedure TPdfSmokeTests.TestSaveToFileRaises;
+var
+  PDF: TPdfDocument;
+  fn: TFileName;
+  raised: boolean;
+begin
+  { SaveToFile returned false without the message and left an empty file }
+  fn := TemporaryFileName;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginStructContent(psrP);
+    raised := false;
+    try
+      PDF.SaveToFile(fn);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+    Check(raised, 'the struct element left open is reported');
+    Check(not FileExists(fn), 'and no truncated file is left');
   finally
     PDF.Free;
     DeleteFile(fn);

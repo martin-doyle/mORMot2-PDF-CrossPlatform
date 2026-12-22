@@ -36,6 +36,11 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** `TPdfDocument.SaveToFile` turned every error into `false`
+  and left the file it had begun: a struct element left open, a font
+  PDF/A cannot embed or read gave an empty or truncated PDF and no
+  message. It raises that `ESynException` now, as `SaveToStream` does,
+  and deletes the file; `false` stays for a file that cannot be written
 - **Fixed:** a second `SaveToStream` of one `TPdfDocument` skipped every
   object the first had written and kept their offsets in the
   cross-reference, a broken file without an error; `SaveToFile` to the

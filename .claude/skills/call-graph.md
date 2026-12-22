@@ -75,7 +75,8 @@ Application
   TPdfDocument.CreateOrGetImage(Pixels, DrawAt, ClipRc)   → Path 5
   │  creates a TPdfImage; reuses one of the same pixels (CRC32C lanes)
   │
-  TPdfDocument.SaveToFile(FileName): boolean   ← false on any exception
+  TPdfDocument.SaveToFile(FileName): boolean   ← false when the file cannot be written;
+  │  an ESynException of SaveToStream raised, the begun file deleted
   TPdfDocument.SaveToStream(Stream)  ← raises if no page was added
      SaveToStreamDirectBegin: '%PDF-1.x' header (from FileFormat); PDF/A
        writes its XMP packet here
