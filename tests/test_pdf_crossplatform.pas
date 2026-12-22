@@ -66,6 +66,9 @@ type
     procedure TestScaledNegativeMetrics;
     /// the FreeType backend states post.italicAngle in tenths of a degree
     procedure TestFreeTypeItalicAngle;
+    /// byte 173 of a simple font is measured, by the document and by the
+    // measurer, and written to /Widths with the advance of the hyphen
+    procedure TestSoftHyphenWidth;
   end;
 
 /// the full name of a font of tests/fonts, '' if it is not found
@@ -1782,6 +1785,89 @@ begin
     CheckEqual(adv, 639, 'its advance by glyph index');
   finally
     f := nil;
+    UnregisterFontData; // all of them: EnsureTestFonts registers again
+  end;
+end;
+
+procedure TPdfCrossPlatTests.TestSoftHyphenWidth;
+const
+  GLYPH_SHY = 109; // U+00AD of mORMot Test Sans: hmtx 322, as U+002D (fontTools)
+  WIDE = 'mORMot Test Sanh'; // a name no other test registers
+  SOFT_HYPHEN: RawUtf8 = {$ifdef HASCODEPAGE} #$00AD {$else} #$C2#$AD {$endif};
+var
+  data: RawByteString;
+  hmtx: PtrInt;
+  req: TFontRequest;
+  f: IFontFace;
+  abc: TFontCharAbcArray;
+  PDF: TPdfDocument;
+  shy: PdfString;
+  measurer: TPdfFontMeasurer;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { WinAnsiEncoding names byte 173 'hyphen' (ISO 32000-1 D.2), so a reader
+    draws the glyph of U+002D (9.6.6.4); /Widths and the layout took the
+    advance of U+00AD, which a face may state otherwise. A copy of Test Sans
+    whose U+00AD advances 500 }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  data := StringFromFile(TestFontFile('mORMotTestSans-Regular.ttf'));
+  if not Check(data <> '', 'mORMotTestSans-Regular.ttf') then
+    exit;
+  ReplaceBytes(data, Utf16Be(TEST_SANS), Utf16Be(WIDE));
+  ReplaceBytes(data, Utf16Be('mORMotTestSans'), Utf16Be('mORMotTestSanh'));
+  hmtx := TableOffset(data, 'hmtx');
+  if not Check(hmtx >= 0, 'the hmtx table') then
+    exit;
+  data[hmtx + GLYPH_SHY * 4 + 1] := AnsiChar(500 shr 8);
+  data[hmtx + GLYPH_SHY * 4 + 2] := AnsiChar(500 and 255);
+  CheckEqual(RegisterFontData(data), WIDE);
+  try
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(WIDE);
+    req.Height := -1000;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    // the range the engine reads its WinAnsi widths with
+    Check((f <> nil) and
+          f.GetCharAbcWidths(32, 255, abc) and
+          (length(abc) = 224) and
+          (abc[$ad - 32].abcA + integer(abc[$ad - 32].abcB) +
+           abc[$ad - 32].abcC = 500),
+      'the face advances U+00AD 500');
+    f := nil;
+    SetLength(shy, 1);
+    shy[1] := AnsiChar(173);
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.AddPage;
+        PDF.Canvas.SetFont(WIDE, 10, []);
+        CheckSame(PDF.Canvas.TextWidth(shy), 3.22, 0.001,
+          'byte 173 measured as the hyphen');
+        PDF.Canvas.TextOut(40, 700, shy);
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      SetString(s, PAnsiChar(Stream.Memory), Stream.Size);
+    finally
+      Stream.Free;
+    end;
+    Check(PosEx('/FirstChar 173/LastChar 173/Widths [322 ]', s) > 0,
+      '/Widths of byte 173 the advance of the hyphen');
+    // the measurer of the TCanvas bridge and of TGDIPages
+    measurer := TPdfFontMeasurer.Create;
+    try
+      if Check(measurer.SetFont(WIDE, false, false, false), 'measurer') then
+        CheckEqual(measurer.Current.TextWidth(SOFT_HYPHEN), 322,
+          'measured as the hyphen');
+    finally
+      measurer.Free;
+    end;
+  finally
     UnregisterFontData; // all of them: EnsureTestFonts registers again
   end;
 end;

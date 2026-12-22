@@ -7381,6 +7381,10 @@ begin
     for c := #32 to #255 do
       fWinAnsiWidth[c] := integer(W[ord(c) - 32].abcA +
         integer(W[ord(c) - 32].abcB) + W[ord(c) - 32].abcC);
+    // byte 173 is drawn as the 'hyphen' it is named (ISO 32000-1 D.2,
+    // 9.6.6.4): its advance, where the face gives U+00AD another one
+    if not symbolic then
+      fWinAnsiWidth[#173] := fWinAnsiWidth['-'];
     // create font descriptor (the WinAnsi one is used also for unicode)
     FFontDescriptor := TPdfDictionary.Create(ADoc.fXRef);
     FFontDescriptor.fSaveAtTheEnd := true;
@@ -7557,13 +7561,20 @@ var
 begin
   // WinAnsi text reaches its glyphs through the cmap: keep the code points
   n := length(aRequest.Unicodes);
-  SetLength(aRequest.Unicodes, n + 224 + fUsedWideChar.Count);
+  SetLength(aRequest.Unicodes, n + 225 + fUsedWideChar.Count);
   for c := #32 to #255 do
     if c in fWinAnsiUsed then
     begin
       aRequest.Unicodes[n] := WinAnsiConvert.AnsiToWide[ord(c)];
       inc(n);
     end;
+  // WinAnsiEncoding names byte 173 'hyphen' (ISO 32000-1 D.2), which a reader
+  // looks up as U+002D in the (3,1) cmap (9.6.6.4), not as U+00AD
+  if #173 in fWinAnsiUsed then
+  begin
+    aRequest.Unicodes[n] := $2d;
+    inc(n);
+  end;
   for i := 0 to fUsedWideChar.Count - 1 do
   begin
     aRequest.Unicodes[n] := fUsedWideChar.Values[i];
@@ -11561,6 +11572,7 @@ var
   otm: TFontOutlineMetrics;
   abc: TFontCharAbcArray;
   c: AnsiChar;
+  noSimple, symbolic, symbolRead: boolean;
 begin
   result := false;
   if not FontPlatformRegistered then
@@ -11589,6 +11601,10 @@ begin
   for c := #32 to #255 do
     fWidth[ord(c)] := abc[ord(c) - 32].abcA + integer(abc[ord(c) - 32].abcB) +
       abc[ord(c) - 32].abcC;
+  // byte 173 as TPdfFontTrueType measures it: the advance of '-'
+  FaceCmapKind(fFace, 0, noSimple, symbolic, symbolRead);
+  if not symbolic then
+    fWidth[173] := fWidth[ord('-')];
   result := true;
 end;
 

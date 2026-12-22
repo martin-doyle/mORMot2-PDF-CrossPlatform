@@ -704,6 +704,11 @@ ToUnicode CMap codespace = <0000> <FFFF>, bfchar sorted by code (§3)
 
 ```
 /FirstChar, /LastChar, /Widths built from fWinAnsiUsed + WinAnsi ABC widths
+(byte 173, a soft hyphen, is named 'hyphen' in WinAnsiEncoding - ISO 32000-1
+D.2 - and reached through U+002D (9.6.6.4): a nonsymbolic face gives it the
+advance of '-' - in TPdfFaceMetrics too - and the subset request keeps
+U+002D beside U+00AD;
+TestSoftHyphenWidth, TestSoftHyphenKeepsHyphen)
 
 Font embedding decision:
   if EmbeddedWholeTtf = true, for PDF/A-1, or with no FontSubsetter (or a

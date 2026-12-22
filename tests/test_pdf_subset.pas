@@ -112,6 +112,9 @@ type
     procedure TestCodePointKeys;
     /// /W and GlyphHmtxWidth round the hmtx advances as the backends do
     procedure TestUnicodeWidthsRounded;
+    /// a soft hyphen, byte 173 'hyphen' of WinAnsiEncoding, keeps U+002D in
+    // the subset's cmap
+    procedure TestSoftHyphenKeepsHyphen;
     /// a fixed-pitch face whose glyphs are not all as wide as its space:
     // /Widths, /W and the measurer give each glyph its own hmtx advance
     procedure TestFixedPitchWidths;
@@ -803,6 +806,33 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSubsetEngineTests.TestSoftHyphenKeepsHyphen;
+const
+  SOFT_HYPHEN: RawUtf8 = {$ifdef HASCODEPAGE} #$00AD {$else} #$C2#$AD {$endif};
+var
+  pdf, ttf: RawByteString;
+  g: integer;
+begin
+  { WinAnsi byte 173 is named 'hyphen' (ISO 32000-1 D.2): a reader maps it
+    through U+002D in the (3,1) cmap (9.6.6.4) - the subset kept U+00AD
+    only, and a text without '-' lost the glyph }
+  if FontSubsetter = nil then
+  begin
+    Check(true, 'SKIP: no IFontSubsetter registered');
+    Check(true, 'SKIP: no IFontSubsetter registered');
+    Check(true, 'SKIP: no IFontSubsetter registered');
+    exit;
+  end;
+  pdf := BuildPdf(SansFont, 'Ab' + SOFT_HYPHEN + 'c', false, false, false);
+  ttf := FirstFontFile(pdf);
+  Check(FirstSubsetTag(pdf) <> '', 'subset embedded');
+  Check(PosEx(RawByteString('(Ab') + AnsiChar(173) + 'c)', pdf) > 0,
+    'drawn as WinAnsi byte 173');
+  g := SfntCmapLookup(ttf, $2d);
+  Check((g > 0) and
+        (SfntGlyphLength(ttf, g) > 0), 'U+002D mapped to a glyph with an outline');
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetEmbeddedIsSmaller;
