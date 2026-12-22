@@ -12680,7 +12680,8 @@ begin
   // an image outside a Figure region is decoration as well
   BeginPathArtifact;
   if fContents <> nil then
-    fContents.Writer.Add('/').Add(xObject).Add(' Do'#10);
+    // escaped as TPdfName escapes the /XObject key: a name may hold a space
+    fContents.Writer.Add('/').AddEscapeName(pointer(xObject)).Add(' Do'#10);
   EndPathArtifact;
 end;
 

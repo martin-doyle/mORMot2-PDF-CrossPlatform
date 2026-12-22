@@ -704,6 +704,11 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** an XObject name with a space, a delimiter or another
+  character a name escapes - `AddXObject('Company Logo', ...)` - was
+  escaped in the `/XObject` resources but written bare in the `Do`
+  operator, so `Do` could not resolve the intended XObject; both are
+  escaped alike now
 - **Fixed:** `CreateHyperLink` wrote a URL with a character beyond ASCII
   as a Latin-1 or UTF-16 string, where `/URI` is 7-bit ASCII (ISO 32000-1
   12.6.4.7); such a character, a control and a space are percent encoded

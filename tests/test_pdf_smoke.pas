@@ -67,6 +67,8 @@ type
     /// the /URI of a link is 7-bit ASCII: a character beyond it percent
     // encoded as its UTF-8 bytes (ISO 32000-1 12.6.4.7, RFC 3986)
     procedure TestHyperLinkUriAscii;
+    /// the name of a Do operator is escaped as the /XObject key it names
+    procedure TestXObjectNameEscaped;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
     procedure TestTaggedStreamedMetadata;
@@ -3409,7 +3411,8 @@ begin
   p[i + 1] := $d9;
 end;
 
-function JpegPdf(Components: integer; Direct: boolean): RawByteString;
+function JpegPdf(Components: integer; Direct: boolean;
+  const Name: PdfString = 'img'): RawByteString;
 var
   PDF: TPdfDocument;
   Stream, jpg: TMemoryStream;
@@ -3431,8 +3434,8 @@ begin
       end
       else
         img := TPdfImage.CreateJpeg(PDF, pointer(data), length(data), 32, 16, true);
-      PDF.AddXObject('img', img);
-      PDF.Canvas.DrawXObject(0, 0, 32, 16, 'img');
+      PDF.AddXObject(Name, img);
+      PDF.Canvas.DrawXObject(0, 0, 32, 16, Name);
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
@@ -3442,6 +3445,24 @@ begin
     jpg.Free;
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestXObjectNameEscaped;
+const
+  KEY = '/Company#20Logo ';
+var
+  s: RawByteString;
+  i: integer;
+begin
+  s := JpegPdf(3, false, 'Company Logo');
+  // the /XObject key: the name, a space and its reference
+  i := PosEx(KEY, s);
+  while (i > 0) and
+        not (s[i + length(KEY)] in ['0'..'9']) do
+    i := PosEx(KEY, s, i + 1);
+  Check(i > 0, 'the resource key escaped');
+  Check(PosEx('/Company#20Logo Do', s) > 0, 'the Do operand escaped alike');
+  Check(PosEx('/Company Logo', s) = 0, 'no bare name');
 end;
 
 procedure TPdfSmokeTests.TestJpegColorSpace;

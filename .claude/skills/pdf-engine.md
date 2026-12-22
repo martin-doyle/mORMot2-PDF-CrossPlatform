@@ -383,7 +383,7 @@ C.ConcatToCTM(a, b, c, d, e, f: single); // multiply current transform matrix
 
 ```pascal
 // Draw an image registered with Doc.CreateOrGetImage / CreateOrGetBitmapImage:
-C.DrawXObject(X, Y, Width, Height, 'ImageName');
+C.DrawXObject(X, Y, Width, Height, 'ImageName');  // the name escaped as the key: 'A B' -> /A#20B Do
 C.DrawXObjectEx(X, Y, Width, Height, ClipX, ClipY, ClipWidth, ClipHeight, 'ImageName');
 C.ExecuteXObject('ImageName');  // raw Do operator
 ```
