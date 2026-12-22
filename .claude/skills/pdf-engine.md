@@ -20,10 +20,11 @@ Delphi 7, Delphi 2010 and Delphi 13 (`tests\build_delphi7.bat`,
 `tests\build_delphi2010.bat`, `tests\delphi13\`), and so does
 `TPdfDocumentVcl` on Windows — Delphi 13 on Linux64/Android64 has no VCL and
 builds layer 1 only. The `TCanvas` drawing methods are virtual in the LCL and
-static in Delphi's VCL. `TPdfVclCanvas` overrides them under FPC and
+static in Delphi 7's VCL. `TPdfVclCanvas` overrides them under FPC and
 reintroduces them under Delphi (`PDF_CANVASVIRTUAL`, defined for FPC only),
 so on Delphi only a `TPdfVclCanvas` reference reaches the PDF: a call through
-`TCanvas` draws on the measuring DC. `VclCanvas` therefore has the type
+`TCanvas` draws on the measuring DC. On FPC the same holds for `FillRect`,
+`Polyline`, `Polygon` and `StretchDraw`, which are reintroduced there too. `VclCanvas` therefore has the type
 `TPdfVclCanvas`; keep it. Code for every compiler follows the rule in
 `CLAUDE.md` (Coding Conventions): mORMot2 functions first — `PosEx`, not the
 three-argument `Pos`; `MinPtrInt`, not `Min` — and no `Default()`, `for..in`

@@ -339,7 +339,8 @@ begin
 end;
 
 // FPC's TCanvas has virtual drawing methods, which the bridge overrides;
-// Delphi's are static or reintroduced: a TCanvas reference writes nothing
+// Delphi's are static or reintroduced: a TCanvas reference writes nothing.
+// FillRect is reintroduced on FPC as well: the rectangle count stays 1
 procedure TPdfSmokeTests.TestVclCanvasThroughTCanvas;
 var
   PDF: TPdfDocumentVcl;
@@ -358,6 +359,8 @@ begin
       PDF.VclCanvas.Font.Name := 'Helvetica';
       c.TextOut(40, 40, 'Through TCanvas');
       c.Rectangle(40, 80, 140, 120);
+      // reintroduced on every compiler: the measuring DC gets it
+      c.FillRect(c.ClipRect);
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;

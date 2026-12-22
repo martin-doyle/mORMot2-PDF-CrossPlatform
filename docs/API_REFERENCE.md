@@ -4,6 +4,11 @@
 
 Coordinates in pixels, origin top-left. Requires LCL.
 
+`C` is `Doc.VclCanvas`, of type `TPdfVclCanvas`: keep that type. Through a
+plain `TCanvas` reference the methods reintroduced by the bridge - all of
+them on Delphi; `FillRect`, `Polyline`, `Polygon` and `StretchDraw` on FPC -
+bypass the bridge and use the measuring device: nothing reaches the PDF.
+
 ### Text
 
 | Method | Description |
