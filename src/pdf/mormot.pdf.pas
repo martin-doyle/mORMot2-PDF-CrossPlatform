@@ -5110,6 +5110,9 @@ begin
       encLen := W.fDoc.fEncryption.GetEncryptedSize(buflen)
     else
       encLen := cardinal(buflen);
+    if encLen > cardinal(High(integer)) then // AES grew it past 2 GiB
+      EPdfInvalidOperation.RaiseUtf8('PDF stream of % bytes past 2 GiB ' +
+        'once encrypted', [buflen]);
     len.Value := integer(encLen);
     {$else}
     len.Value := buflen;

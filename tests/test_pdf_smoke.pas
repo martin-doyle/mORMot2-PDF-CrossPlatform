@@ -150,6 +150,8 @@ type
     procedure TestEncryptionAES256;
     /// the AES-128 IVs do not follow SharedRandom, a predictable generator
     procedure TestAES128IVNotPredictable;
+    /// a stream whose encrypted size passes 2 GiB raises EPdfInvalidOperation
+    procedure TestEncryptedStreamPast2GiBRaises;
     /// AES encrypts an empty string and an empty stream too: an IV and one
     // padding block, 32 bytes (ISO 32000-1 7.6.2)
     procedure TestAesEmptyStringAndStream;
@@ -3422,6 +3424,57 @@ begin
   SharedRandom.Seed(nil, 0); // back to an unpredictable state
   CheckEqual(length(iv[0]), 16, 'an IV read');
   Check(iv[0] <> iv[1], 'the IVs differ under the same SharedRandom seed');
+end;
+
+type
+  // reports the size of a stream of 2,147,483,616 bytes once encrypted:
+  // one past High(integer) - no such buffer is allocated
+  TPdfEncryptionHugeAES = class(TPdfEncryptionAES128)
+  public
+    function GetEncryptedSize(InSize: cardinal): cardinal; override;
+  end;
+
+function TPdfEncryptionHugeAES.GetEncryptedSize(InSize: cardinal): cardinal;
+begin
+  if InSize >= 1000 then // the content stream, not a string
+    result := $80000000
+  else
+    result := inherited GetEncryptedSize(InSize);
+end;
+
+procedure TPdfSmokeTests.TestEncryptedStreamPast2GiBRaises;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  i: integer;
+  raised: boolean;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryptionHugeAES.Create(elAES_128, PDF_PERMISSION_ALL, '', 'owner'));
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 12, []);
+      for i := 1 to 60 do
+        PDF.Canvas.TextOut(40, 800 - i * 12, 'A line of the content stream');
+      raised := false;
+      try
+        PDF.SaveToStream(Stream);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'EPdfInvalidOperation, not an access violation');
+    finally
+      PDF.Free;
+    end;
+    Check(PosEx('/Length -', StreamToRaw(Stream)) = 0, 'no negative /Length written');
+  finally
+    Stream.Free;
+  end;
 end;
 
 procedure TPdfSmokeTests.TestEncryptionAES256;

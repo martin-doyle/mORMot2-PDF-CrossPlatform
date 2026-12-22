@@ -51,6 +51,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** the AES-128 IVs came from `RandomBytes`, mORMot's predictable
   L'Ecuyer generator; they come from `Random128` now, as the AES-256
   handler's do
+- **Fixed:** a stream of 2,147,483,616 to 2,147,483,647 bytes, grown past
+  2 GiB by AES's IV and padding, wrote a negative `/Length` and raised an
+  access violation; it raises `EPdfInvalidOperation` now, as an offset past
+  2 GiB does
 - **Fixed:** the `/Encrypt` dictionary of RC4-40 (`/V 1`) has no `/Length`, which ISO 32000-1 Table 20 allows only for `/V 2` or 3; its 40 bits are the default
 - **Fixed:** the default `/CreationDate` and `/ModDate` (and the XMP dates) are UTC, as the `Z` they are written with says; they were the local time. `Info.CreationDate`, `Info.ModDate` and the dates of `CreateFileAttachmentFrom` are documented as UTC, and the report's attachments use `NowUtc`
 - **Fixed:** `TPdfCanvas.SetHorizontalScaling` outside 10..300 is no longer measured at the value `TPdfPage` clamps it to, and a following call is no longer skipped as equal to that value
