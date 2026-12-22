@@ -12187,6 +12187,9 @@ begin
   else
     lf.Weight := 400; // FW_NORMAL
   lf.Italic := ord(fItalic);
+  // the charset the bridge and TGDIPages draw with unless Font.Charset is
+  // set: ANSI_CHARSET can make GDI map a face of SYMBOL_CHARSET only to another
+  lf.CharSet := DEFAULT_CHARSET;
   fFace := FontProvider.CreateFace(lf);
   if fFace = nil then
     exit;

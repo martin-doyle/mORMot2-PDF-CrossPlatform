@@ -54,6 +54,8 @@ type
     procedure TestVclCanvasFontAfterPdfCanvas;
     /// a change of Font.Charset alone selects the font of that charset
     procedure TestVclCanvasFontCharset;
+    /// a symbol face is measured as the face it is drawn with
+    procedure TestMeasurerSymbolFace;
     /// the bridge's Ellipse fills the box Rectangle fills with the same corners
     procedure TestVclCanvasEllipseBox;
     /// the bridge flips Y against the page being drawn: one made landscape
@@ -5885,6 +5887,34 @@ begin
       'one font for each charset');
   finally
     Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestMeasurerSymbolFace;
+var
+  PDF: TPdfDocument;
+  measurer: TPdfFontMeasurer;
+  drawn: single;
+begin
+  { the measurer of the bridge and TGDIPages asked GDI for ANSI_CHARSET,
+    which maps a face of SYMBOL_CHARSET only (Wingdings) to another face;
+    the bridge draws with Font.Charset, DEFAULT_CHARSET unless set }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.AddPage;
+    PDF.Canvas.SetFont(TEST_SYMBOL, 10, [], DEFAULT_CHARSET);
+    drawn := PDF.Canvas.TextWidth('AB');
+  finally
+    PDF.Free;
+  end;
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if Check(measurer.SetFont(TEST_SYMBOL, false, false, false), 'measurer') then
+      CheckSame(measurer.TextWidth('AB', 10), drawn, 0.01,
+        'measured with the face it is drawn with');
+  finally
+    measurer.Free;
   end;
 end;
 

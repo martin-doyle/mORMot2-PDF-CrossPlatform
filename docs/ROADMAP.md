@@ -844,6 +844,10 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (Windows):** the measurer of the TCanvas bridge and `TGDIPages`
+  asked GDI for `ANSI_CHARSET`, which can map a face of `SYMBOL_CHARSET` only
+  (Wingdings, Webdings) to another face: text in it was measured with
+  other widths than drawn
 - **Fixed:** `TextWidth` and `MeasureText` added `Tc` and `Tw` unscaled by
   the horizontal scaling (`Tz`), which scales them as the glyphs, and an
   empty text measured `-Tc`; `MultilineTextRect` drew the CRLF that ends
