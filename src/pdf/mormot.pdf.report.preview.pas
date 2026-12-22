@@ -233,6 +233,11 @@ end;
 procedure TReportPreview.DoKeyDown(Sender: TObject; var Key: word;
   Shift: TShiftState);
 begin
+  // the form sees every key first (KeyPreview): the zoom field keeps its
+  // caret keys, and a key used here goes to no control after it
+  if (fEdtZoom <> nil) and
+     fEdtZoom.Focused then
+    exit;
   case Key of
     VK_PRIOR:
       DoPrev(nil);
@@ -244,17 +249,26 @@ begin
       GoToPage(fTotalPages - 1);
     VK_OEM_PLUS, VK_ADD:
       if ssCtrl in Shift then
-        DoZoomIn(nil);
+        DoZoomIn(nil)
+      else
+        exit;
     VK_OEM_MINUS, VK_SUBTRACT:
       if ssCtrl in Shift then
-        DoZoomOut(nil);
+        DoZoomOut(nil)
+      else
+        exit;
     VK_0, VK_NUMPAD0:
       if ssCtrl in Shift then
       begin
         fZoom := 1.0;
         ApplyZoom;
-      end;
+      end
+      else
+        exit;
+  else
+    exit;
   end;
+  Key := 0;
 end;
 
 procedure TReportPreview.DoMouseWheel(Sender: TObject; Shift: TShiftState;

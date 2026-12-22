@@ -62,6 +62,10 @@ v0.10.0 (2026-09-30).
   bookmark without an H element, and before `NewPage` a heading on page
   -1 that the export read past its pages; it raises `EPdfReport` now, as
   for an empty title
+- **Fixed:** in the preview's zoom field, Home and End jumped to the first
+  or last page instead of moving the caret; the field keeps its keys now,
+  and a page or zoom key the preview handles no longer scrolls the page
+  view as well
 - **Fixed:** the preview's Fit Page and Fit Width could set a zoom outside
   the 25% to 400% of its buttons and field, after which zooming in (a
   small page) or out did nothing; every zoom stays in that range now
