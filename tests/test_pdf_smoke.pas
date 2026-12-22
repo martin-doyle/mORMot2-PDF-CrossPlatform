@@ -438,31 +438,40 @@ end;
 // TPdfDocumentVcl.Create has the AEncryption of TPdfDocument.Create: the bridge
 // sees USE_PDFSECURITY through mormot.pdf.defines.inc
 procedure TPdfSmokeTests.TestVclCanvasEncryption;
+
+  function Build(Encryption: TPdfEncryption): RawByteString;
+  var
+    PDF: TPdfDocumentVcl;
+    Stream: TMemoryStream;
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone, Encryption);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.StandardFontsReplace := true;
+        PDF.AddPage;
+        PDF.VclCanvas.Font.Name := 'Helvetica';
+        PDF.VclCanvas.TextOut(40, 40, 'Plain words');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      result := StreamToRaw(Stream);
+    finally
+      Stream.Free;
+    end;
+  end;
+
 var
-  PDF: TPdfDocumentVcl;
-  Stream: TMemoryStream;
   s: RawByteString;
 begin
-  Stream := TMemoryStream.Create;
-  try
-    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone,
-      TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
-    try
-      PDF.CompressionMethod := cmNone;
-      PDF.StandardFontsReplace := true;
-      PDF.AddPage;
-      PDF.VclCanvas.Font.Name := 'Helvetica';
-      PDF.VclCanvas.TextOut(40, 40, 'Plain words');
-      PDF.SaveToStream(Stream);
-    finally
-      PDF.Free;
-    end;
-    s := StreamToRaw(Stream);
-    Check(PosEx('/Encrypt', s) > 0, 'an /Encrypt dictionary');
-    Check(PosEx('Plain words', s) = 0, 'the text is encrypted');
-  finally
-    Stream.Free;
-  end;
+  // the control: without encryption the text is there to hide
+  s := Build(nil);
+  Check(PosEx('(Plain words) Tj', s) > 0, 'the text drawn');
+  s := Build(TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
+  Check(PosEx('/Encrypt', s) > 0, 'an /Encrypt dictionary');
+  Check(PosEx('Plain words', s) = 0, 'the text is encrypted');
 end;
 {$endif NO_USE_PDFSECURITY}
 {$endif PDF_HASVCLCANVAS}
