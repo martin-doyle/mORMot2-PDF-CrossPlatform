@@ -2068,7 +2068,8 @@ type
     // - adds /MarkInfo, /Lang and /StructTreeRoot to the document catalog
     // - must be set before the first AddPage call
     // - raises EPdfInvalidOperation when the encryption does not allow
-    // epContentExtraction: PDF/UA-1 7.16 needs /P bit 10
+    // epContentExtraction: PDF/UA-1 7.16 needs /P bit 10 - epContentCopy with
+    // elRC4_40, whose revision 2 has no bit 10
     // - H1..H6 headings and paragraph text are wrapped in BDC/EMC operators
     property Tagged: boolean
       read fTagged write SetTagged;
@@ -11290,12 +11291,19 @@ begin
       'first AddPage: it selects the fonts the document is measured with');
   {$ifdef USE_PDFSECURITY}
   // PDF/UA-1 7.16: assistive technology may extract the content of an
-  // encrypted file - P bit 10, always set by RC4-40
+  // encrypted file - P bit 10, or bit 5 for the revision 2 of RC4-40, which
+  // has no bit 10 (ISO 32000-1 table 22)
   if Value and
-     (fEncryption <> nil) and
-     (fEncryption.fFlags and $200 = 0) then
-    raise EPdfInvalidOperation.Create('TPdfDocument.Tagged (PDF/UA) needs ' +
-      'epContentExtraction in the encryption permissions');
+     (fEncryption <> nil) then
+    if fEncryption.fLevel = elRC4_40 then
+    begin
+      if fEncryption.fFlags and $10 = 0 then
+        raise EPdfInvalidOperation.Create('TPdfDocument.Tagged (PDF/UA) ' +
+          'needs epContentCopy in the permissions of elRC4_40');
+    end
+    else if fEncryption.fFlags and $200 = 0 then
+      raise EPdfInvalidOperation.Create('TPdfDocument.Tagged (PDF/UA) needs ' +
+        'epContentExtraction in the encryption permissions');
   {$endif USE_PDFSECURITY}
   fTagged := Value;
   if not fTagged then

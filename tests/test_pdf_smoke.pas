@@ -3735,28 +3735,42 @@ var
   PDF: TPdfDocument;
   Stream: TMemoryStream;
   s: RawByteString;
-  raised: boolean;
   p, flags: integer;
+
+  function TaggedRaises(Permissions: TPdfEncryptionPermissions): boolean;
+  var
+    doc: TPdfDocument;
+  begin
+    result := false;
+    doc := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryption.New(level, '', 'owner', Permissions));
+    try
+      try
+        doc.Tagged := true;
+      except
+        on EPdfInvalidOperation do
+          result := true;
+      end;
+      Check(doc.Tagged <> result, 'left untagged');
+    finally
+      doc.Free;
+    end;
+  end;
+
 begin
   { PDF/UA-1 7.16: an encrypted tagged file lets assistive technology
     extract its content - P bit 10, apart from the copy bit 5 }
   for level := elRC4_40 to high(level) do
   begin
-    PDF := TPdfDocument.Create(false, 0, pdfaNone,
-      TPdfEncryption.New(level, '', 'owner', PDF_PERMISSION_NOCOPY));
-    try
-      raised := false;
-      try
-        PDF.Tagged := true;
-      except
-        on EPdfInvalidOperation do
-          raised := true;
-      end;
-      // the R=2 of RC4-40 always sets bit 10
-      Check(raised = (level <> elRC4_40), 'no accessibility, no Tagged');
-      Check(PDF.Tagged = (level = elRC4_40), 'left untagged');
-    finally
-      PDF.Free;
+    Check(TaggedRaises(PDF_PERMISSION_NOCOPY), 'no accessibility, no Tagged');
+    if level = elRC4_40 then
+    begin
+      // R=2 has no bit 10: the copy bit 5 allows extraction for accessibility
+      Check(TaggedRaises(PDF_PERMISSION_NOCOPY + [epContentExtraction]),
+        'bit 10 means nothing to R=2');
+      Check(not TaggedRaises(PDF_PERMISSION_NOCOPY + [epContentCopy]),
+        'bit 5 allows it');
+      continue;
     end;
     Stream := TMemoryStream.Create;
     try

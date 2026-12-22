@@ -137,10 +137,12 @@ v0.10.0 (2026-09-30).
   `EPdfInvalidOperation` when the encryption does not allow content
   extraction for accessibility (`epContentExtraction`, `/P` bit 10), which
   PDF/UA-1 requires; `PDF_PERMISSION_NOCOPY` and
-  `PDF_PERMISSION_NOCOPYNORPRINT` lack it (`elRC4_40` always sets the
-  bit). Such a file was written as PDF/UA, against veraPDF's rule 7.16-1.
+  `PDF_PERMISSION_NOCOPYNORPRINT` lack it. Such a file was written as
+  PDF/UA, against veraPDF's rule 7.16-1.
   Use `PDF_PERMISSION_NOCOPY + [epContentExtraction]`: copying stays
-  refused
+  refused. `elRC4_40` (revision 2) has no bit 10 - the copy bit 5 covers
+  extraction for accessibility there (ISO 32000-1 table 22) - so with it
+  `Tagged` needs `epContentCopy`
 - **New (encryption):** `elAES_256` - AES-256 with the security handler of
   ISO 32000-2 (revision 6), written as PDF 1.7 with the Adobe extension
   level 8, as current readers expect. `TPdfEncryption.New` returned nil for
@@ -1504,7 +1506,8 @@ trunk's `TGdiPages` properties `ExportPdfEncryptionLevel`,
 `TPdfDocumentVcl` that `ExportPdfStream` creates (its constructor takes
 one). Needs a password and permission policy; PDF/A
 refuses encryption (the engine raises), PDF/UA needs `epContentExtraction`
-(`Tagged` raises without it; RC4-40 always sets the bit).
+(`Tagged` raises without it; RC4-40, whose revision 2 has no bit 10,
+needs `epContentCopy`).
 
 ### R-10 — Table Row Pagination — unprioritised
 
