@@ -1140,8 +1140,9 @@ begin
     SetLength(s, Stream.Size);
     Stream.Position := 0;
     Stream.Read(pointer(s)^, Stream.Size);
-    { /Alt holds a PDF string (ISO 32000-1 7.3.4.2): without its parenthesis
-      and escaping the marked-content dictionary is not valid (ROADMAP B-6) }
+    { /Alt holds a PDF string: written as a literal one, it needs its
+      parenthesis and escaping (ISO 32000-1 7.3.4.2), or the marked-content
+      dictionary is not valid (ROADMAP B-6) }
     Check(Pos(RawByteString('/Alt (Chart \(2026\): 50% \\ up)'), s) > 0,
       'escaped /Alt string in the content stream');
     Check(Pos(RawByteString('/Alt ' + ALT), s) = 0, 'no bare /Alt text');

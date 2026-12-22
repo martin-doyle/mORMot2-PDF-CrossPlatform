@@ -1996,7 +1996,7 @@ type
     // saving, e.g. before SaveToFile() or SaveToStream() methods calls)
     // - glyphs missing from the font are drawn from FontFallBackName while
     // UseFontFallBack is true, also for shaped runs; without it they come out
-    // as .notdef
+    // as .notdef - PDF/A and Tagged documents raise EPdfInvalidOperation instead
     property UseUniscribe: boolean
       read fUseUniscribe write fUseUniscribe;
     /// used to define if the PDF document will handle "font fallback" for
@@ -13662,8 +13662,9 @@ begin
     Add(' <</MCID ').Add(mcid);
   if AAltText <> '' then
   begin
-    // /Alt holds a PDF string, so it needs its parenthesis and its escaping
-    // (ISO 32000-1 7.3.4.2) - bare text is no valid dictionary value; same
+    // /Alt holds a PDF string - a literal one with its parenthesis and its
+    // escaping (ISO 32000-1 7.3.4.2), or a hexadecimal UTF-16BE one - bare
+    // text is no valid dictionary value; same
     // encoding rule as TPdfTextUtf8, but
     // AddEscape instead of AddEscapeContent: a content stream is encrypted as a
     // whole, so its strings must not be encrypted a second time
