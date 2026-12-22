@@ -36,6 +36,11 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** a second `SaveToStream` of one `TPdfDocument` skipped every
+  object the first had written and kept their offsets in the
+  cross-reference, a broken file without an error; `SaveToFile` to the
+  same name emptied the first file and returned false. Both raise
+  `EPdfInvalidOperation` now; `NewDoc` starts the next document
 - **Fixed:** `Tagged := false` after the first `AddPage` was accepted:
   the file kept `/MarkInfo`, an empty `/StructTreeRoot` and the open
   `BDC` of the tagged pages without their `EMC`. It raises

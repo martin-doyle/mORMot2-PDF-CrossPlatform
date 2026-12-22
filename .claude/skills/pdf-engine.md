@@ -189,6 +189,9 @@ Doc.AddPage                                // new page; Canvas switches automati
 Doc.SaveToFile('out.pdf')                  // save to file; returns false on error
 Doc.SaveToStream(Stream)                   // save to stream
 Doc.SaveToStream(Stream, ForceModDate)     // save with explicit modification date
+                                           // once per document: a second save raises
+                                           // EPdfInvalidOperation until NewDoc (the first
+                                           // left its offsets in every object, fSaveStarted)
 
 // Bookmarks
 Doc.CreateBookMark(TopY, 'name')           // /XYZ destination, TopY in PDF points from the page bottom;

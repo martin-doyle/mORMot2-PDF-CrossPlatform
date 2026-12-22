@@ -1585,6 +1585,8 @@ type
     fStructStack: TSynList;
     fPdfAMetadaExtension: RawUtf8;
     fSaveToStreamWriter: TPdfWrite;
+    // a save has begun to write: the objects carry its offsets until NewDoc
+    fSaveStarted: boolean;
     {$ifdef USE_PDFSECURITY}
     fEncryption: TPdfEncryption;
     fEncryptionObject: TPdfDictionary;
@@ -1623,6 +1625,7 @@ type
     /// can be useful in descendant objects in other units
     fTPdfPageClass: TPdfPageClass;
     procedure RaiseInvalidOperation;
+    procedure CheckNotSaved;
     procedure CreateInfo;
     /// get the PostScript Name of a TrueType Font
     // - use the Naming Table ('name') of the TTF content if not 7 bit ascii
@@ -1738,6 +1741,8 @@ type
     // - you can then append other individual pages with SaveToStreamCurrentPage
     // to avoid most resource usage (e.g. for report creation)
     // - shall be finished by a SaveToStreamDirectEnd call
+    // - a document is saved once: a second save raises EPdfInvalidOperation
+    // until NewDoc starts another one
     procedure SaveToStreamDirectBegin(AStream: TStream; ForceModDate: TDateTime = 0);
     /// save the current page content to the PDF file
     // - shall be made one or several times after a SaveToStreamDirectBegin() call
@@ -9606,6 +9611,7 @@ var
   i: PtrInt;
 begin
   FreeAndNil(fSaveToStreamWriter); // a SaveToStreamDirectBegin never ended
+  fSaveStarted := false;
   if fXObjectList <> nil then
   begin
     FreeAndNil(fXObjectList);
@@ -9633,10 +9639,20 @@ begin
   raise EPdfInvalidOperation.Create('TPdfDocument.Document is null');
 end;
 
+procedure TPdfDocument.CheckNotSaved;
+begin
+  // the first save consumed the document: every object keeps its offset and
+  // is never written again, the subsets and the structure tree are built
+  if fSaveStarted then
+    raise EPdfInvalidOperation.Create(
+      'TPdfDocument already saved: call NewDoc for another document');
+end;
+
 function TPdfDocument.SaveToFile(const aFileName: TFileName): boolean;
 var
   str: TStream;
 begin
+  CheckNotSaved; // before fmCreate empties the file of the first save
   try
     str := TFileStreamEx.Create(aFileName, fmCreate);
     try
@@ -9739,6 +9755,7 @@ var
 begin
   if fSaveToStreamWriter <> nil then
     raise EPdfInvalidOperation.Create('SaveToStreamDirectBegin called twice');
+  CheckNotSaved;
   // /PageMode /UseAttachments needs PDF 1.6 (ISO 32000-1 table 28), which
   // PDF/A-1 (PDF 1.4) excludes - checked before anything is written
   if fRoot.PageMode = pmUseAttachments then
@@ -9751,6 +9768,7 @@ begin
   for i := 0 to fFontList.Count - 1 do
     if TPdfFont(fFontList.List[i]).fTrueTypeFontsIndex <> 0 then
       CheckFontProgram(TPdfFontTrueType(fFontList.List[i]));
+  fSaveStarted := true;
   // write all objects to specified stream
   if ForceModDate = 0 then
     fInfo.ModDate := Now

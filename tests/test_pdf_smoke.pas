@@ -168,6 +168,9 @@ type
     {$endif NO_USE_PDFSECURITY}
     /// NewDoc ends a direct save left open
     procedure TestNewDocEndsDirectSave;
+    /// a second save of one document raises: its objects carry the offsets
+    // of the first, which wrote them
+    procedure TestSecondSaveRaises;
     /// NewDoc closes an artifact left open on the freed page
     procedure TestNewDocClosesArtifact;
     /// the catalog getters read what the setters wrote
@@ -3909,6 +3912,68 @@ begin
   finally
     Stream.Free;
     left.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestSecondSaveRaises;
+var
+  PDF: TPdfDocument;
+  first, second: TMemoryStream;
+  raised: boolean;
+  fn: TFileName;
+  size: Int64;
+begin
+  { the second save wrote header, xref and trailer only, with the offsets
+    of the first file, and raised nothing }
+  first := TMemoryStream.Create;
+  second := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 12, []);
+      PDF.Canvas.TextOut(100, 700, 'one');
+      PDF.SaveToStream(first);
+      raised := false;
+      try
+        PDF.SaveToStream(second);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'a second save raises');
+      Check(second.Size = 0, 'and writes nothing');
+      PDF.NewDoc;
+      PDF.AddPage;
+      PDF.SaveToStream(second);
+    finally
+      PDF.Free;
+    end;
+    Check(PosEx('%%EOF', StreamToRaw(second)) > 0, 'NewDoc allows it again');
+  finally
+    second.Free;
+    first.Free;
+  end;
+  { SaveToFile emptied the file of the first save before it failed }
+  fn := TemporaryFileName;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.AddPage;
+    Check(PDF.SaveToFile(fn), 'saved to the file');
+    size := FileSize(fn);
+    raised := false;
+    try
+      PDF.SaveToFile(fn);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+    Check(raised, 'a second SaveToFile raises');
+    Check((size > 0) and (FileSize(fn) = size), 'and keeps the first file');
+  finally
+    PDF.Free;
+    DeleteFile(fn);
   end;
 end;
 
