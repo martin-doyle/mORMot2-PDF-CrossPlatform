@@ -973,8 +973,9 @@ v0.10.0 (2026-09-30).
 - **Fixed (EMF):** the `ETO_OPAQUE` rectangle of `ExtTextOut` was filled in
   the brush colour, and not at all with a white or null brush or with no
   characters; its rectangle also clipped the text without `ETO_CLIPPED`.
-  It is filled in the background colour now, with no characters too, and
-  only `ETO_CLIPPED` clips the text
+  It is filled in the background colour now, with no characters too -
+  except white, the start value, which still fills nothing - and only
+  `ETO_CLIPPED` clips the text
 - **Fixed (EMF):** text written by `ExtTextOut` with `ETO_PDY`, whose
   advances are x,y pairs, was measured and placed as if every value were an
   x advance: shifted, scaled or stretched. The x advances alone give its

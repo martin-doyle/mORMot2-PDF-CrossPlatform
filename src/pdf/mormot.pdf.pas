@@ -8507,8 +8507,8 @@ begin
         TPdfName(WinAnsiFont.Data.ValueByName('BaseFont')).Value;
       // only a CIDFontType2 maps CIDs to glyphs, and only into an embedded
       // program (table 117); Identity is the default, but PDF/A and PDF/UA-1
-      // (7.21.3.2) want it written - PAC 2024 fails the font otherwise. The
-      // WinAnsi peer, prepared first, has attached the program or not
+      // (7.21.3.2) want it written. The WinAnsi peer, prepared first, has
+      // attached the program or not
       if (WinAnsiFont.GetCff = pcNone) and
          (WinAnsiFont.fFontDescriptor.ValueByName('FontFile2') <> nil) then
         font.AddItem('CIDToGIDMap', 'Identity');

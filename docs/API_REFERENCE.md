@@ -198,10 +198,14 @@ Doc.EndStructContent;
 High-level via `TGDIPages` (automatic tagging):
 
 ```pascal
-Report.ExportPdfTagged   := True;   // wraps all drawing commands automatically
+Report.ExportPdfTagged   := True;   // before the first page: wraps all drawing commands
 Report.ExportPdfLanguage := 'en';
 Report.Title := 'Annual Report';    // PDF/UA needs a title: Title or a first H1
-Report.ExportPdfStream(Stream);
+Report.NewPage;
+Report.DrawHeading(1, 'Annual Report');
+Report.DrawText('...');
+Report.EndDoc;
+Report.ExportPdfStream(Stream, {aRaiseException=}true);
 ```
 
 `RenderPageToCanvas` wraps each command: headings → `psrH1..H6`, paragraphs → `psrP`, bitmaps → `psrFigure`, table structure → `psrTable / psrTR / psrTH / psrTD`.
