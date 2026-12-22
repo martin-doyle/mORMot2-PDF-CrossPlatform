@@ -792,6 +792,11 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** the private comments of a metafile from outside were
+  trusted: `pgcJpegDirect` read and embedded any file it named, and
+  `pgcBeginMarkContent` followed the object address it held; a file name
+  is read now only when `GdiCommentJpegDirect` recorded it in the running
+  process, and a group only when it is one of the document's `/OCGs`
 - **Fixed (EMF):** an `ExtTextOut` record of a metafile from outside whose
   characters (`nChars`, `offString`) do not fit the record read past it,
   up to an access violation out of `RenderMetaFile`, or put the bytes after

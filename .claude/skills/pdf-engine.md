@@ -648,6 +648,14 @@ path's streams: `EMR_GDICOMMENT` does not call `PathIn`. The path and its
 text are in the layer when its painting record is, as GDI paints them then
 (`MetaFileMarkedContentInPath`).
 
+The private comments carry in-process data, so `RenderMetaFile` trusts them
+only as far as it can check: a `pgcJpegDirect` file name is read only when
+`GdiCommentJpegDirect` recorded it in the running process (a locked list of
+names, never cleared), and a `pgcBeginMarkContent` group address is only
+compared against the `/OCGs` of the document drawn into, never followed; an
+unknown one opens marked content without a group (`/OC BMC`), so its `EMC`
+stays balanced (`MetaFileForeignComments`).
+
 A stock font (`GetStockObject`) is not recorded in the metafile:
 `SelectObjectFromIndex` takes its LOGFONT from this system (`GetObjectW`) and
 measures it on the reference DC as `CreateFont` does (`MeasureFont`), so its

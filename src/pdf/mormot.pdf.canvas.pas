@@ -363,12 +363,15 @@ procedure GdiCommentLink(MetaHandle: HDC; const aBookmarkName: RawUtf8;
   const aRect: TRect; NoBorder: boolean);
 
 /// append a EMR_GDICOMMENT message for adding jpeg direct
+// - RenderMetaFile embeds only a file name recorded by this procedure in the
+// running process: a metafile from elsewhere cannot make it read a file
 procedure GdiCommentJpegDirect(MetaHandle: HDC; const aFileName: RawUtf8;
   const aRect: TRect);
 
 /// append a EMR_GDICOMMENT message mapping BeginMarkedContent
 // - associate optionally a CreateOptionalContentGroup() instance from the
-// current PDF document
+// current PDF document: RenderMetaFile ignores a group that is not one of
+// the /OCGs of the document it draws into
 procedure GdiCommentBeginMarkContent(MetaHandle: HDC;
   Group: TPdfOptionalContentGroup = nil);
 
@@ -1738,9 +1741,30 @@ begin
   SetGdiComment(MetaHandle, pgc[NoBorder], @aRect, SizeOf(aRect), aBookmarkName);
 end;
 
+var
+  // the file names GdiCommentJpegDirect recorded: the only ones pgcJpegDirect reads
+  JpegDirectLock: TLightLock;
+  JpegDirectNames: TRawUtf8DynArray;
+
+function JpegDirectRecorded(const aFileName: RawUtf8): boolean;
+begin
+  JpegDirectLock.Lock;
+  try
+    result := FindRawUtf8(JpegDirectNames, aFileName) >= 0;
+  finally
+    JpegDirectLock.UnLock;
+  end;
+end;
+
 procedure GdiCommentJpegDirect(MetaHandle: HDC; const aFileName: RawUtf8;
   const aRect: TRect);
 begin
+  JpegDirectLock.Lock;
+  try
+    AddRawUtf8(JpegDirectNames, aFileName, {NoDuplicates=}true);
+  finally
+    JpegDirectLock.UnLock;
+  end;
   SetGdiComment(MetaHandle, pgcJpegDirect, @aRect, SizeOf(aRect), aFileName);
 end;
 
@@ -3640,6 +3664,28 @@ var
   Img: TPdfImage;
   ImgName: PdfString;
   ImgRect: TPdfRect;
+
+  // the address is compared, never followed: it may come from another process
+  function IsDocumentGroup(Group: pointer): boolean;
+  var
+    d: TPdfDictionary;
+    arr: TPdfArray;
+    i: PtrInt;
+  begin
+    result := false;
+    d := fCanvas.Doc.Root.Data.PdfDictionaryByName('OCProperties');
+    if d = nil then
+      exit;
+    arr := d.PdfArrayByName('OCGs');
+    if arr <> nil then
+      for i := 0 to arr.ItemCount - 1 do
+        if pointer(arr.Items[i]) = Group then
+        begin
+          result := true;
+          exit;
+        end;
+  end;
+
 begin
   // a form is no page: its outlines, bookmarks and links have none to go to
   if (Kind in [pgcOutline, pgcBookmark, pgcLink, pgcLinkNoBorder]) and
@@ -3671,6 +3717,8 @@ begin
         if Len > SizeOf(TRect) then
         begin
           FastSetString(Text, P + SizeOf(TRect), Len - SizeOf(TRect));
+          if not JpegDirectRecorded(Text) then
+            exit; // a file name from another metafile: never read
           ImgName := 'SynImgJpg' + PdfString(crc32cUtf8ToHex(Text));
           if fCanvas.Doc.GetXObject(ImgName) = nil then
           begin
@@ -3682,8 +3730,12 @@ begin
             ImgRect.Right - ImgRect.Left, ImgRect.Bottom - ImgRect.Top, ImgName);
         end;
       pgcBeginMarkContent: // pgcBeginMarkContent, @Group, SizeOf(Group)
-        if Len = SizeOf(pointer) then
-          fCanvas.BeginMarkedContent(PPointer(P)^);
+        // an address of another bitness opens one as well: its EMC follows
+        if (Len = SizeOf(pointer)) and
+           IsDocumentGroup(PPointer(P)^) then
+          fCanvas.BeginMarkedContent(PPointer(P)^)
+        else
+          fCanvas.BeginMarkedContent(nil); // balanced with its EMC
       pgcEndMarkContent: // pgcEndMarkContent, nil, 0
         fCanvas.EndMarkedContent;
     end;

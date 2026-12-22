@@ -134,6 +134,9 @@ type
     procedure MetaFileMalformedRegion;
     /// a text record whose characters lie outside it draws no text
     procedure MetaFileMalformedText;
+    /// the private comments of a metafile from elsewhere: no file read, no
+    // group of another document followed
+    procedure MetaFileForeignComments;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -3445,6 +3448,108 @@ begin
   end;
 end;
 
+procedure TPdfImageGoldenTests.MetaFileForeignComments;
+var
+  fn: TFileName;
+  bmp: TBitmap;
+  jpg: TJpegImage;
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  docA, docB: TPdfDocumentGdi;
+  grpA, grpB: TPdfOptionalContentGroup;
+  r: TRect; // as GdiCommentJpegDirect declares it: mormot.pdf's on FPC
+  comment: RawByteString;
+  pdf: RawByteString;
+  txt, err: RawUtf8;
+  pass: integer;
+begin
+  fn := TemporaryFileName;
+  bmp := NewBitmap(pf24bit, 9);
+  jpg := TJpegImage.Create;
+  try
+    jpg.Assign(bmp);
+    jpg.SaveToFile(fn);
+  finally
+    jpg.Free;
+    bmp.Free;
+  end;
+  docA := TPdfDocumentGdi.Create;
+  try
+    docA.UseOptionalContent := true;
+    docA.AddPage;
+    grpA := docA.CreateOptionalContentGroup(nil, 'A', true);
+    // pass 0: a jpeg comment written as another process would, and the
+    // group of another document; pass 1: both recorded for this document
+    for pass := 0 to 1 do
+    begin
+      mf := TMetaFile.Create;
+      docB := TPdfDocumentGdi.Create;
+      try
+        docB.UseOptionalContent := true;
+        docB.EmbeddedTTF := false;
+        docB.StandardFontsReplace := true;
+        docB.AddPage;
+        grpB := docB.CreateOptionalContentGroup(nil, 'B', true);
+        mf.Width := 200;
+        mf.Height := 100;
+        mc := TMetaFileCanvas.Create(mf, 0);
+        try
+          r.Left := 10;
+          r.Top := 10;
+          r.Right := 50;
+          r.Bottom := 40;
+          if pass = 0 then
+          begin
+            FastSetRawByteString(comment, nil, 1 + SizeOf(r));
+            comment[1] := AnsiChar(ord(pgcJpegDirect));
+            MoveFast(r, comment[2], SizeOf(r));
+            Append(comment, StringToUtf8(fn)); // no +: FPC 3.2.2 Win32
+            {$ifdef FPC}
+            Windows.GdiComment(mc.Handle, length(comment), PByte(comment)^);
+            {$else}
+            Windows.GdiComment(mc.Handle, length(comment), pointer(comment));
+            {$endif FPC}
+            GdiCommentBeginMarkContent(mc.Handle, grpA);
+          end
+          else
+          begin
+            GdiCommentJpegDirect(mc.Handle, StringToUtf8(fn), r);
+            GdiCommentBeginMarkContent(mc.Handle, grpB);
+          end;
+          mc.Rectangle(60, 10, 120, 50);
+          GdiCommentEndMarkContent(mc.Handle);
+        finally
+          mc.Free;
+        end;
+        RenderMetaFile(docB.Canvas, mf);
+        pdf := SaveDoc(docB);
+      finally
+        docB.Free;
+        mf.Free;
+      end;
+      txt := NormalizePdf(pdf, err);
+      CheckEqual(err, '');
+      Check(PosEx(' re'#10, txt) > 0, 'the rectangle drawn');
+      Check(BalancedStreams(txt), 'marked content closed');
+      if pass = 0 then
+      begin
+        Check(PosEx('/Subtype/Image', txt) = 0, 'a file name of another metafile not read');
+        Check(PosEx('/OC /oc', txt) = 0, 'a group of another document not used');
+        Check(PosEx('/OC BMC', txt) > 0, 'its marked content kept without the group');
+      end
+      else
+      begin
+        Check(PosEx('/Subtype/Image', txt) > 0, 'a recorded file name read');
+        Check(PosEx('/OC /oc', txt) > 0, 'a group of this document used');
+        Check(PosEx('/OC BMC', txt) = 0, 'no marked content without a group');
+      end;
+    end;
+  finally
+    docA.Free;
+    DeleteFile(fn);
+  end;
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
 var
   k: integer;
@@ -5921,6 +6026,14 @@ var
   i: integer;
 begin
   for i := 1 to 9 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileForeignComments;
+var
+  i: integer;
+begin
+  for i := 1 to 12 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
