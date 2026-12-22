@@ -120,8 +120,10 @@ const
   /// the system faces this OS is expected to have: the extras that run here
   // - with --require-fonts a missing one fails (SystemFaceExtra)
   {$ifdef OSWINDOWS}
-  REQUIRED_SYSTEM_FACES: array[0..3] of RawUtf8 = (
-    'Microsoft YaHei', 'Tahoma', 'MS Gothic', 'Nirmala UI');
+  REQUIRED_SYSTEM_FACES: array[0..12] of RawUtf8 = (
+    'Microsoft YaHei', 'Tahoma', 'MS Gothic', 'Nirmala UI', 'Verdana',
+    'Gabriola', 'MS UI Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI',
+    'Microsoft JhengHei UI', 'Times New Roman', 'Arial', 'Courier New');
   {$else}
   {$ifdef OSDARWIN}
   REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (

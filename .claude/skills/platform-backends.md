@@ -378,10 +378,13 @@ siblings, or calls `EnsureTestFonts` before the document it draws with
 install a second copy in GDI. An installed face is an extra: a test that
 needs one asks `SystemFaceExtra(self, Name)` first - one assertion either
 way; a missing face of `REQUIRED_SYSTEM_FACES` (the typical faces of this
-OS: Microsoft YaHei, Tahoma, MS Gothic, Nirmala UI; Hiragino Sans GB, Geeza
+OS: on Windows Microsoft YaHei, Tahoma, MS Gothic, Nirmala UI and every other
+face a Windows test asks for - Verdana, Gabriola, the UI faces of the CJK
+collections, Times New Roman, Arial, Courier New; Hiragino Sans GB, Geeza
 Pro, Helvetica; Droid Sans Fallback, Noto Naskh Arabic, Noto Sans CJK JP) is
 reported on the console, and fails with `test_runner --require-fonts`; the
-face of another OS is skipped silently. The golden cases `cjk_system` and
+face of another OS is skipped silently - so a face a test of this OS needs
+belongs in its list. The golden cases `cjk_system` and
 `arabic_system` draw the golden texts in those faces, `cjk_glyf_subset` in
 `mORMot Test CJK Glyf` - TrueType outlines, so FontSub subsets it on
 Windows, where the CFF of Test CJK is embedded whole.
