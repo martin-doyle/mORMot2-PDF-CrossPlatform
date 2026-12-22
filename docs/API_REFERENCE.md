@@ -289,22 +289,24 @@ TTableLayout = record
   HeaderFontName:    RawUtf8;   // '' = current document font
   HeaderFontSize:    Integer;  // 0 = current font size
   HeaderFontStyle:   TFontStyles;
-  HeaderBkColor:     TColor;
+  HeaderBkColor:     TColor;   // 0 = light grey $E0E0E0
   BodyFontName:      RawUtf8;
   BodyFontSize:      Integer;
   BodyFontStyle:     TFontStyles;
-  BodyBkColor:       TColor;
+  BodyBkColor:       TColor;   // 0 = clWhite
   AlternateRowColor: TColor;   // 0 = no alternation
   FooterFontName:    RawUtf8;   // closing row (DrawTableFooter); leave all
   FooterFontSize:    Integer;  // four Footer* fields at their default to
   FooterFontStyle:   TFontStyles; // make the footer look like the header
-  FooterBkColor:     TColor;
+  FooterBkColor:     TColor;   // 0 = the header's background
   GridColor:         TColor;   // cell borders; 0 = clBlack (the default)
   FooterRowHeader:   boolean;  // first footer cell = row header (TH /Scope /Row)
 end;
 ```
 
 Empty `FontName` and `FontSize = 0` inherit the current document font. The table automatically picks up the font set by `Report.SetFont()`.
+
+**Backgrounds left at 0** are a default, never black under the black cell text: the header light grey (`$E0E0E0`), the data rows white, the footer the header's background; `$000001` gives a near-black fill. `BeginTable(ColWidths, ColAligns)` uses this default layout too, nothing of a table before.
 
 **Cell borders:** `GridColor` colours the borders of every cell — header, data and footer rows. They are one pixel wide at 96 dpi (0.75 pt), the thinnest the canvas bridge draws; a light grey such as `clSilver` makes them recede.
 

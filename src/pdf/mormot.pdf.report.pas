@@ -221,18 +221,20 @@ type
     HeaderFontName: RawUtf8;                   // font name for header row
     HeaderFontSize: integer;                  // font size for header row (points)
     HeaderFontStyle: TFontStyles;             // font style for header row
-    HeaderBkColor: TColor;                    // background color for header row
+    HeaderBkColor: TColor;                    // background color for header row; 0 = light grey $E0E0E0
     BodyFontName: RawUtf8;                     // font name for data rows
     BodyFontSize: integer;                    // font size for data rows (points)
     BodyFontStyle: TFontStyles;               // font style for data rows
-    BodyBkColor: TColor;                      // background color for data rows
+    BodyBkColor: TColor;                      // background color for data rows; 0 = clWhite
     AlternateRowColor: TColor;                // alternating row color (0 = off, else applies to odd rows)
     FooterFontName: RawUtf8;                   // font name for the footer row
     FooterFontSize: integer;                  // font size for the footer row (points)
     FooterFontStyle: TFontStyles;             // font style for the footer row
-    FooterBkColor: TColor;                    // background color for the footer row
+    FooterBkColor: TColor;                    // background color for the footer row; 0 = the header's
     // - leave all four Footer* fields at their default ('' / 0 / [] / 0) to
     // make DrawTableFooter look exactly like the header row
+    // - a background color of 0 is never black, the cell text being black:
+    // use $000001 for a near-black fill
     GridColor: TColor;                        // cell borders; 0 = clBlack
     // - true: the first cell of a footer row heads that row, e.g. the label of
     // a totals line - tagged as TH with /Scope /Row instead of TD
@@ -423,6 +425,8 @@ type
     procedure DrawTableStyledRow(const Cells: array of RawUtf8;
       ARowKind: integer; const AFontName: RawUtf8; AFontSize: integer;
       AFontStyle: TFontStyles; ABkColor: TColor);
+    /// the header background, $E0E0E0 when the layout leaves it at 0
+    function TableHeaderBkColor: TColor;
     procedure InitializeFormatRegistry;
     procedure AddHeadingsToOutline(PDF: TPdfDocumentVcl);
     /// 1/100mm -> render pixels, without the integer rounding of ScaleX/ScaleY
@@ -2154,6 +2158,13 @@ begin
 end;
 
 
+function TGDIPages.TableHeaderBkColor: TColor;
+begin
+  result := fTableLayout.HeaderBkColor;
+  if result = 0 then
+    result := $E0E0E0; // unset: the light grey of AddTableRow
+end;
+
 procedure TGDIPages.DrawTableHeader(const Headers: array of RawUtf8);
 var
   i: integer;
@@ -2187,7 +2198,7 @@ begin
     kind := 1;
   DrawTableStyledRow(Headers, kind, fTableLayout.HeaderFontName,
     fTableLayout.HeaderFontSize, fTableLayout.HeaderFontStyle,
-    fTableLayout.HeaderBkColor);
+    TableHeaderBkColor);
 end;
 
 procedure TGDIPages.DrawTableFooter(const Cells: array of RawUtf8);
@@ -2214,8 +2225,9 @@ begin
     nam := fTableLayout.HeaderFontName;
     siz := fTableLayout.HeaderFontSize;
     sty := fTableLayout.HeaderFontStyle;
-    bk := fTableLayout.HeaderBkColor;
   end;
+  if bk = 0 then
+    bk := TableHeaderBkColor; // also when only some Footer* fields are set
 
   { never leave the footer alone on a page without its table: break first,
     repeating the column headers like DrawTableRow does }
@@ -2282,6 +2294,8 @@ begin
     BgColor := fTableLayout.AlternateRowColor
   else
     BgColor := fTableLayout.BodyBkColor;
+  if BgColor = 0 then
+    BgColor := clWhite; // unset: never black under the black cell text
 
   SaveLayout;
   ApplyRowFont(fTableLayout.BodyFontName, fTableLayout.BodyFontSize,
@@ -2360,6 +2374,10 @@ begin
   SaveLayout; // EndTable restores it, as for BeginTable(Layout)
   fTableStartY := fCurrentY;
   fTableRowStartY := fCurrentY;
+  // the default layout: nothing carried over from a table before
+  Finalize(fTableLayout);
+  FillChar(fTableLayout, SizeOf(fTableLayout), 0);
+  fTableRowIndex := 0;
   SetLength(fTableColWidths, length(ColWidths));
   for i := 0 to high(ColWidths) do
     fTableColWidths[i] := ColWidths[i];

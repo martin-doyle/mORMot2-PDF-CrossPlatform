@@ -291,7 +291,8 @@ begin
   result.BodyBkColor       := $FFFFFF;
   result.AlternateRowColor := $F5F5F5;   // 0 = no alternation
   { leaving all four Footer* fields at '' / 0 / [] / 0 makes the row drawn by
-    DrawTableFooter look exactly like the header row }
+    DrawTableFooter look exactly like the header row; a background of 0 is
+    never black: header $E0E0E0, body clWhite, footer the header's }
   result.GridColor := clSilver;          // cell borders; 0 = clBlack
   result.FooterRowHeader := false;       // true: first footer cell is a row header (TH /Scope /Row)
 end;

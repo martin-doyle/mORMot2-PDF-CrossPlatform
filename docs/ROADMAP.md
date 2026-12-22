@@ -717,6 +717,11 @@ v0.10.0 (2026-09-30).
 - **Fixed:** the TCanvas bridge stroked a shape with `Pen.Style = psClear`
   when the brush was `bsClear`, and drew a `Polyline` under `psClear`; it
   draws nothing then, as `LineTo` already did
+- **Fixed:** a `TTableLayout` background left at 0 filled its cells black
+  under the black cell text (header, data rows, a footer setting only some
+  `Footer*` fields), and `BeginTable(ColWidths, ColAligns)` kept the layout
+  of the table before; 0 is a default now - header light grey, data rows
+  white, footer the header's
 - **Fixed:** the TCanvas bridge flipped Y against `DefaultPageHeight`, not
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,

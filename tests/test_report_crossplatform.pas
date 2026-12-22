@@ -50,6 +50,9 @@ type
     procedure TestTaggedRepeatedHeaderAndTitle;
     procedure TestTableFooterRow;
     procedure TestTableGridColor;
+    /// a background left at 0 is a default fill, never black under the
+    // black cell text - header, body, a partly set footer, the legacy BeginTable
+    procedure TestTableUnsetBackground;
     procedure TestTableGroupsAcrossPages;
     procedure TestListItemBullet;
     procedure TestParagraphKeepsQuotes;
@@ -664,6 +667,101 @@ begin
   CheckEqual(clBlack, GridColorOf(0), 'unset GridColor draws black borders');
   CheckEqual($C0C0C0, GridColorOf($C0C0C0),
     'GridColor on the header, data and footer borders');
+end;
+
+procedure TReportTests.TestTableUnsetBackground;
+
+  { the cell fills the table records: Black counts those of colour 0, First
+    is the first fill (the header's) in mode 0 and the last one otherwise }
+  procedure Fills(Mode: integer; out Black: integer; out First: TColor);
+  var
+    Report: TGDIPages;
+    Layout: TTableLayout;
+    i: Integer;
+    Cmd: TDrawCommand;
+  begin
+    Black := 0;
+    First := -1;
+    Report := TGDIPages.Create(nil);
+    try
+      Report.NewPage;
+      FillChar(Layout, SizeOf(Layout), 0);
+      SetLength(Layout.ColumnWidths, 2);
+      SetLength(Layout.ColumnAligns, 2);
+      Layout.ColumnWidths[0] := 5000;
+      Layout.ColumnWidths[1] := 5000;
+      case Mode of
+        0:
+          begin // nothing but the columns
+            Report.BeginTable(Layout);
+            Report.DrawTableHeader(['Item', 'Value']);
+            Report.DrawTableRow(['Row', '10']);
+            Report.DrawTableFooter(['Total', '10']);
+            Report.EndTable;
+          end;
+        1:
+          begin // a styled table whose footer sets its font style only
+            Layout.HeaderBkColor := clSilver;
+            Layout.BodyBkColor := clWhite;
+            Layout.FooterFontStyle := [fsBold];
+            Report.BeginTable(Layout);
+            Report.DrawTableHeader(['Item', 'Value']);
+            Report.DrawTableRow(['Row', '10']);
+            Report.DrawTableFooter(['Total', '10']);
+            Report.EndTable;
+          end;
+      else
+        begin // the legacy overload, after a table of another layout
+          Layout.BodyBkColor := clYellow;
+          Report.BeginTable(Layout);
+          Report.DrawTableRow(['Row', '10']);
+          Report.EndTable;
+          Report.BeginTable([5000, 5000], []);
+          Report.DrawTableRow(['Row', '10']);
+          Report.EndTable;
+        end;
+      end;
+      Report.EndDoc;
+      for i := 0 to High(Report.Pages[0].Commands) do
+      begin
+        Cmd := Report.Pages[0].Commands[i];
+        if Cmd.Kind = dckFillRect then
+        begin
+          if First = -1 then
+            First := Cmd.Color;
+          if Cmd.Color = 0 then
+            inc(Black);
+        end;
+      end;
+      if Mode >= 1 then
+      begin
+        // the last fill: the footer's, or the legacy table's
+        for i := High(Report.Pages[0].Commands) downto 0 do
+          if Report.Pages[0].Commands[i].Kind = dckFillRect then
+          begin
+            First := Report.Pages[0].Commands[i].Color;
+            break;
+          end;
+      end;
+    finally
+      Report.Free;
+    end;
+  end;
+
+var
+  black: integer;
+  first: TColor;
+begin
+  Fills(0, black, first);
+  CheckEqual(black, 0, 'no black fill in an unstyled table');
+  CheckEqual(first, $E0E0E0, 'an unset header is light grey');
+  Fills(1, black, first);
+  CheckEqual(black, 0, 'a footer setting its style only is not black');
+  CheckEqual(first, clSilver, 'it takes the header background');
+  Fills(2, black, first);
+  CheckEqual(black, 0, 'no black fill in a legacy table');
+  CheckEqual(first, clWhite,
+    'the legacy table takes nothing of the table before');
 end;
 
 procedure TReportTests.TestTableGroupsAcrossPages;
