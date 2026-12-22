@@ -278,6 +278,16 @@ Each face is subset once, so its fonts share identical bytes and
 the WinAnsi, CIDFont and Type0 objects get the same `ABCDEF+` tag, derived from
 `crc32c` of the subset (deterministic output).
 
+The name behind the tag is the face's PostScript name, name ID 6 of the
+(3,1,0x409) `name` record (ISO 32000-1 9.6.3; `TtfFontPostcriptName`), for
+every family: `mORMotTestSans-Regular`, `Calibri-Bold` - the family name
+without its spaces only when the face has no such record, with a CRC-32C
+suffix for a family beyond ASCII. With the PostScript name, a
+`,Bold`/`,Italic` suffix names only a requested style the face lacks
+(`head.macStyle`): a synthesized bold keeps it, a real bold face does not
+(`TestBaseFontPostScriptName`); the family name takes the requested style
+(the symbol faces, a few Arabic ones).
+
 ### Windows subset input (`CreateFontPackage`)
 
 The same request as on POSIX, through `FontSubsetter`

@@ -164,6 +164,12 @@ embedded or not:
   `SYMBOL_CHARSET`
 - **Faces with a format 12 cmap only** draw their BMP characters; characters
   above U+FFFF stay unsupported
+- **`/BaseFont` and `/FontName`** of a TrueType face are its PostScript
+  name (name ID 6) for every family, as ISO 32000-1 9.6.3 asks:
+  `Calibri-Bold`, `Arial-BoldMT`, where the trunk wrote the family name
+  without its spaces for an ASCII family (`Calibri,Bold`, `Arial,Bold`).
+  A `,Bold` or `,Italic` suffix remains for a style the face lacks, and
+  for a face without an English PostScript name
 
 The XMP of both writes `x:xmptk="mormot.ui.pdf"` today; it becomes
 `mormot.pdf` when the units move into the trunk.

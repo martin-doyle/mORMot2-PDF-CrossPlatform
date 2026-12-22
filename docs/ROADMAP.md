@@ -847,6 +847,13 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a tagged `TGDIPages` export with a table left open (no
   `EndTable`) failed with the engine's error about an open struct
   element; it raises `EPdfReport` naming the table now
+- **Fixed:** `/BaseFont` and `/FontName` of a TrueType face with an ASCII
+  family name were the family name without its spaces (`mORMotTestSans`,
+  `Calibri,Bold`); they are its PostScript name now, name ID 6 of the
+  English (3,1) record, as ISO 32000-1 9.6.3 asks
+  (`mORMotTestSans-Regular`, `Calibri-Bold`); such a name at an odd
+  offset at the end of the `name` table lost its last character
+  (`CorbelLigh`)
 - **Fixed:** a tagged `TGDIPages` export with neither a `Title` nor a
   level 1 heading wrote `pdfuaid:part` 1 with an empty `dc:title` (PDF/UA
   7.1); it is refused now (`EPdfReport` with `aRaiseException`, false

@@ -395,7 +395,7 @@ TPdfDocument.GetRegisteredTrueTypeFont(index + 1, Style, CharSet)
 │  │  fFace := FontProvider.CreateFace(Request)   (mormot.lib.core)
 │  │    none → TPdfNoFace (no metrics)
 │  │    (the Windows overload taking a TLogFontW: GdiCreateFace(LOGFONT))
-│  │  name: TtfFontPostcriptName; PdfFaceCffInfo → fInternal for a CFF face
+│  │  name: TtfFontPostcriptName (name ID 6); PdfFaceCffInfo → fInternal for a CFF face
 │  │    or one without a (3,1)/(3,0) cmap (Type0Only)
 │  │  fFace.GetTextMetrics / GetOutlineMetrics / GetCharAbcWidths(32, 255)
 │  │    → fWinAnsiWidth, fDefaultWidth (space advance), FontDescriptor

@@ -6766,8 +6766,7 @@ begin
     // odd offset: GetTtfData() applied SwapBuffer() on even-aligned 16-bit
     // words, so every read from here would straddle two swapped words and
     // return garbage (e.g. macOS 'Hiragino Sans GB' has its (3,1) subtable at
-    // offset $A5B).  Undo that swap, then redo it from the odd boundary - same
-    // repair as TPdfDocument.TrueTypeFontName() does for the 'name' table.
+    // offset $A5B).  Undo that swap, then redo it from the odd boundary.
     // Note: this test used to run before the swap above, so it checked bit 16
     // of the offset instead of bit 0, and never caught an odd offset at all
     bswap16array(pointer(fcmap), length(fcmap) - 1); // back to big-endian bytes
@@ -10940,17 +10939,28 @@ var
   name: ^TNameFmt4;
   head: ^TCmapHEAD;
   aFontName: RawUtf8;
-  i, L: integer;
+  i, j, L, k: integer;
+  size, swapped: cardinal;
   Rec: ^TNameRecord;
-  PW: pointer;
+  PB: PByteArray;
+  u: SynUnicode;
+
+  // byte k of the table as the font file holds it
+  function TableByte(k: cardinal): word;
+  begin
+    if k < swapped then
+      k := k xor 1;
+    result := PB[k];
+  end;
+
 begin
   aFontName := fTrueTypeFonts[aFontIndex];
-  // also when the face has no English (3,1) PostScript name
+  // the family name when the face has no English (3,1) PostScript name;
+  // /BaseFont is that name otherwise, whatever the family (ISO 32000-1 9.6.3)
   result := TrueTypeFontName(aFontName, AStyle);
-  if IsAnsiCompatible(aFontName) or
-     (AFont = nil) then
-    exit; // no need to search for the PostScript name field in Ttf content
-  name := GetTtfData(AFont.fFace, 'name', fName);
+  if AFont = nil then
+    exit;
+  name := GetTtfData(AFont.fFace, 'name', fName, @size);
   if (name = nil) or
      (name^.format <> 0) then
     exit;
@@ -10961,16 +10971,19 @@ begin
        (Rec^.encodingID = 1) and
        (Rec^.languageID = $409) then
     begin
-      PW := PAnsiChar(name) + name^.stringOffset + Rec^.offset;
+      // GetTtfData() swapped every whole word, not a last odd byte: a
+      // string at an odd offset is read byte by byte (big-endian)
+      PB := pointer(name);
+      swapped := size and not 1;
+      k := name^.stringOffset + Rec^.offset;
       L := Rec^.length shr 1;
-      if Rec^.offset and 1 <> 0 then
-      begin // fix GetTtfData() wrong SwapBuffer()
-        dec(PByte(PW));
-        bswap16array(PW, L + 1); // restore big-endian original unaligned buffer
-        inc(PByte(PW));
-        bswap16array(PW, L);     // convert from big-endian at correct odd offset
-      end;
-      RawUnicodeToUtf8(PW, L, aFontName);
+      if cardinal(k + L * 2) > size then
+        exit;
+      SetLength(u, L);
+      for j := 0 to L - 1 do
+        PWordArray(pointer(u))^[j] :=
+          (TableByte(k + j * 2) shl 8) or TableByte(k + j * 2 + 1);
+      RawUnicodeToUtf8(pointer(u), L, aFontName);
       // the name of a styled face names its style (MicrosoftYaHei-Bold):
       // a suffix only for a requested style the face lacks
       head := GetTtfData(AFont.fFace, 'head', fHead);

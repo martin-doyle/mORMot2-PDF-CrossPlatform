@@ -180,6 +180,8 @@ type
     procedure TestAddFontKeepsCreatedFonts;
     /// AddTrueTypeFont keeps the face a raster font was resolved to
     procedure TestAddFontKeepsRasterFont;
+    /// /BaseFont is the PostScript name of the face (ISO 32000-1 9.6.3)
+    procedure TestBaseFontPostScriptName;
     /// a raster font asked for as fixed-width is resolved as such
     procedure TestRasterFontFixedWidth;
     /// a raster font follows a change of the fallback font
@@ -2478,10 +2480,10 @@ var
   name: RawByteString;
 begin
   result := 0;
-  p := PosEx('mORMotTestSans/Subtype/Type0/Encoding/Identity-H/Name/', s);
+  p := PosEx('mORMotTestSans-Regular/Subtype/Type0/Encoding/Identity-H/Name/', s);
   if p = 0 then
     exit;
-  inc(p, length('mORMotTestSans/Subtype/Type0/Encoding/Identity-H/Name/'));
+  inc(p, length('mORMotTestSans-Regular/Subtype/Type0/Encoding/Identity-H/Name/'));
   e := p;
   while (e <= length(s)) and
         (s[e] <> '/') do
@@ -4173,6 +4175,57 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestBaseFontPostScriptName;
+
+  function Draw(const Family: RawUtf8; Embedded: boolean;
+    Style: TPdfFontStyles): RawByteString;
+  var
+    PDF: TPdfDocument;
+    Stream: TMemoryStream;
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.EmbeddedTtf := Embedded;
+        PDF.AddPage;
+        PDF.Canvas.SetFont(Family, 12, Style, TEST_FONT_CHARSET);
+        PDF.Canvas.TextOut(40, 700, 'Name');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      result := StreamToRaw(Stream);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+var
+  s: RawByteString;
+begin
+  // name ID 6, not the family name without its spaces (mORMotTestSans)
+  Check(EnsureTestFonts, 'the test fonts registered');
+  s := Draw(TEST_SANS, false, []);
+  Check(PosEx('/BaseFont/mORMotTestSans-Regular/', s) > 0, 'not embedded');
+  s := Draw(TEST_SANS, true, []);
+  // behind a subset tag where a subsetter takes the font
+  Check((PosEx('/BaseFont/mORMotTestSans-Regular/', s) > 0) or
+        (PosEx('+mORMotTestSans-Regular/', s) > 0), 'embedded');
+  // a real bold face names its style itself: no second one
+  if SystemFaceExtra(self, 'Arial') then
+  begin
+    s := Draw('Arial', false, [pfsBold]);
+    Check(PosEx('/BaseFont/Arial-BoldMT/', s) > 0, 'Arial bold');
+    Check(PosEx(',Bold', s) = 0, 'no suffix for a real bold face');
+  end;
+  // a name ending at an odd offset at the end of the name table
+  if SystemFaceExtra(self, 'Corbel Light') then
+    Check(PosEx('/BaseFont/CorbelLight/', Draw('Corbel Light', false, [])) > 0,
+      'Corbel Light');
 end;
 
 procedure TPdfSmokeTests.TestAddFontKeepsRasterFont;
