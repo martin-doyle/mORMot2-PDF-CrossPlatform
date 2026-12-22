@@ -3159,6 +3159,20 @@ begin
   end;
 end;
 
+{$ifdef UNICODE}
+// true if TPdfEncryption.New refuses the passwords
+function AES256PasswordRaises(const User, Owner: string): boolean;
+begin
+  result := false;
+  try
+    TPdfEncryption.New(elAES_256, User, Owner, PDF_PERMISSION_NOMODIF).Free;
+  except
+    on EPdfInvalidOperation do
+      result := true;
+  end;
+end;
+{$endif UNICODE}
+
 procedure TPdfSmokeTests.TestEncryptionAES256;
 const
   // Algorithm 2.B of pypdf 6.21 (AlgV5.calculate_hash) for salt 1..8:
@@ -3266,6 +3280,18 @@ begin
   Check(IsZero(h), 'not all 130 bytes, uncut');
   FillZero(h);
   FillZero(key);
+  {$ifdef UNICODE}
+  // a surrogate without its pair would be cut or changed in UTF-8, down to an
+  // empty password: refused; a pair is one character
+  Check(AES256PasswordRaises(WideChar($D800), 'owner'), 'user: high alone');
+  Check(AES256PasswordRaises('user', WideChar($D800)), 'owner: high alone');
+  Check(AES256PasswordRaises('abc' + WideChar($DC00) + 'def', 'owner'),
+    'user: low alone');
+  Check(AES256PasswordRaises('user', 'abc' + WideChar($D800) + 'defgh'),
+    'owner: high before a letter');
+  Check(not AES256PasswordRaises('user',
+    'abc' + WideChar($D83D) + WideChar($DE00)), 'a pair accepted');
+  {$endif UNICODE}
 end;
 
 type

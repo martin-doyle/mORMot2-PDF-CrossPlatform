@@ -712,6 +712,7 @@ type
     // characters only; elAES_256 takes any text as UTF-8, but without the
     // SASLprep preparation of ISO 32000-2: beyond ASCII, give a password
     // already prepared by SASLprep (RFC 4013) for readers that apply it
+    // - a password with an unpaired UTF-16 surrogate raises EPdfInvalidOperation
     // - aUserPassword will be asked at file opening: to be set to '' for not
     // blocking display, but optional permission
     // - aOwnerPassword shall not be '', and will be used internally to cypher
@@ -14205,6 +14206,37 @@ end;
 
 { TPdfEncryption }
 
+// true if a UTF-16 string holds a surrogate without its pair: the conversion
+// to UTF-8 stops there or makes up a code point, so the password would be cut
+// or changed without an error (never with a code-page string)
+function HasUnpairedSurrogate(const Password: string): boolean;
+var
+  i, c: integer;
+begin
+  result := true;
+  i := 1;
+  while i <= length(Password) do
+  begin
+    c := ord(Password[i]);
+    if (c >= $DC00) and
+       (c <= $DFFF) then
+      exit; // a low surrogate first
+    if (c >= $D800) and
+       (c <= $DBFF) then
+    begin
+      inc(i);
+      if i > length(Password) then
+        exit; // a high surrogate at the end
+      c := ord(Password[i]);
+      if (c < $DC00) or
+         (c > $DFFF) then
+        exit; // a high surrogate alone
+    end;
+    inc(i);
+  end;
+  result := false;
+end;
+
 constructor TPdfEncryption.Create(aLevel: TPdfEncryptionLevel;
   aPermissions: TPdfEncryptionPermissions;
   const aUserPassword, aOwnerPassword: string);
@@ -14215,6 +14247,10 @@ begin
   if aOwnerPassword = '' then
     EPdfInvalidOperation.RaiseUtf8(
       '% expect a non void owner password', [self]);
+  if HasUnpairedSurrogate(aUserPassword) or
+     HasUnpairedSurrogate(aOwnerPassword) then
+    EPdfInvalidOperation.RaiseUtf8(
+      '% password with an unpaired UTF-16 surrogate', [self]);
   fOwnerPassword := aOwnerPassword;
 end;
 

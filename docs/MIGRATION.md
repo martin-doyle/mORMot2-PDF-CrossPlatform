@@ -99,6 +99,10 @@ protected font DC (`GetDCWithFont`): fonts are `TFontRequest`,
   a struct element left open, a font that cannot be embedded), where it
   returned false for any exception; it still returns false when the
   file cannot be written, and deletes the file it began either way
+- **A password with an unpaired UTF-16 surrogate** raises
+  `EPdfInvalidOperation` in `TPdfEncryption.New`: on Unicode Delphi its
+  UTF-8 form for AES-256 was cut or changed there, a lone one giving an
+  empty password
 - **A document saves once:** a second `SaveToStream` or `SaveToFile` raises
   `EPdfInvalidOperation` until `NewDoc`, where it wrote a file without
   the objects the first save had written. A save refused before it began

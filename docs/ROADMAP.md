@@ -763,6 +763,10 @@ v0.10.0 (2026-09-30).
   and each array of the struct tree searched itself before every append.
   320 pages of 100 paragraphs took 3.5 s to save here, 0.15 s now; the
   output is the same
+- **Fixed:** on Unicode Delphi an AES-256 password with an unpaired UTF-16
+  surrogate was cut there or changed in its UTF-8 form, a lone one down to
+  an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
+  for it now, at every level
 - **Fixed (EMF):** the `ETO_OPAQUE` rectangle of `ExtTextOut` was filled in
   the brush colour, and not at all with a white or null brush or with no
   characters; its rectangle also clipped the text without `ETO_CLIPPED`.

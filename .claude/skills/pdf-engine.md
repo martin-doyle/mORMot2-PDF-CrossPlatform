@@ -989,7 +989,11 @@ encrypted, `T` for encrypted metadata. Its passwords are UTF-8, cut at 127
 bytes, **without SASLprep** (ISO 32000-2 asks for it): beyond ASCII, a
 reader that applies SASLprep opens the file only when the password was
 given already prepared (NFKC alone is not enough: SASLprep also drops
-characters such as the soft hyphen). `TestEncryptionAES256` checks
+characters such as the soft hyphen). A password with an unpaired UTF-16
+surrogate raises `EPdfInvalidOperation` in `TPdfEncryption.Create`, for
+every level: on Unicode Delphi `StringToUtf8` stops at it or joins it with
+the next character, so the password would be cut, down to an empty one.
+`TestEncryptionAES256` checks
 `Hash2B` against vectors of pypdf, recovers the file key from `/UE` and
 `/OE` with both passwords, and decrypts with it; checked once with pypdf
 too: an empty user password, one beyond ASCII, one beyond 127 bytes.
