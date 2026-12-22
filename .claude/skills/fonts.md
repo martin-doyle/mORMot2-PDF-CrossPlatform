@@ -569,8 +569,8 @@ if new entry (result = insertion index):
   i := UnicodeFont.fUsedWideChar.IndexOf(aCode)
   if i < 0 and a symbol font: look up $F000/$F100/$F200 + its WinAnsi byte
                               (the ranges of a (3,0) cmap, ISO 32000-1 9.6.6.4)
-  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)):
-    i := 0                           — char absent from CMAP → .notdef glyph
+  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)) or aCode = U+FEFF:
+    i := 0                           — char absent from CMAP (or the BOM) → .notdef glyph
   else:
     i := UnicodeFont.fUsedWide[i].Used
   fUsedWide[result].Used := i               — copies Width + Glyph as one int32
@@ -592,6 +592,12 @@ if idx < length(Ttf.fUsedWide) then
 else
   Glyph := 0
 if Glyph = 0 and IsDefaultIgnorable(Char): exit   — a control: nothing to draw
+  (a character beyond WinAnsi: measured 0 by UnicodeCharWidth and
+  TPdfFaceMetrics, and no glyph for Tc in CharWidthAt; U+FEFF always counts
+  as missing in FindOrAddUsedCodePoint, so in unshaped text a face mapping
+  the BOM neither draws it nor writes it to /ToUnicode - PDF/A-2/3
+  6.2.11.7.2; ByteOrderMarkNotDrawn. The reverse lookups of shaped glyphs
+  skip U+FEFF: a glyph a shaper returns for it is drawn as before)
 
 if Glyph = 0 and doc.fUseFontFallBack and doc.fFontFallBackIndex >= 0:
   fnt := Canvas.SetFont('', size, style, -1, fFontFallBackIndex)   — switch to fallback
@@ -648,7 +654,8 @@ Step 1: scan WinAnsiFont.fUsedWide[0..Count-1].Glyph == aGlyph,
         then WinAnsiFont.fShapedGlyph
           → found: already registered, return aGlyph unchanged (fast path)
 
-Step 2: scan UnicodeFont.fUsedWide[0..Count-1].Glyph == aGlyph  (reverse CMAP)
+Step 2: scan UnicodeFont.fUsedWide[0..Count-1].Glyph == aGlyph  (reverse CMAP),
+        skipping the entry of U+FEFF
           → found: WinAnsiFont.FindOrAddUsedCodePoint(UnicodeFont.fUsedWideChar.Values[i])
                    return WinAnsiFont.fUsedWide[idx].Glyph
                    (the index is one of the WinAnsi instance's fUsedWide[], not of
@@ -656,6 +663,7 @@ Step 2: scan UnicodeFont.fUsedWide[0..Count-1].Glyph == aGlyph  (reverse CMAP)
           → not found: fall through to Step 3
 
 Step 3: GSUB-substituted glyph — not in CMAP at all (rare ligature, etc.),
+  or a glyph a shaper returned for U+FEFF,
   on every platform:
           fFace.GetGlyphAdvance(aGlyph, w)
                                     ← by glyph index, 1000/em units

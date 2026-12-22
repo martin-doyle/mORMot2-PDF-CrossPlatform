@@ -704,6 +704,12 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** a byte order mark (U+FEFF) inside a text was drawn by a face
+  that maps it and written as its `/ToUnicode` value, which PDF/A-2/3
+  forbids; in unshaped text it is neither drawn nor written now. A
+  default-ignorable character beyond WinAnsi the face lacks is measured as
+  nothing, as it is drawn - by the canvas, the measurer of the TCanvas
+  bridge and `TGDIPages`, and without a character spacing
 - **Fixed:** a soft hyphen (U+00AD) in a simple TrueType font is byte 173,
   which WinAnsiEncoding names `hyphen`, and ISO 32000-1 has it drawn by
   the glyph of U+002D. A subset of a text without `-` lost that glyph

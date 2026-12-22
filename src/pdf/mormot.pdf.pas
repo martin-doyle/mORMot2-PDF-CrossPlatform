@@ -5847,7 +5847,7 @@ begin
 end;
 
 // a default-ignorable code point (Unicode 5.21): a format or join control
-// draws nothing - both shapers drop it too
+// draws nothing
 function IsDefaultIgnorable(c: cardinal): boolean;
 begin
   case c of
@@ -7048,7 +7048,10 @@ begin
       inc(range, $100);
     end;
   end;
-  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)) then
+  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)) or
+     // a byte order mark is no text: PDF/A-2/3 6.2.11.7.2 forbids it as a
+     // /ToUnicode value, so it is missing - and, ignorable, not drawn
+     (aCode = $feff) then
     i := 0 // glyph absent from CMAP or invariant broken -> use .notdef
   else
     i := UnicodeFont.fUsedWide[i].Used;
@@ -7073,7 +7076,10 @@ begin
   // WinAnsi instance's small fUsedWide[], not of the Unicode one's CMAP array
   uni := UnicodeFont; // uni.fUsedWide[] = available glyphs from TPdfTtf
   for i := 0 to uni.fUsedWideChar.Count - 1 do
-    if uni.fUsedWide[i].Glyph = aGlyph then
+    if (uni.fUsedWide[i].Glyph = aGlyph) and
+       // the BOM is missing for unshaped text only: a glyph a shaper
+       // returns for it is drawn as before (step 3)
+       (uni.fUsedWideChar.Values[i] <> $feff) then
     begin
       // split to avoid evaluation-order AV: FindOrAddUsedCodePoint may call
       // SetLength(fUsedWide,...) which moves the array; pre-loading the base
@@ -7236,7 +7242,8 @@ begin
   uni := UnicodeFont;
   if uni <> nil then
     for i := 0 to uni.fUsedWideChar.Count - 1 do
-      if uni.fUsedWide[i].Glyph = aGlyph then
+      if (uni.fUsedWide[i].Glyph = aGlyph) and
+         (uni.fUsedWideChar.Values[i] <> $feff) then // as GetAndMarkGlyphAsUsed
       begin
         idx := uni.WinAnsiFont.FindOrAddUsedCodePoint(uni.fUsedWideChar.Values[i]);
         exit; // width from CMAP hmtx data
@@ -11034,14 +11041,27 @@ begin
     wa := TPdfFontTrueType(Font).WinAnsiFont;
     result := wa.GetWideCharWidth(c);
     // a character the font lacks: where it is drawn - the fallback
-    // font, or glyph 0 of this font, whose advance is its /DW
+    // font, or glyph 0 of this font, whose advance is its /DW; an
+    // ignorable one is not drawn at all (AddGlyphFromChar)
     if (result = 0) and
        wa.WideCharMissing(c) then
-      if wa.FallbackOn then
+      if IsDefaultIgnorable(ord(c)) then
+        result := 0
+      else if wa.FallbackOn then
         result := wa.FallbackCharWidth(c)
       else
         result := wa.fDefaultWidth;
   end;
+end;
+
+// true for a character the TrueType Font draws nothing for: an ignorable
+// one it lacks, which AddGlyphFromChar drops - no glyph for Tc either
+function UnicodeCharDropped(Font: TPdfFont; c: WideChar): boolean;
+begin
+  result := (Font.FTrueTypeFontsIndex <> 0) and
+            IsDefaultIgnorable(ord(c)) and
+            (WideCharToWinAnsi(ord(c)) < 0) and
+            TPdfFontTrueType(Font).WinAnsiFont.WideCharMissing(c);
 end;
 
 function TPdfPage.CharWidthAt(const Text: PdfString; var Index: integer;
@@ -11057,7 +11077,11 @@ begin
     p := @Text[Index];
     Glyphs := Utf8CharToUtf16(p, @tmp);
     if Glyphs = 1 then
-      result := UnicodeCharWidth(fFont, tmp[0])
+    begin
+      result := UnicodeCharWidth(fFont, tmp[0]);
+      if UnicodeCharDropped(fFont, tmp[0]) then
+        Glyphs := 0;
+    end
     else
       result := UnicodeCharWidth(fFont, tmp[0]) +
                 UnicodeCharWidth(fFont, tmp[1]);
@@ -11642,9 +11666,16 @@ begin
       FreeAndNil(fCmap);
   end;
   if fCmap = nil then
-    exit;
-  glyph := fCmap.GlyphOf(aCode);
-  if (glyph > 0) and
+    glyph := 0
+  else
+    glyph := fCmap.GlyphOf(aCode);
+  // as TextOutW draws them: a byte order mark, or an ignorable character
+  // the face lacks, not at all
+  if (aCode = $feff) or
+     ((glyph = 0) and
+      IsDefaultIgnorable(aCode)) then
+    result := 0
+  else if (glyph > 0) and
      fFace.GetGlyphAdvance(glyph, adv) then
     result := adv;
 end;

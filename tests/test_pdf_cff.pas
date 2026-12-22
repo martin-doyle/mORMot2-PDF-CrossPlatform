@@ -39,6 +39,9 @@ type
     procedure SystemFaces;
     procedure Type0Codes;
     procedure Type0CodesOfAFace;
+    /// U+FEFF in the text, mapped by the face, is neither drawn nor written
+    // to /ToUnicode, and measures nothing
+    procedure ByteOrderMarkNotDrawn;
     procedure Type0CidCodes;
     procedure SubsetKeepsCids;
     procedure Type0CidPaths;
@@ -929,6 +932,10 @@ var
   // the PDF/A level of the documents of FakeFacePdf, and whether it embeds
   FakePdfA: TPdfALevel;
   FakeEmbedded: boolean;
+  // the widths DrawWithByteOrderMark measured: U+FEFF alone; W, U+FEFF, i
+  // and Wi with a character spacing; the same two by TPdfFontMeasurer
+  FakeBomWidth, FakeBomSpaced, FakeWiSpaced: single;
+  FakeBomMeasurer, FakeWiMeasurer: integer;
 
 function FakeFacePdf(const Face: IFontFace; const Text: RawUtf8;
   const Subsetter: IFontSubsetter = nil; Draw: TFakeDraw = nil): RawUtf8;
@@ -1030,6 +1037,66 @@ end;
 function TFakeSubsetter.SupportsSymbolic: boolean;
 begin
   result := true;
+end;
+
+procedure DrawWithByteOrderMark(Pdf: TPdfDocument);
+const
+  BOM: RawUtf8 = {$ifdef HASCODEPAGE} #$FEFF {$else} #$EF#$BB#$BF {$endif};
+var
+  w: SynUnicode;
+  utf8: TPdfDocument;
+  measurer: TPdfFontMeasurer;
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  w := Utf8ToSynUnicode(BOM);
+  FakeBomWidth := Pdf.Canvas.UnicodeTextWidth(pointer(w));
+  DrawUtf8Text(Pdf, 40, 700, 'W' + BOM + 'i');
+  // a UTF-8 document: Tc follows every glyph drawn, none for the BOM
+  utf8 := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+  try
+    utf8.AddTrueTypeFont(FAKE_FACE);
+    utf8.AddPage;
+    utf8.Canvas.SetFont(FAKE_FACE, 10, [], PDF_DEFAULT_CHARSET);
+    utf8.Canvas.SetCharSpace(1);
+    FakeBomSpaced := utf8.Canvas.TextWidth('W' + BOM + 'i');
+    FakeWiSpaced := utf8.Canvas.TextWidth('Wi');
+  finally
+    utf8.Free;
+  end;
+  // the measurer of the TCanvas bridge and of TGDIPages
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if measurer.SetFont(FAKE_FACE, false, false, false) then
+    begin
+      FakeBomMeasurer := measurer.Current.TextWidth('W' + BOM + 'i');
+      FakeWiMeasurer := measurer.Current.TextWidth('Wi');
+    end;
+  finally
+    measurer.Free;
+  end;
+end;
+
+procedure TPdfCffTests.ByteOrderMarkNotDrawn;
+var
+  s: RawUtf8;
+begin
+  { a BOM inside a text (a field joined to another) was drawn by a face
+    that maps U+FEFF - Consolas, Segoe UI - and written as its /ToUnicode
+    value, which PDF/A-2/3 forbids (ISO 19005-2 6.2.11.7.2) }
+  FakeBomWidth := -1;
+  FakeBomSpaced := -1;
+  FakeWiSpaced := -2;
+  FakeBomMeasurer := -1;
+  FakeWiMeasurer := -2;
+  s := FakeFacePdf(FakeFace([$20, $57, $69, $FEFF], [1, 5, 6, 7], ''), '',
+    nil, DrawWithByteOrderMark);
+  Check((PosEx('FEFF>', s) = 0) and
+        (PosEx('feff>', s) = 0), 'no U+FEFF in /ToUnicode');
+  Check(PosEx('<0007>', s) = 0, 'its glyph not drawn');
+  Check(PosEx('(W', s) > 0, 'the text around it drawn');
+  CheckSame(FakeBomWidth, 0, 0.001, 'measured as nothing');
+  CheckSame(FakeBomSpaced, FakeWiSpaced, 0.001, 'no character spacing for it');
+  CheckEqual(FakeBomMeasurer, FakeWiMeasurer, 'nothing for the measurer');
 end;
 
 procedure TPdfCffTests.Type0CodesOfAFace;
