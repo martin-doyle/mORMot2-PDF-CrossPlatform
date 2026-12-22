@@ -104,9 +104,9 @@ glyphs. The golden case `cjk_subset` draws with Test CJK (Adobe-Identity,
 454 of 550 CIDs not their index); `SystemFaceCids` checks Hiragino. The
 codes of a `CIDFontType0` are CIDs (ISO 32000-1 9.7.4.2), not glyph
 indexes: glyph indexes under Identity-H would draw the wrong glyph for
-those 288, hence `GlyphCode` (below). A veraPDF log line
-`The Top DICT does not begin with ROS operator` does not make a face
-name-keyed: read the face with `PdfFaceCffInfo`.
+those 288, hence `GlyphCode` (below). Whether a face is name-keyed or
+CID-keyed is decided by reading it with `PdfFaceCffInfo`, not from a
+validator's log.
 
 `PdfCffParse` (`mormot.pdf`) reads a bare `CFF ` table bounded - every INDEX
 offset, the Top DICT operands, the charset formats 0/1/2 - and refuses
@@ -145,8 +145,8 @@ platform then and sets `TPdfTtf.NoSimpleCmap`, as does the format 12
 reader (§5); an embedded `glyf` face with it is `Type0Only`
 (`FaceCmapKind`, beside `PdfFaceCffInfo` in the constructor) -
 CIDFontType2 in `/FontFile2`, Identity, `/ToUnicode`.
-A (1,0) does not count: hb-subset drops it (it keeps (0,3), (0,4), (3,1),
-(3,10) and format 14, filtered, and adds none). With `EmbeddedTTF` off
+A (1,0) does not count: no test shows which cmaps a subset keeps, so the
+engine does not rely on a (1,0) surviving one. With `EmbeddedTTF` off
 such a face is `Type0Only` as well - its used Type0 font embeds the program
 (below), which its simple font could not use; only a face named in
 `EmbeddedTtfIgnore` keeps the simple font unembedded, and embedding switched
@@ -304,12 +304,11 @@ these collections share `glyf` and `hmtx`: the test tells them apart by `cmap`
 from the face the platform selects. The whole face is embedded for PDF/A-1,
 as on POSIX.
 
-The 32-bit `fontsub.dll` writes `language` = `0x0008CA34` into the format 12
-(3/10) `cmap` subtable of a subset, the 64-bit one 0 (spec: 0). Source face and
-our input both say 0 and the tables are copied unchanged, so it is the DLL's
-own output — stable, ignored by viewers and validators. It is the one
-byte-level difference between Delphi/Win32 and FPC/Win64 subsets
-(`chinese_demo`'s Microsoft YaHei; faces without format 12 are identical).
+The subsets of `chinese_demo`'s Microsoft YaHei differed between
+Delphi/Win32 and FPC/Win64 only in the `language` field of the format 12
+(3/10) `cmap` subtable (check session of 2026-10-02, `docs/REFACTORING.md`;
+faces without format 12 were identical). Source face and our input both say
+0 (spec: 0); the cause is not decided.
 
 ---
 
@@ -362,7 +361,7 @@ CJK and Arabic output:
 TUsedWide = array of packed record
   case byte of
     0: (Width: word; Glyph: word;);   // access Width and Glyph separately
-    1: (Used: integer;);              // copy as single 32-bit: (Width shl 16) or Glyph
+    1: (Used: integer;);              // Width and Glyph copied as one 32-bit word
 end;
 ```
 
@@ -435,7 +434,7 @@ Preference order, in `TPdfTtf.LoadCmap`:
    format stays a symbol font. Apple Color Emoji (format 12 under `(0,4)`)
    is read too, and still draws no emoji: its pictures are `sbix` bitmaps,
    its `glyf` outlines empty placeholders except space, `#`, `*` and the
-   digits: its WinAnsi text is drawn, ©, ™, ☀ come out empty (PDFKit).
+   digits: what has no outline there draws nothing.
    Color bitmaps are out of reach of a PDF font.
 
 Formats 4 and 12 are parsed; `HasCmap` says whether one was read.
@@ -721,7 +720,7 @@ after `PrepareFontSubsets` (§3). Runs for **both** WinAnsi and Unicode instance
 ### Unicode font branch: builds CID font dictionary
 
 ```
-/DW  = WinAnsiFont.fDefaultWidth               (space char width, e.g. 167 for Tahoma)
+/DW  = WinAnsiFont.fDefaultWidth               (space char width, e.g. 313 for Tahoma)
 
 PdfUsedCodes(WinAnsiFont)   GetUsedGlyphs: characters (fUsedWide[]) and
                             glyphs without a code point (fShapedGlyph),
@@ -899,28 +898,14 @@ U+06xx code points mean Step 2, PUA U+E0xx values mean Step 3.
 
 ### HarfBuzz scaling — do NOT use FT_LOAD_NO_SCALE
 
-`hb_ft_font_create` copies its scale out of `ft_face^.size^.metrics`, so the
-FT_Face **must be sized first** — `FreeTypeSetEmSize1000()` in the FreeType backend
-does this (1000 units per em at 72 dpi). `CreateFace` deliberately does not size
-the face, because every other entry point uses `FT_LOAD_NO_SCALE` or reads
-design-unit fields.
-
-HarfBuzz (~2.6.5 and later) has no "`FT_LOAD_NO_SCALE` returns raw design
-units" behaviour: it always multiplies the advance by a factor derived from
-the font scale. With an unsized face that factor is 0, so **every advance comes
-back as 0** and all shaped glyphs stack on one spot. HarfBuzz
-10.2.0 with Noto Naskh Arabic (correct design units: 253 292 636 404 456):
-
-| face sized | load flags | resulting advances |
-|---|---|---|
-| no | default | 0 0 0 0 0 |
-| no | `NO_SCALE` | 0 0 1 0 0 |
-| **yes** | **default / `NO_HINTING`** | **253 292 636 404 456** (26.6, `div 64`) |
-| yes | `NO_SCALE` | 0 0 1 0 0 |
-
-`Shape` therefore sizes the face, sets `FT_LOAD_NO_HINTING`, and converts
-26.6 to PDF units with `From26Dot6()`. Regression test:
-`TestTextShaperAdvances` in `tests/test_pdf_crossplatform.pas`.
+The FT_Face is **sized before shaping** — `FreeTypeSetEmSize1000()` in the
+FreeType backend (1000 units per em at 72 dpi) — and loaded with
+`FT_LOAD_NO_HINTING`, never `FT_LOAD_NO_SCALE`; `From26Dot6()` converts the
+26.6 advances to PDF units. `CreateFace` deliberately does not size the face,
+because every other entry point uses `FT_LOAD_NO_SCALE` or reads design-unit
+fields. What HarfBuzz returns for an unsized face or with `FT_LOAD_NO_SCALE`
+is not decided here: `TestTextShaperAdvances` (`tests/test_pdf_crossplatform.pas`)
+pins the sized path only.
 
 ### Arabic on Linux/macOS — Status
 
@@ -976,8 +961,9 @@ item `ScriptLayout` orders: `for j := 0 to count - 1 do i :=
 VisualToLogical[j]`. The level `ScriptLayout` gets is `uBidiLevel and $1f`:
 the byte holds state bits above the five level bits (an override control
 sets one), which would reorder the runs. Do not itemize the `#0` after the
-text and skip the last item as a sentinel: the RTL level places that item
-at visual position 0, and it may hold real text before the `#0`.
+text and skip the last item as a sentinel: with the `#0` the items and the
+bidi levels next to digits came out otherwise (measured 2026-10-09,
+`docs/REFACTORING.md`).
 
 ---
 
