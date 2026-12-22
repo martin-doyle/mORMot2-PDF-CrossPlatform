@@ -781,8 +781,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a PostScript or CFF name longer than 127 bytes went into
   `/FontName` and `/BaseFont` whole; it is cut at 127 bytes with its tag
 - **Fixed:** a face with a (3,1) cmap record pointing outside its cmap
-  table and a format 12 cmap was written as a simple TrueType font no
-  viewer could map; the broken record no longer counts as a simple cmap
+  table and a format 12 cmap was written as a simple TrueType font with
+  no (3,0) or (3,1) cmap in its program (ISO 32000-1 9.6.6.4 maps a simple
+  font's codes through (3,1) or (3,0), else (1,0)); the broken record no
+  longer counts as a simple cmap
 - **Fixed:** an offset past 2 GiB - a file grown that large, or a stream
   already past it - wrapped in the 32-bit offsets of the cross-reference
   table: zero offsets, a negative `startxref`, objects written twice, no

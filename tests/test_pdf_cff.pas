@@ -2883,7 +2883,8 @@ var
   ttf: TPdfTtf;
 begin
   // a (3,1) record far past the table, a (3,10) format 12 one after the
-  // directory: no simple cmap a viewer could use
+  // directory: no (3,0) or (3,1) subtable in the table, and no (1,0)
+  // either - none that ISO 32000-1 9.6.6.4 maps a simple font's codes through
   ttf := CmapOf(Card16(0) + Card16(2) +
     Card16(3) + Card16(1) + Card32($100000) +
     Card16(3) + Card16(10) + Card32(20) +
