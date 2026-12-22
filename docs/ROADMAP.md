@@ -792,6 +792,11 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** `StretchDIBits` with a raster operation that needs no
+  source, as `PATCOPY`, drew an image read from past its record instead of
+  the fill; the record's source is used only when it lies within the
+  record, and `PATCOPY` fills the destination with the brush, as `BitBlt`
+  and `StretchBlt` do
 - **Fixed (EMF):** the `ETO_OPAQUE` rectangle of `ExtTextOut` was filled in
   the brush colour, and not at all with a white or null brush or with no
   characters; its rectangle also clipped the text without `ETO_CLIPPED`.

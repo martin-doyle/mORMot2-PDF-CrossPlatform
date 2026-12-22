@@ -121,6 +121,9 @@ type
     /// ExtTextOut with ETO_OPAQUE fills its rectangle in the background
     // colour, also with no characters; only ETO_CLIPPED clips the text to it
     procedure MetaFileOpaqueBackground;
+    /// StretchDIBits with PATCOPY, which needs no source, fills the
+    // destination with the brush instead of drawing an image
+    procedure MetaFileStretchDIBitsPatCopy;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -3090,6 +3093,50 @@ begin
     'the background of the clipped text');
 end;
 
+procedure TPdfImageGoldenTests.MetaFileStretchDIBitsPatCopy;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  brush: HBRUSH;
+  bmi: TBitmapInfo;
+  pix: array[0..15] of cardinal;
+  txt: RawUtf8;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 200;
+    mf.Height := 200;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      brush := CreateSolidBrush($0000FF); // red
+      SelectObject(mc.Handle, brush);
+      FillChar(bmi, SizeOf(bmi), 0);
+      bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+      bmi.bmiHeader.biWidth := 4;
+      bmi.bmiHeader.biHeight := 4;
+      bmi.bmiHeader.biPlanes := 1;
+      bmi.bmiHeader.biBitCount := 32;
+      FillChar(pix, SizeOf(pix), 0);
+      StretchDIBits(mc.Handle, 10, 10, 64, 64, 0, 0, 4, 4, @pix, bmi,
+        DIB_RGB_COLORS, PATCOPY);
+      SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+      DeleteObject(brush);
+    finally
+      mc.Free;
+    end;
+    CheckEqual(length(EmfRecords(EmfBytes(mf), R_STRETCHDIBITS)), 1,
+      'recorded as EMR_STRETCHDIBITS');
+    txt := RenderedEmf(mf);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  CheckEqual(CountOccurrences('/Subtype/Image', txt), 0, 'no image');
+  Check(PosEx(#10'1 0 0 rg'#10, txt) > 0, 'in the brush colour');
+  // (10,10)-(74,74) px
+  Check(PosEx(#10'7.5 786.5 48 48 re'#10'f'#10, txt) > 0, 'the destination filled');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
 var
   k: integer;
@@ -5526,6 +5573,14 @@ var
   i: integer;
 begin
   for i := 1 to 7 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileStretchDIBitsPatCopy;
+var
+  i: integer;
+begin
+  for i := 1 to 5 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

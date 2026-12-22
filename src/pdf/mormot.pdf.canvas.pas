@@ -2832,28 +2832,35 @@ begin
     EMR_STRETCHDIBITS:
       begin
         sdib := PEMRStretchDIBits(R); // only handle RGB bitmaps (no palette)
+        // a source within the record: a raster operation without one, as
+        // PATCOPY, leaves the sizes 0
         if (sdib^.offBmiSrc <> 0) and
-           (sdib^.offBitsSrc <> 0) then
+           (sdib^.offBitsSrc <> 0) and
+           (sdib^.cbBmiSrc >= SizeOf(TBitmapInfoHeader)) and
+           (sdib^.cbBitsSrc > 0) and
+           (sdib^.offBmiSrc + sdib^.cbBmiSrc <= R^.nSize) and
+           (sdib^.offBitsSrc + sdib^.cbBitsSrc <= R^.nSize) then
         begin
           bmi := pointer(PtrUInt(R) + sdib^.offBmiSrc);
           if st^.WorldTransform.eM22 < 0 then
+          begin
             // flipped in a copy: the record belongs to the metafile
-            if (sdib^.cbBmiSrc >= SizeOf(TBitmapInfoHeader)) and
-               (sdib^.offBmiSrc + sdib^.cbBmiSrc <= R^.nSize) then
-            begin
-              SetLength(bmicopy, sdib^.cbBmiSrc);
-              MoveFast(bmi^, pointer(bmicopy)^, sdib^.cbBmiSrc);
-              bmi := pointer(bmicopy);
-              bmi^.bmiHeader.biHeight := -bmi^.bmiHeader.biHeight;
-            end
-            else
-              bmi := nil;
-          if bmi <> nil then
-            E.DrawBitmap(sdib^.xSrc, sdib^.ySrc, sdib^.cxSrc, sdib^.cySrc,
-              sdib^.xDest, sdib^.yDest, sdib^.cxDest, sdib^.cyDest,
-              sdib^.iUsageSrc, bmi, pointer(PtrUInt(R) + sdib^.offBitsSrc),
-              @sdib^.rclBounds, nil, sdib^.dwRop);
-        end;
+            SetLength(bmicopy, sdib^.cbBmiSrc);
+            MoveFast(bmi^, pointer(bmicopy)^, sdib^.cbBmiSrc);
+            bmi := pointer(bmicopy);
+            bmi^.bmiHeader.biHeight := -bmi^.bmiHeader.biHeight;
+          end;
+          E.DrawBitmap(sdib^.xSrc, sdib^.ySrc, sdib^.cxSrc, sdib^.cySrc,
+            sdib^.xDest, sdib^.yDest, sdib^.cxDest, sdib^.cyDest,
+            sdib^.iUsageSrc, bmi, pointer(PtrUInt(R) + sdib^.offBitsSrc),
+            @sdib^.rclBounds, nil, sdib^.dwRop);
+        end
+        else
+          case sdib^.dwRop of // as EMR_BITBLT: PATCOPY = fillrect
+            PATCOPY:
+              E.FillRectangle(Rect(sdib^.xDest, sdib^.yDest,
+                sdib^.xDest + sdib^.cxDest, sdib^.yDest + sdib^.cyDest));
+          end;
       end;
     EMR_TRANSPARENTBLT:
       begin
