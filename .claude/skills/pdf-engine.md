@@ -346,7 +346,7 @@ C.CurveToV(x2, y2, x3, y3);          // Bézier with first CP = current point
 C.CurveToY(x1, y1, x3, y3);          // Bézier with last CP = end point
 C.Rectangle(x, y, w, h: single);
 C.Ellipse(x, y, w, h: single);
-C.RoundRect(x1, y1, x2, y2, cx, cy: single);
+C.RoundRect(x1, y1, x2, y2, cx, cy: single); // corner clamped to the box
 C.Closepath;
 C.NewPath;                            // discard current path without drawing
 ```

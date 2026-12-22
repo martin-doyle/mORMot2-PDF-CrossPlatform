@@ -704,6 +704,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** `TPdfCanvas.RoundRect` with a corner larger than its box (also
+  through the TCanvas bridge and EMF) drew a self-intersecting path reaching
+  outside the box; the corner is clamped to the box now
 - **Fixed:** a tagged `Table` that lies on one page had no `/BBox` layout
   attribute, which ISO 32000-1 Table 344 asks of tables as of figures; it
   gets the box of what was drawn inside it now, as a `Figure` does - when

@@ -78,6 +78,8 @@ type
     procedure TestTaggedPdfA;
     procedure TestTaggedDecorationIsArtifact;
     procedure TestTaggedArtifactMisuseRaises;
+    /// RoundRect keeps a corner larger than the box inside it
+    procedure TestRoundRectCornerClamped;
     {$ifdef PDF_HASVCLCANVAS}
     procedure TestLineToWritesCompletePath;
     {$endif PDF_HASVCLCANVAS}
@@ -397,6 +399,67 @@ begin
 end;
 {$endif NO_USE_PDFSECURITY}
 {$endif PDF_HASVCLCANVAS}
+
+procedure TPdfSmokeTests.TestRoundRectCornerClamped;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s, line: RawByteString;
+  p, e, q, code, ops, outside: integer;
+  v: double;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      { a 10 pt box with a 40 pt corner: as layer 1 and the bridge pass it,
+        and with y reversed and a negative cy, as EMF does }
+      PDF.Canvas.RoundRect(100, 100, 110, 110, 40, 40);
+      PDF.Canvas.Stroke;
+      PDF.Canvas.RoundRect(100, 110, 110, 100, 40, -40);
+      PDF.Canvas.Stroke;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  { every operand of the m, l and c operators lies inside the box }
+  ops := 0;
+  outside := 0;
+  p := 1;
+  while p <= length(s) do
+  begin
+    e := PosEx(#10, s, p);
+    if e = 0 then
+      e := length(s) + 1;
+    line := copy(s, p, e - p);
+    p := e + 1;
+    if (length(line) > 2) and
+       (line[length(line) - 1] = ' ') and
+       (line[length(line)] in ['m', 'l', 'c']) then
+    begin
+      inc(ops);
+      line := copy(line, 1, length(line) - 1);
+      q := 1;
+      while q < length(line) do
+      begin
+        e := PosEx(' ', line, q);
+        Val(string(copy(line, q, e - q)), v, code);
+        if (code = 0) and
+           ((v < 99.999) or (v > 110.001)) then
+          inc(outside);
+        q := e + 1;
+      end;
+    end;
+  end;
+  Check(ops >= 10, 'both paths written');
+  CheckEqual(outside, 0, 'every point of the corners inside the box');
+end;
 
 {$ifdef PDF_HASVCLCANVAS} // SyncPen of the TCanvas bridge (R-20)
 procedure TPdfSmokeTests.TestLineToWritesCompletePath;

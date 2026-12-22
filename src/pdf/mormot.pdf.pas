@@ -2585,6 +2585,9 @@ type
     procedure Ellipse(x, y, width, height: single);
     /// draw a rounded rectangle
     // - use Bezier curves internaly to draw the rounded rectangle
+    // - cx/cy are the corner's full width and height, signed as x2 - x1 and
+    // y2 - y1; one larger than the box is clamped to it, so the shape stays
+    // inside the box
     procedure RoundRect(x1, y1, x2, y2, cx, cy: single);
     /// calculate width of specified text according to current Canvas attributes
     // - works with MBCS strings
@@ -12904,9 +12907,24 @@ begin
 end;
 
 procedure TPdfCanvas.RoundRect(x1, y1, x2, y2, cx, cy: single);
+var
+  half: single;
 begin
   cx := cx / 2;
   cy := cy / 2;
+  // a corner larger than the box is clamped per axis: the path stays inside
+  half := abs(x2 - x1) / 2;
+  if abs(cx) > half then
+    if cx < 0 then
+      cx := -half
+    else
+      cx := half;
+  half := abs(y2 - y1) / 2;
+  if abs(cy) > half then
+    if cy < 0 then
+      cy := -half
+    else
+      cy := half;
   MoveTo(x1 + cx, y1);
   LineTo(x2 - cx, y1);
   CurveToC(x2 - cx + BEZIER * cx, y1, x2, y1 + cy - BEZIER * cy, x2, y1 + cy);
