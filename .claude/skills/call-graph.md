@@ -122,6 +122,7 @@ Application
   │  → TextOutDecoded: SyncFont (Path 4e), then
   │    X_pdf = (X + OriginX) * ScaleX              ScaleX = 72 / ScreenLogPixels
   │    Y_pdf = PageH - (Y + Font.Size + OriginY) * ScaleY   (Y-flip, baseline)
+  │    PageH: the height of the page drawn on (PageHeightPt), not the default
   │  → TPdfCanvas.TextOutW(X_pdf, Y_pdf, W)       → Path 1
   │
   TPdfVclCanvas.Rectangle(X1,Y1,X2,Y2)

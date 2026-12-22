@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** the TCanvas bridge flipped Y against `DefaultPageHeight`, not
+  the page drawn on: on a page made landscape after `AddPage` (or resized,
+  or with the default changed after it) the content was shifted vertically,
+  partly off the page; it takes the page's own height now
 - **Fixed:** struct tags on the canvas of a form XObject
   (`TPdfFormWithCanvas`) were filed under page 0, their MCIDs clashing with
   the page's; in a tagged document they raise `EPdfInvalidOperation` now

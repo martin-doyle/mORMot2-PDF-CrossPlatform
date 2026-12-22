@@ -56,6 +56,9 @@ type
     procedure TestVclCanvasFontCharset;
     /// the bridge's Ellipse fills the box Rectangle fills with the same corners
     procedure TestVclCanvasEllipseBox;
+    /// the bridge flips Y against the page being drawn: one made landscape
+    // after AddPage, or a default changed after it
+    procedure TestVclCanvasPageHeight;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestVclCanvasEncryption;
     {$endif NO_USE_PDFSECURITY}
@@ -4603,6 +4606,44 @@ begin
     Check(PosEx(' 225 692 c', s) > 0, 'its bottom');
     Check(PosEx(' 285 722 c', s) > 0, 'its right');
     Check(PosEx(' 225 752 c', s) > 0, 'its top');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasPageHeight;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  // pixels 120..200 at 96 dpi: 90..150 pt from the top - 445 on a landscape
+  // A4 page (595 pt high), 692 on a portrait one (842 pt)
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.ScreenLogPixels := 96;
+      PDF.AddPage.PageLandscape := true;
+      PDF.VclCanvas.Rectangle(220, 120, 380, 200);
+      PDF.VclCanvas.Font.Name := 'Helvetica';
+      PDF.VclCanvas.Font.Size := 12;
+      PDF.VclCanvas.TextOut(40, 40, 'Landscape');
+      PDF.AddPage;
+      PDF.DefaultPageHeight := 792;
+      PDF.VclCanvas.Rectangle(220, 120, 380, 200);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('165 445 120 60 re', s) > 0, 'the rectangle on the landscape page');
+    Check(PosEx(' 556 Td', s) > 0, 'the text on the landscape page');
+    // 642 = 792 - 150: the new default, which the page does not have
+    Check(PosEx('165 642 120 60 re', s) = 0,
+      'the page added before the default changed keeps its height');
   finally
     Stream.Free;
   end;

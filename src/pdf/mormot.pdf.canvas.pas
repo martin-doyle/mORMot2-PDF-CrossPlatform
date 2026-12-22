@@ -114,6 +114,8 @@ type
     function PxToPtX(AX: integer): single;
     /// convert pixel Y coordinate to PDF point (flips Y axis)
     function PxToPtY(AY: integer): single;
+    /// height of the page being drawn, in PDF points: the Y flip's reference
+    function PageHeightPt: single;
     /// sync pen state to PDF if changed
     procedure SyncPen;
     /// sync brush state to PDF if changed
@@ -579,15 +581,20 @@ begin
   result := (AX + fScale.OriginX) * fScale.ScaleX;
 end;
 
+function TPdfVclCanvas.PageHeightPt: single;
+begin
+  // the page's own MediaBox, as TPdfCanvas.I2Y: a page made landscape or
+  // resized after AddPage keeps its content on the page
+  if fPdfCanvas.Page <> nil then
+    result := fPdfCanvas.Page.PageHeight
+  else
+    result := fPdfDoc.DefaultPageHeight;
+end;
+
 function TPdfVclCanvas.PxToPtY(AY: integer): single;
-var
-  pageH: single;
 begin
   // PDF Y=0 is at the bottom; screen Y=0 is at the top
-  pageH := fPdfDoc.DefaultPageHeight;
-  if pageH <= 0 then
-    pageH := 841; // A4 fallback
-  result := pageH - (AY + fScale.OriginY) * fScale.ScaleY;
+  result := PageHeightPt - (AY + fScale.OriginY) * fScale.ScaleY;
 end;
 
 procedure TPdfVclCanvas.SyncPen;
@@ -674,16 +681,11 @@ begin
 end;
 
 procedure TPdfVclCanvas.TextOutDecoded(X, Y: single; const AText: SynUnicode);
-var
-  pageH: single;
 begin
   SyncFont;
-  pageH := fPdfDoc.DefaultPageHeight;
-  if pageH <= 0 then
-    pageH := 841; // A4 fallback
   // TPdfCanvas.TextOutW handles the Unicode to WinAnsi/CID mapping
   fPdfCanvas.TextOutW((X + fScale.OriginX) * fScale.ScaleX,
-    pageH - (Y + Font.Size + fScale.OriginY) * fScale.ScaleY, pointer(AText));
+    PageHeightPt - (Y + Font.Size + fScale.OriginY) * fScale.ScaleY, pointer(AText));
 end;
 
 procedure TPdfVclCanvas.TextOutFrac(X, Y: single; const AText: string);
@@ -778,15 +780,12 @@ end;
 
 procedure TPdfVclCanvas.RectangleFrac(X1, Y1, X2, Y2: single);
 var
-  x, y, w, h, pageH: single;
+  x, y, w, h: single;
 begin
   SyncPen;
   SyncBrush;
-  pageH := fPdfDoc.DefaultPageHeight;
-  if pageH <= 0 then
-    pageH := 841; // A4 fallback
   x := (X1 + fScale.OriginX) * fScale.ScaleX;
-  y := pageH - (Y2 + fScale.OriginY) * fScale.ScaleY; // bottom in PDF coords
+  y := PageHeightPt - (Y2 + fScale.OriginY) * fScale.ScaleY; // bottom in PDF coords
   w := (X2 - X1) * fScale.ScaleX;
   h := (Y2 - Y1) * fScale.ScaleY;
   fPdfCanvas.Rectangle(x, y, w, h);

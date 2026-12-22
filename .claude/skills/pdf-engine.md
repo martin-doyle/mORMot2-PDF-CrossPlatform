@@ -1063,4 +1063,4 @@ X_pdf = X_px * 72 / 96
 Y_pdf = PageHeight_pt - Y_px * 72 / 96   (Y-flip)
 ```
 
-This conversion happens automatically in `TPdfVclCanvas`, at `ScreenLogPixels` instead of 96 when that was changed before the first page. In direct `TPdfCanvas` mode, convert manually.
+This conversion happens automatically in `TPdfVclCanvas`, at `ScreenLogPixels` instead of 96 when that was changed before the first page. `PageHeight_pt` is the current page's own height: a page made landscape or resized after `AddPage` is drawn right, whatever `DefaultPageHeight` says by then. In direct `TPdfCanvas` mode, convert manually.
