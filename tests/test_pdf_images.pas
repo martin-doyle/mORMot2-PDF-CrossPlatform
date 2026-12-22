@@ -145,6 +145,8 @@ type
     procedure MetaFileClipRecords;
     /// ScaleWindowExtEx and ScaleViewportExtEx draw as the extents they make
     procedure MetaFileScaleExtents;
+    /// SetDIBitsToDevice draws its bitmap as StretchDIBits at the same size
+    procedure MetaFileSetDIBitsToDevice;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1632,6 +1634,7 @@ const
   R_RESTOREDC = 34;
   R_CREATEBRUSHINDIRECT = 39;
   R_STRETCHDIBITS = 81;
+  R_SETDIBITSTODEVICE = 80;
   R_EXTTEXTOUTA = 83;
   R_EXTTEXTOUTW = 84;
   R_POLYPOLYLINE16 = 90;
@@ -5372,6 +5375,144 @@ begin
   Compare('MM_LOMETRIC not scaled');
 end;
 
+// an 8x8 bitmap of four colours at 10,10: SetDIBitsToDevice, or
+// StretchDIBits at the same size - rendered, and as GDI plays it back;
+// Transform 1 scales the world twice, 2 flips it (eM22 -1, eDy 60), 3
+// mirrors the viewport (MM_ANISOTROPIC, extent 2,-2, origin 0,100)
+function DibToDeviceEmf(Stretch: boolean; out Records: integer;
+  out Played: TRect; Transform: integer = 0): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bi: TBitmapInfo;
+  bits: array[0..63] of cardinal;
+  i: integer;
+  bytes: RawByteString;
+  x: XForm;
+begin
+  FillChar(bi, SizeOf(bi), 0);
+  bi.bmiHeader.biSize := SizeOf(bi.bmiHeader);
+  bi.bmiHeader.biWidth := 8;
+  bi.bmiHeader.biHeight := 8;
+  bi.bmiHeader.biPlanes := 1;
+  bi.bmiHeader.biBitCount := 32;
+  bi.bmiHeader.biCompression := BI_RGB;
+  for i := 0 to 63 do
+    case (i div 8 >= 4) and (i mod 8 >= 4) of
+      true:
+        bits[i] := $0000FF;
+    else
+      bits[i] := $FF0000 shr (8 * ((i div 8 + i mod 8) mod 3));
+    end;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      if Transform = 3 then
+      begin
+        SetMapMode(mc.Handle, MM_ANISOTROPIC);
+        SetWindowExtEx(mc.Handle, 1, 1, nil);
+        SetViewportExtEx(mc.Handle, 2, -2, nil);
+        SetViewportOrgEx(mc.Handle, 0, 100, nil);
+      end
+      else if Transform <> 0 then
+      begin
+        SetGraphicsMode(mc.Handle, GM_ADVANCED);
+        FillChar(x, SizeOf(x), 0);
+        x.eM11 := 1;
+        x.eM22 := 1;
+        if Transform = 1 then
+        begin
+          x.eM11 := 2;
+          x.eM22 := 2;
+        end
+        else
+        begin
+          x.eM22 := -1;
+          x.eDy := 60;
+        end;
+        SetWorldTransform(mc.Handle, x);
+      end;
+      if Stretch then
+        StretchDIBits(mc.Handle, 10, 10, 8, 8, 0, 0, 8, 8, @bits, bi,
+          DIB_RGB_COLORS, SRCCOPY)
+      else
+        SetDIBitsToDevice(mc.Handle, 10, 10, 8, 8, 0, 0, 0, 8, @bits, bi,
+          DIB_RGB_COLORS);
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    if Stretch then
+      Records := length(EmfRecords(bytes, R_STRETCHDIBITS))
+    else
+      Records := length(EmfRecords(bytes, R_SETDIBITSTODEVICE));
+    result := RenderedEmf(mf);
+    Played := PlayedBox(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+// the image placed by the cm before its Do: width, height, left and bottom
+// as numbers, whatever digits the compiler writes
+function ImageAt(const Txt: RawUtf8; W, H, X, Y: double): boolean;
+var
+  ops: RawUtf8;
+  p: PUtf8Char;
+  v: array[0..5] of double;
+  i: integer;
+begin
+  ops := OperandsBefore(Txt, ' Do'#10, ' cm');
+  p := pointer(ops);
+  for i := 0 to 5 do
+    v[i] := GetNextItemDouble(p, ' ');
+  result := (abs(v[0] - W) < 0.01) and (abs(v[3] - H) < 0.01) and
+    (abs(v[4] - X) < 0.01) and (abs(v[5] - Y) < 0.01);
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetDIBitsToDevice;
+var
+  dev, stretch: RawUtf8;
+  pdev, pstretch: TRect;
+  n: integer;
+begin
+  dev := DibToDeviceEmf(false, n, pdev);
+  CheckEqual(n, 1, 'SetDIBitsToDevice recorded');
+  stretch := DibToDeviceEmf(true, n, pstretch);
+  CheckEqual(n, 1, 'StretchDIBits recorded');
+  Check(pdev.Right > pdev.Left, 'GDI: an image played back');
+  Check((pdev.Left = pstretch.Left) and (pdev.Top = pstretch.Top) and
+    (pdev.Right = pstretch.Right) and (pdev.Bottom = pstretch.Bottom),
+    'GDI: the same box for both');
+  Check(PosEx('/Subtype/Image', dev) > 0, 'an image drawn');
+  CheckEqual(dev, stretch, 'drawn as StretchDIBits');
+  // a world twice as large: the point at 20,20, still 8 device pixels -
+  // GDI's playback against the untransformed one (pstretch), within the
+  // rounding of its frame scale
+  pstretch := pdev;
+  dev := DibToDeviceEmf(false, n, pdev, 1);
+  Check(abs(pdev.Left - 2 * pstretch.Left) <= 1, 'GDI: scaled, the point');
+  Check(abs((pdev.Right - pdev.Left) - (pstretch.Right - pstretch.Left)) <= 1,
+    'GDI: scaled, the size');
+  Check(ImageAt(dev, 6, 6, 15, 821), 'scaled: 6 pt at 15,821');
+  // flipped: the point at 10,50, the image upright below it
+  dev := DibToDeviceEmf(false, n, pdev, 2);
+  Check(abs(pdev.Top - 5 * pstretch.Top) <= 2, 'GDI: flipped, the point');
+  Check(abs((pdev.Bottom - pdev.Top) - (pstretch.Bottom - pstretch.Top)) <= 1,
+    'GDI: flipped, the size');
+  Check(ImageAt(dev, 6, 6, 7.5, 798.5), 'flipped: 6 pt at 7.5,798.5');
+  // a mirrored viewport: the point at 20,80, the image upright below it
+  dev := DibToDeviceEmf(false, n, pdev, 3);
+  Check(abs(pdev.Left - 2 * pstretch.Left) <= 1, 'GDI: mirrored, the point x');
+  Check(abs(pdev.Top - 8 * pstretch.Top) <= 3, 'GDI: mirrored, the point y');
+  Check(abs((pdev.Bottom - pdev.Top) - (pstretch.Bottom - pstretch.Top)) <= 1,
+    'GDI: mirrored, the size');
+  Check(ImageAt(dev, 6, 6, 15, 776), 'mirrored: 6 pt at 15,776');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileIsotropic;
 var
   i: integer;
@@ -6342,6 +6483,14 @@ begin
 end;
 
 procedure TPdfImageGoldenTests.MetaFileScaleExtents;
+var
+  i: integer;
+begin
+  for i := 1 to 16 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetDIBitsToDevice;
 var
   i: integer;
 begin

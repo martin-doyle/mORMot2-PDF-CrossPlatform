@@ -2074,6 +2074,16 @@ type
   end;
   PEmrExtCreatePen32 = ^TEmrExtCreatePen32;
 
+  /// EMR_SETDIBITSTODEVICE as the EMF stores it
+  TEmrSetDIBitsToDevice32 = record
+    emr: TEMR;
+    rclBounds: TRect;
+    xDest, yDest, xSrc, ySrc, cxSrc, cySrc: integer;
+    offBmiSrc, cbBmiSrc, offBitsSrc, cbBitsSrc: cardinal;
+    iUsageSrc, iStartScan, cScans: cardinal;
+  end;
+  PEmrSetDIBitsToDevice32 = ^TEmrSetDIBitsToDevice32;
+
   /// a state of the EMF enumeration engine, for the PDF canvas
   // - used also for the SaveDC/RestoreDC stack
   TPdfEnumState = record
@@ -2233,7 +2243,8 @@ type
     // if Canvas.Doc.JPEGCompression<>0, draw not as a bitmap but jpeg encoded
     procedure DrawBitmap(xs, ys, ws, hs, xd, yd, wd, hd, usage: integer;
       Bmi: PBitmapInfo; bits: pointer; clipRect: PRect; xSrcTransform: PXForm;
-      dwRop: DWord; transparent: TPdfColorRGB = $FFFFFFFF);
+      dwRop: DWord; transparent: TPdfColorRGB = $FFFFFFFF;
+      DeviceSize: boolean = false);
     procedure FillRectangle(const Rect: TRect);
     procedure FillBox(const Box: TPdfBox);
     procedure FillBoxColor(const Box: TPdfBox; Color: integer);
@@ -2282,6 +2293,7 @@ const
   // record types the FPC windows unit does not declare
   EMR_SCALEVIEWPORTEXTEX = 31;
   EMR_SCALEWINDOWEXTEX = 32;
+  EMR_SETDIBITSTODEVICE = 80;
   EMR_CREATEMONOBRUSH = 93;
   EMR_CREATEDIBPATTERNBRUSHPT = 94;
   STOCKBRUSHCOLOR: array[WHITE_BRUSH..BLACK_BRUSH] of integer = (
@@ -2439,6 +2451,7 @@ var
   bb: PEMRBitBlt;
   sb: PEMRStretchBlt;
   sdib: PEMRStretchDIBits;
+  sdev: PEmrSetDIBitsToDevice32;
   tb: PEMRTransparentBLT;
   ab: PEMRAlphaBlend;
   bmi: PBitmapInfo;
@@ -3072,6 +3085,23 @@ begin
                 sdib^.xDest + sdib^.cxDest, sdib^.yDest + sdib^.cyDest));
           end;
       end;
+    EMR_SETDIBITSTODEVICE:
+      begin
+        // the whole bitmap from its first scan line, as one call writes it:
+        // a band of scan lines (iStartScan, cScans) is not drawn
+        sdev := PEmrSetDIBitsToDevice32(R);
+        bmi := EmfRecordDib(R, sdev^.offBmiSrc, sdev^.cbBmiSrc,
+          sdev^.offBitsSrc, sdev^.cbBitsSrc);
+        if (bmi <> nil) and
+           (sdev^.iStartScan = 0) and
+           (sdev^.cScans = cardinal(abs(bmi^.bmiHeader.biHeight))) then
+          // the destination point is mapped, the size stays device pixels
+          // and the image upright under any transform
+          E.DrawBitmap(sdev^.xSrc, sdev^.ySrc, sdev^.cxSrc, sdev^.cySrc,
+            sdev^.xDest, sdev^.yDest, sdev^.cxSrc, sdev^.cySrc,
+            sdev^.iUsageSrc, bmi, pointer(PtrUInt(R) + sdev^.offBitsSrc),
+            @sdev^.rclBounds, nil, SRCCOPY, $FFFFFFFF, {DeviceSize=}true);
+      end;
     EMR_TRANSPARENTBLT:
       begin
         tb := PEMRTransparentBLT(R); // only handle RGB bitmaps (no palette)
@@ -3384,7 +3414,7 @@ end;
 
 procedure TPdfEnum.DrawBitmap(xs, ys, ws, hs, xd, yd, wd, hd, usage: integer;
   Bmi: PBitmapInfo; bits: pointer; clipRect: PRect; xSrcTransform: PXForm;
-  dwRop: DWord; transparent: TPdfColorRGB);
+  dwRop: DWord; transparent: TPdfColorRGB; DeviceSize: boolean);
 var
   bmp: TBitmap;
   R: TRect;
@@ -3411,11 +3441,22 @@ begin
       bmp.TransparentColor := transparent;
     end;
     // draw the bitmap on the PDF canvas
-    R := TRect(Rect(xd, yd, wd + xd, hd + yd));
-    NormalizeRect(R);
-    inc(R.Bottom);
-    inc(R.Right);
-    box := fCanvas.BoxI(R, true);
+    if DeviceSize then
+    begin
+      // only the origin is mapped: wd and hd are device pixels, right and down
+      box.Left := fCanvas.I2X(xd);
+      box.Width := wd * fCanvas.fDevScaleX;
+      box.Height := hd * fCanvas.fDevScaleY;
+      box.Top := fCanvas.I2Y(yd) - box.Height;
+    end
+    else
+    begin
+      R := TRect(Rect(xd, yd, wd + xd, hd + yd));
+      NormalizeRect(R);
+      inc(R.Bottom);
+      inc(R.Right);
+      box := fCanvas.BoxI(R, true);
+    end;
     clp := GetClipRect;
     if (clp.Width > 0) and
        (clp.Height > 0) then

@@ -444,6 +444,15 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
   `EMR_TRANSPARENTBLT` comes this way: `TPdfEnum.DrawBitmap` sets the key
   The same pixels give the same image, across pages too. An empty bitmap (no
   width or no height) gives no image: it returns ''
+- `EMR_SETDIBITSTODEVICE`: drawn when the record holds the whole bitmap
+  from its first scan line (`iStartScan` 0, `cScans` its height); a band of
+  scan lines is not drawn. Only its destination point goes through the
+  mapping and the world transform: the image keeps its size in device
+  pixels and stays upright (`DrawBitmap` with `DeviceSize`;
+  `MetaFileSetDIBitsToDevice` against `EMR_STRETCHDIBITS`, and under a
+  scaled and a flipped world and a mirrored viewport against GDI's
+  playback).
+  `EMR_MASKBLT` and `EMR_PLGBLT` are not drawn at all
 - `BitmapHash` (public) is that reuse key: CRC32C lanes over the rows - the
   DIB row on the VCL (pf15bit at its 16 bits per pixel), `RawImage.Description.BytesPerLine` on the LCL, which
   may align rows less than a DIB (a pf1bit row of 10 pixels: 2 bytes on LCL
