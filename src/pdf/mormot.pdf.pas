@@ -3315,9 +3315,13 @@ type
     property Page: TPdfPage
       read fPage;
     /// retrieve the left coordinate of the location of the display window
+    // - a negative value is written as null for dtXYZ, dtFitV and dtFitBV:
+    // the viewer keeps its current left coordinate (ISO 32000-1 12.3.2.2)
     property Left: integer index 0
       read GetElement write SetElement;
     /// retrieve the top coordinate of the location of the display window
+    // - a negative value is written as null for dtXYZ, dtFitH and dtFitBH:
+    // the viewer keeps its current top coordinate (ISO 32000-1 12.3.2.2)
     property Top: integer index 1
       read GetElement write SetElement;
     /// retrieve the righ tcoordinate of the location of the display window
@@ -8862,14 +8866,15 @@ begin
   result.AddItem(TPdfName.Create(PDF_DESTINATION_TYPE_NAMES[fType]));
   case fType of
     // if the type is dtXYZ, only Left, Top and Zoom values are used,
-    // other properties are ignored.
+    // other properties are ignored; SetElement stores a negative value as -1,
+    // written as null: the viewer keeps its current coordinate
     dtXYZ:
       begin
-        if fValues[0] >= -DEST_MAX_VALUE then
+        if fValues[0] >= 0 then
           result.AddItem(TPdfNumber.Create(Left))
         else
           result.AddItem(TPdfNull.Create);
-        if fValues[1] >= -DEST_MAX_VALUE then
+        if fValues[1] >= 0 then
           result.AddItem(TPdfNumber.Create(Top))
         else
           result.AddItem(TPdfNull.Create);
@@ -8900,14 +8905,14 @@ begin
     // if the type is dtFitH or dtFitBH, only Top property is used.
     dtFitH,
     dtFitBH:
-      if fValues[1] >= -DEST_MAX_VALUE then
+      if fValues[1] >= 0 then
         result.AddItem(TPdfNumber.Create(Top))
       else
         result.AddItem(TPdfNull.Create);
-    // if the type is dtFitV or dtFitBV, only Top property is used.
+    // if the type is dtFitV or dtFitBV, only Left property is used.
     dtFitV,
     dtFitBV:
-      if fValues[0] >= -DEST_MAX_VALUE then
+      if fValues[0] >= 0 then
         result.AddItem(TPdfNumber.Create(Left))
       else
         result.AddItem(TPdfNull.Create);

@@ -42,6 +42,7 @@ v0.10.0 (2026-09-30).
 - **Fixed:** `TPdfCanvas.SetTextRise` took a `word`: the negative rise of
   a subscript was written as `65533 Ts`, the text drawn far above the page.
   It takes a `single` now, as the other text-state setters do
+- **Fixed:** a destination's negative `Left` or `Top` (`TPdfDestination`, `dtXYZ`, `dtFitH`/`dtFitBH`, `dtFitV`/`dtFitBV`) is written as `null`, so the viewer keeps its current coordinate (ISO 32000-1 12.3.2.2); it was written as `-1`
 - **Fixed:** `UseOutlines := true` after the constructor left the
   document without an outline root: `CreateOutline` raised and a save
   would have run into nil. The setter creates the root now, as

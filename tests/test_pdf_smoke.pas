@@ -152,6 +152,8 @@ type
     procedure TestWinAnsiToUnicodeBlocks;
     /// an outline entry refused before the first page leaves the document sound
     procedure TestOutlineBeforePage;
+    /// a destination's unset (negative) Left or Top is written as null
+    procedure TestDestinationNull;
     /// AddTrueTypeFont keeps the fallback font it sorts past
     procedure TestAddFontKeepsFallback;
     /// AddTrueTypeFont keeps the fonts created before it usable
@@ -3628,6 +3630,61 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+// the content of the /OpenAction array of a destination of type Kind with
+// the given Left and Top
+function OpenActionOf(Kind: TPdfDestinationType; Left, Top: integer): RawUtf8;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  dest: TPdfDestination;
+  p, e: PtrInt;
+begin
+  result := '';
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      dest := PDF.CreateDestination;
+      dest.DestinationType := Kind;
+      dest.Left := Left;
+      dest.Top := Top;
+      PDF.Root.OpenAction := dest;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  p := PosEx('/OpenAction[', s);
+  if p = 0 then
+    exit;
+  p := PosEx(' R', s, p); // after the page reference
+  if p = 0 then
+    exit;
+  inc(p, 2);
+  e := PosEx(']', s, p);
+  if e > p then
+    result := copy(s, p, e - p);
+end;
+
+procedure TPdfSmokeTests.TestDestinationNull;
+begin
+  { SetElement stores a negative value as -1, but GetValue tested it
+    against -100: the null branches never ran, so an unset Left or Top was
+    written as -1 instead of null, which keeps the viewer's value
+    (ISO 32000-1 12.3.2.2) }
+  CheckEqual(OpenActionOf(dtXYZ, -1, 500), '/XYZ null 500 1', 'XYZ left');
+  CheckEqual(OpenActionOf(dtXYZ, 0, -1), '/XYZ 0 null 1', 'XYZ top');
+  CheckEqual(OpenActionOf(dtFitH, 0, -1), '/FitH null', 'FitH');
+  CheckEqual(OpenActionOf(dtFitV, -1, 0), '/FitV null', 'FitV');
+  CheckEqual(OpenActionOf(dtXYZ, 0, 700), '/XYZ 0 700 1', 'set values');
 end;
 
 // Top > Sub > SubSub and Next, all closed but Top when TopOpened
