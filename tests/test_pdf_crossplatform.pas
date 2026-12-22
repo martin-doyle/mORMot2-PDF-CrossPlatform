@@ -66,6 +66,8 @@ type
     procedure TestScaledNegativeMetrics;
     /// the FreeType backend states post.italicAngle in tenths of a degree
     procedure TestFreeTypeItalicAngle;
+    /// a face named Oblique is italic: a regular request does not get it
+    procedure TestObliqueIsItalic;
     /// byte 173 of a simple font is measured, by the document and by the
     // measurer, and written to /Widths with the advance of the hyphen
     procedure TestSoftHyphenWidth;
@@ -129,8 +131,9 @@ const
   REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (
     'Hiragino Sans GB', 'Geeza Pro', 'Helvetica');
   {$else}
-  REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (
-    'Droid Sans Fallback', 'Noto Naskh Arabic', 'Noto Sans CJK JP');
+  REQUIRED_SYSTEM_FACES: array[0..3] of RawUtf8 = (
+    'Droid Sans Fallback', 'Noto Naskh Arabic', 'Noto Sans CJK JP',
+    'DejaVu Sans Mono');
   {$endif OSDARWIN}
   {$endif OSWINDOWS}
 
@@ -1876,6 +1879,28 @@ begin
   finally
     UnregisterFontData; // all of them: EnsureTestFonts registers again
   end;
+end;
+
+procedure TPdfCrossPlatTests.TestObliqueIsItalic;
+var
+  req: TFontRequest;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+begin
+  { the FreeType scan took the italic style from 'Italic' in the style
+    name: DejaVu Sans Mono Oblique was recorded upright, and a regular
+    request got it. Only the regular request is checked: where only the
+    regular and bold faces are installed an italic one is upright too }
+  if not SystemFaceExtra(self, 'DejaVu Sans Mono') then
+    exit;
+  FillChar(req, SizeOf(req), 0);
+  req.FaceName := 'DejaVu Sans Mono';
+  req.Height := -1000;
+  req.Weight := 400;
+  f := FontProvider.CreateFace(req);
+  if Check((f <> nil) and
+           f.GetOutlineMetrics(otm), 'the regular face') then
+    CheckEqual(otm.otmItalicAngle, 0, 'the regular face upright');
 end;
 
 procedure TPdfCrossPlatTests.TestFreeTypeItalicAngle;
