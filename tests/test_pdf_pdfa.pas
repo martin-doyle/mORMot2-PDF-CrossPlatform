@@ -88,7 +88,7 @@ begin
         PDF.Canvas.EndStructContent;
       if aAttachment <> '' then
         PDF.CreateFileAttachmentFrom(aAttachment, 'factur-x.xml', 'data',
-          'text/xml', Now, Now, nil, afrData);
+          'text/xml', NowUtc, NowUtc, nil, afrData);
       PDF.PdfAMetadaExtension := aExtension;
       PDF.SaveToStream(Stream);
     finally

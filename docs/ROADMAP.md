@@ -42,6 +42,7 @@ v0.10.0 (2026-09-30).
 - **Fixed:** `TPdfCanvas.SetTextRise` took a `word`: the negative rise of
   a subscript was written as `65533 Ts`, the text drawn far above the page.
   It takes a `single` now, as the other text-state setters do
+- **Fixed:** the default `/CreationDate` and `/ModDate` (and the XMP dates) are UTC, as the `Z` they are written with says; they were the local time. `Info.CreationDate`, `Info.ModDate` and the dates of `CreateFileAttachmentFrom` are documented as UTC, and the report's attachments use `NowUtc`
 - **Fixed:** `TPdfCanvas.SetHorizontalScaling` outside 10..300 is no longer measured at the value `TPdfPage` clamps it to, and a following call is no longer skipped as equal to that value
 - **Fixed:** a tagged `Figure`'s `/BBox` is widened by the line width `GRestore` brings back, not by one set between `GSave` and `GRestore` (layer 1)
 - **Fixed:** a destination's negative `Left` or `Top` (`TPdfDestination`, `dtXYZ`, `dtFitH`/`dtFitBH`, `dtFitV`/`dtFitBV`) is written as `null`, so the viewer keeps its current coordinate (ISO 32000-1 12.3.2.2); it was written as `-1`

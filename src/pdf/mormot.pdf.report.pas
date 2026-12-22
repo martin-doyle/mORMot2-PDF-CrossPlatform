@@ -3106,7 +3106,7 @@ begin
       for i := 0 to high(fExportPdfAttachments) do
         PDF.CreateFileAttachmentFromUtf8(fExportPdfAttachments[i].Content,
           fExportPdfAttachments[i].Title, fExportPdfAttachments[i].Description,
-          fExportPdfAttachments[i].MimeType, Now, Now, nil,
+          fExportPdfAttachments[i].MimeType, NowUtc, NowUtc, nil,
           fExportPdfAttachments[i].Relationship);
 
       PDF.SaveToStreamDirectEnd;

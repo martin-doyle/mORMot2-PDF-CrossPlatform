@@ -279,12 +279,13 @@ Doc.Info.Subject  := 'Finance';
 Doc.Info.Keywords := 'report, finance';
 Doc.Info.Creator  := 'MyApp 1.0';
 // Producer is set automatically
-Doc.Info.CreationDate := Now;
-Doc.Info.ModDate      := Now;
+Doc.Info.CreationDate := NowUtc;          // UTC: written with the 'Z' of UT
+// ModDate is set at the save: NowUtc, or the ForceModDate of SaveToStream
 ```
 
 `Title`, `Author`, `Subject`, `Keywords` and `Creator` are `string`,
-`CreationDate` and `ModDate` are `TDateTime`, and `CustomMetadata` is
+`CreationDate` and `ModDate` are `TDateTime` in UTC (the defaults are
+`NowUtc`; the dates given to `CreateFileAttachmentFrom` are UTC too), and `CustomMetadata` is
 `RawUtf8` (custom XMP). `Producer` is set by the engine (`PDF_PRODUCER`).
 
 ---

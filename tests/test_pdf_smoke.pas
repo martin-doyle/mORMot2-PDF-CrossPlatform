@@ -154,6 +154,8 @@ type
     procedure TestWinAnsiToUnicodeBlocks;
     /// an outline entry refused before the first page leaves the document sound
     procedure TestOutlineBeforePage;
+    /// the default /CreationDate and /ModDate are UTC, as their 'Z' says
+    procedure TestDefaultDatesUtc;
     /// a Tz outside 10..300 is measured as written, and not skipped after
     procedure TestHorizontalScalingAsWritten;
     /// a destination's unset (negative) Left or Top is written as null
@@ -3650,6 +3652,34 @@ begin
         (s[e] in ['0'..'9']) do
     inc(e);
   result := copy(s, c, e - c);
+end;
+
+procedure TPdfSmokeTests.TestDefaultDatesUtc;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  utc: TDateTime;
+begin
+  { DateTimeToPdfDate and the XMP packet end the dates with 'Z' (ISO 32000-1
+    7.9.4: local time equals UT), but the defaults came from the local Now;
+    a zone east of UTC wrote a time hours ahead. On a machine in UTC this
+    passes either way }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      utc := NowUtc;
+      CheckSame(PDF.Info.CreationDate, utc, 1 / 1440, 'CreationDate');
+      PDF.AddPage;
+      utc := NowUtc;
+      PDF.SaveToStream(Stream);
+      CheckSame(PDF.Info.ModDate, utc, 1 / 1440, 'ModDate');
+    finally
+      PDF.Free;
+    end;
+  finally
+    Stream.Free;
+  end;
 end;
 
 procedure TPdfSmokeTests.TestOutlineBeforePage;

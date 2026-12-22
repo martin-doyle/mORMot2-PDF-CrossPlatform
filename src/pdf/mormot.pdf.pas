@@ -1868,6 +1868,7 @@ type
     // - Title is typically the file name (without any path)
     // - Description is a human readable description of the file content
     // - MimeType could be '' so it would be guessed from Title and Buffer
+    // - CreationDate and ModDate are UTC: /Params writes them with 'Z'
     // - the texts are RTL strings: on Delphi 7 ANSI strings, so
     // CreateFileAttachmentFromUtf8 is the call for any character
     function CreateFileAttachmentFrom(const Buffer: RawByteString;
@@ -2782,6 +2783,8 @@ type
     property Author: string
       read GetAuthor write SetAuthor;
     /// the PDF document Creation Date
+    // - in UTC, as written in /Info and XMP with the 'Z' of UT: by default
+    // NowUtc at TPdfDocument.Create or NewDoc
     property CreationDate: TDateTime
       read GetCreationDate write SetCreationDate;
     /// the Software or Library name which created this PDF document
@@ -2791,6 +2794,8 @@ type
     property Keywords: string
       read GetKeywords write SetKeywords;
     /// the PDF document modification date
+    // - in UTC, as CreationDate: by default NowUtc at the save, unless the
+    // ForceModDate of SaveToStream or SaveToStreamDirectBegin gives it
     property ModDate: TDateTime
       read GetModDate write SetModDate;
     /// the PDF document subject
@@ -9526,7 +9531,7 @@ begin
     fRoot.Data.AddItem('Outlines', fOutlineRoot.Data);
   end;
   CreateInfo;
-  fInfo.CreationDate := now;
+  fInfo.CreationDate := NowUtc; // written with 'Z', as UT
   fCurrentPages := CreatePages(nil); // nil -> create root Pages XObject
   fRoot.SetPages(fCurrentPages);
   needFileID := false;
@@ -9917,7 +9922,7 @@ begin
   fSaveStarted := true;
   // write all objects to specified stream
   if ForceModDate = 0 then
-    fInfo.ModDate := Now
+    fInfo.ModDate := NowUtc
   else
     fInfo.ModDate := ForceModDate;
   fRoot.SaveOpenAction;
