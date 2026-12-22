@@ -444,6 +444,10 @@ a segment with `startCode > endCode` holds no code. Both choose between
 `idDelta` and the glyph array by `idRangeOffset = 0`, never by the index
 offset computed from it, which is 0 for a segment whose codes index the
 array directly (`Format4CmapRangeOffset`).
+Segments out of order or overlapping (an `endCode` not above the one before,
+or a code segment starting at or below it) make the format 4 table unread,
+as format 12 (`Format4CmapOrder`): the drawn codes are found by a binary
+search of `fUsedWideChar`, which needs them in order.
 
 ### Odd subtable offsets
 

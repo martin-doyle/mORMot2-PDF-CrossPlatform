@@ -758,6 +758,10 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed:** a format 4 cmap with its segments out of order was read as
+  it stood: the binary search of the drawn codes missed characters the
+  face maps, drawing them as `.notdef`; such a table is no cmap now, as a
+  format 12 one out of order
 - **Fixed:** saving a tagged document took time quadratic in its size: the
   `/ParentTree` searched every struct element for each marked-content slot,
   and each array of the struct tree searched itself before every append.

@@ -6640,6 +6640,7 @@ var
   Header: ^TCmapHeader;
   i: PtrInt;
   off, uni, len: cardinal;
+  last: integer;
 begin
   result := false;
   // retrieve the 'cmap' (character code mapping) table
@@ -6734,6 +6735,21 @@ begin
   idDelta := pointer(PtrUInt(startCode) + fmt4^.segCountX2);
   idRangeOffset := pointer(PtrUInt(idDelta) + fmt4^.segCountX2);
   glyphIndexArray := pointer(PtrUInt(idRangeOffset) + fmt4^.segCountX2);
+  // segments in increasing order, as the binary search of fUsedWideChar
+  // needs them: out of order or overlapping is no cmap rather than a guess,
+  // as for format 12 (a segment ending before its start holds no code)
+  last := -1;
+  for i := 0 to fmt4^.segCountX2 shr 1 - 1 do
+    if (endCode[i] <= last) or
+       ((startCode[i] <= endCode[i]) and
+        (startCode[i] <= last)) then
+    begin
+      fmt4 := nil;
+      result := LoadCmap12(aFace);
+      exit;
+    end
+    else
+      last := endCode[i];
   result := true;
 end;
 

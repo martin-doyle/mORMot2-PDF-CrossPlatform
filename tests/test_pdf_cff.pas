@@ -80,6 +80,9 @@ type
     // hmtx: the advance of that pair (OpenType hmtx), in /W and TextWidth;
     // past the end of a hmtx shorter than hhea says: the width of .notdef
     procedure ShortHmtxWidths;
+    /// format 4 segments out of order or overlapping: no cmap, as for
+    // format 12 - the drawn codes are searched in order
+    procedure Format4CmapOrder;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -2683,6 +2686,33 @@ begin
   Check(PosEx('20 TL', s) > 0, 'TL after Q');
   Check((PosEx(' Tf', ab) > 0) and
         (PosEx(' Tf', ab) < PosEx('(B)', ab)), 'the font selected again before B');
+end;
+
+procedure TPdfCffTests.Format4CmapOrder;
+
+  function Read(const Segments: array of integer): boolean;
+  var
+    t: TPdfTtf;
+  begin
+    t := CmapOf(CmapTable([3, 1, 0], [Format4Subtable(Segments, [])]));
+    try
+      result := t.HasCmap;
+    finally
+      t.Free;
+    end;
+  end;
+
+begin
+  // the drawn codes are found by a binary search, which missed U+0300 here
+  // where GlyphOf found it
+  Check(Read([$100, $101, 4 - $100, 0, $200, $201, 6 - $200, 0,
+    $300, $301, 2 - $300, 0, $ffff, $ffff, 1, 0]), 'in order');
+  Check(not Read([$300, $301, 2 - $300, 0, $100, $101, 4 - $100, 0,
+    $200, $201, 6 - $200, 0, $ffff, $ffff, 1, 0]), 'out of order');
+  Check(not Read([$100, $105, 4 - $100, 0, $103, $108, 6 - $103, 0,
+    $ffff, $ffff, 1, 0]), 'overlapping');
+  Check(not Read([$100, $101, 4 - $100, 0, $101, $101, 6 - $101, 0,
+    $ffff, $ffff, 1, 0]), 'the same end twice');
 end;
 
 end.
