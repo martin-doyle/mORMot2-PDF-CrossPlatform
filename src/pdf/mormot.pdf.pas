@@ -14513,7 +14513,8 @@ begin
   aDoc.fEncryptionObject.AddItem('Filter', 'Standard');
   aDoc.fEncryptionObject.AddItem('V', DICT[fLevel].v);
   aDoc.fEncryptionObject.AddItem('R', DICT[fLevel].r);
-  aDoc.fEncryptionObject.AddItem('Length', DICT[fLevel].L);
+  if DICT[fLevel].v >= 2 then // ISO 32000-1 Table 20: /Length only for V 2 or 3
+    aDoc.fEncryptionObject.AddItem('Length', DICT[fLevel].L);
   aDoc.fEncryptionObject.AddItem('P', fFlags); // expected to be written as signed integer
   aDoc.fEncryptionObject.AddItem('O',
     TPdfClearText.Create(@fOwnerPass, SizeOf(fOwnerPass)));

@@ -42,6 +42,7 @@ v0.10.0 (2026-09-30).
 - **Fixed:** `TPdfCanvas.SetTextRise` took a `word`: the negative rise of
   a subscript was written as `65533 Ts`, the text drawn far above the page.
   It takes a `single` now, as the other text-state setters do
+- **Fixed:** the `/Encrypt` dictionary of RC4-40 (`/V 1`) has no `/Length`, which ISO 32000-1 Table 20 allows only for `/V 2` or 3; its 40 bits are the default
 - **Fixed:** the default `/CreationDate` and `/ModDate` (and the XMP dates) are UTC, as the `Z` they are written with says; they were the local time. `Info.CreationDate`, `Info.ModDate` and the dates of `CreateFileAttachmentFrom` are documented as UTC, and the report's attachments use `NowUtc`
 - **Fixed:** `TPdfCanvas.SetHorizontalScaling` outside 10..300 is no longer measured at the value `TPdfPage` clamps it to, and a following call is no longer skipped as equal to that value
 - **Fixed:** a tagged `Figure`'s `/BBox` is widened by the line width `GRestore` brings back, not by one set between `GSave` and `GRestore` (layer 1)

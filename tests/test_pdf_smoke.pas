@@ -177,6 +177,8 @@ type
     {$ifndef NO_USE_PDFSECURITY}
     /// an encrypted document renewed by NewDoc saves with its /Encrypt
     procedure TestNewDocKeepsEncryption;
+    /// /Length appears in an RC4 /Encrypt dictionary only beside /V 2
+    procedure TestRC4LengthOnlyV2;
     /// a document renewed by NewDoc encrypts with its own RC4 object keys
     procedure TestNewDocRenewsObjectKeys;
     /// Tagged refuses an encryption that keeps assistive technology out
@@ -4122,6 +4124,52 @@ begin
     Check(flags and $200 <> 0, 'accessibility allowed');
     Check(flags and $10 = 0, 'copying still refused');
   end;
+end;
+
+// the /Encrypt dictionary of an empty page saved with RC4 at Level
+function Rc4EncryptDict(Level: TPdfEncryptionLevel): RawUtf8;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  p, e: PtrInt;
+begin
+  result := '';
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryption.New(Level, '', 'owner', PDF_PERMISSION_ALL));
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  p := PosEx('/Filter/Standard', s);
+  if p = 0 then
+    exit;
+  e := PosEx('/O', s, p); // the keys before the binary /O and /U strings
+  if e > p then
+    result := copy(s, p, e - p);
+end;
+
+procedure TPdfSmokeTests.TestRC4LengthOnlyV2;
+var
+  d: RawUtf8;
+begin
+  { ISO 32000-1 Table 20 allows /Length only when V is 2 or 3: RC4-40 is
+    V 1, its 40 bits the default }
+  d := Rc4EncryptDict(elRC4_40);
+  Check((PosEx('/V 1', d) > 0) and (PosEx('/Length', d) = 0),
+    'RC4-40: ' + Utf8ToString(d));
+  d := Rc4EncryptDict(elRC4_128);
+  Check((PosEx('/V 2', d) > 0) and (PosEx('/Length 128', d) > 0),
+    'RC4-128: ' + Utf8ToString(d));
 end;
 
 procedure TPdfSmokeTests.TestNewDocKeepsEncryption;
