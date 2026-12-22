@@ -713,7 +713,7 @@ billing period, a due date and two bank accounts, each drawn on the page.
 uses
   mormot.pdf.report;   // re-exports pdfa3U, afrAlternative, PdfMetadataFacturX
 
-var Report: TGDIPages; Xml: RawUtf8; Invoice: TInvoice;
+var Report: TGDIPages; Xml: RawUtf8; Invoice: TInvoice; MS: TMemoryStream;
 begin
   Xml := StringFromFile('factur-x.xml');
   Invoice := ReadInvoice(Xml);           // the demo's reader
@@ -731,7 +731,10 @@ begin
   Report.AddExportPdfAttachment(Xml, 'factur-x.xml', 'Factur-X invoice data',
     'text/xml', afrAlternative);
   Report.ExportPdfMetadataExtension := PdfMetadataFacturX('EN 16931', 'factur-x.xml');
-  Report.ExportPdfStream(Stream);        // zugferd_demo_<os>_<cpu>_<compiler>.pdf
+  MS := TMemoryStream.Create;            // the file is written only after a
+  Report.ExportPdfStream(MS, {aRaiseException=}true); // successful export
+  MS.SaveToFile(PdfFileName);            // zugferd_demo_<os>_<cpu>_<compiler>.pdf
+  MS.Free;
   Report.Free;
 end;
 ```
