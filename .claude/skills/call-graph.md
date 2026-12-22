@@ -250,11 +250,12 @@ ShowReportPreview(Report)                       (mormot.pdf.report.preview)
   │  │  FontScale: BaseHeight := MMToPixels(full page height, ACanvas.Font.PixelsPerInch)
   │  │             FontScale  := ZH / BaseHeight   ← equals fZoom at 96 DPI
   │  │  white background (FillRect, not on the PDF bridge)
-  │  │  header: Font.Size := Round(fFontSize * FontScale); {#}/{total} substituted
+  │  │  header: SetFontSize(fFontSize); {#}/{total} substituted
   │  │  iterates TPageData.Commands[]
   │  │  State: InTableRow, InHeaderRow, InListItem (all false at start)
   │  │  per command:
-  │  │    dckDrawText   → ApplyFont (Font.Size := Round(Cmd.FontSize * FontScale))
+  │  │    dckDrawText   → ApplyFont (SetFontSize(Cmd.FontSize): Font.Height of the
+  │  │                    zoomed size, Font.Size := Round(Size * FontScale) for the PDF)
   │  │                    + EmitCanvasText → ACanvas.TextOut
   │  │    dckDrawLine   → Pen.Color + Pen.Width := Max(1,LineWidth) + MoveTo/LineTo
   │  │    dckFillRect   → Brush.* + Pen.Style=psClear + Rectangle (not FillRect!); Pen.Style restored
@@ -266,7 +267,7 @@ ShowReportPreview(Report)                       (mormot.pdf.report.preview)
   │  │    dckBeginTR    → InHeaderRow := Color in [1, 2]; InTableRow := true
   │  │    dckEndTR      → InTableRow := false; InHeaderRow := false
   │  │    dckBeginLI/dckEndLI → InListItem
-  │  │    dckHeading    → Font.Size := Round(Format.FontSize * FontScale) + TextOut
+  │  │    dckHeading    → SetFontSize(Format.FontSize) + TextOut
   │  │  footer: as the header, below the page body
   │  └─ ACanvas here is the screen TCanvas
 ```

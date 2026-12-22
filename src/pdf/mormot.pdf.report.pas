@@ -2578,10 +2578,21 @@ var
     result := StringReplaceAll(result, '{total}', Int32ToUtf8(fPageCount));
   end;
 
+  // a zoomed font by its pixel height: a whole point size would not scale
+  // the text with the positions; the PDF export keeps its point size
+  procedure SetFontSize(Size: integer);
+  begin
+    if SourceDPI > 0 then
+      ACanvas.Font.Size := round(Size * FontScale)
+    else
+      ACanvas.Font.Height :=
+        -round(Size * FontScale * ACanvas.Font.PixelsPerInch / 72);
+  end;
+
   procedure ApplyFont;
   begin
     ACanvas.Font.Name := Utf8ToString(Cmd.FontName);
-    ACanvas.Font.Size := round(Cmd.FontSize * FontScale);
+    SetFontSize(Cmd.FontSize);
     ACanvas.Font.Style := Cmd.FontStyle;
     ACanvas.Font.Color := Cmd.Color;
   end;
@@ -2709,7 +2720,7 @@ begin
   begin
     HeaderText := SubstitutePlaceholders(fHeaderText, PageIndex);
     ACanvas.Font.Name := Utf8ToString(fFontName);
-    ACanvas.Font.Size := round(fFontSize * FontScale);
+    SetFontSize(fFontSize);
     ACanvas.Font.Style := fFontStyle;
     ACanvas.Font.Color := fTextColor;
     ACanvas.Brush.Style := bsClear;
@@ -2828,7 +2839,7 @@ begin
         { Render heading with format from registry }
         Format := GetFormat('H' + Int32ToUtf8(Cmd.HeadingLevel));
         ACanvas.Font.Name := Utf8ToString(Format.FontName);
-        ACanvas.Font.Size := round(Format.FontSize * FontScale);
+        SetFontSize(Format.FontSize);
         ACanvas.Font.Style := Format.FontStyle;
         ACanvas.Font.Color := Format.Color;
         ACanvas.Brush.Style := bsClear;
@@ -2927,7 +2938,7 @@ begin
   begin
     FooterText := SubstitutePlaceholders(fFooterText, PageIndex);
     ACanvas.Font.Name := Utf8ToString(fFontName);
-    ACanvas.Font.Size := round(fFontSize * FontScale);
+    SetFontSize(fFontSize);
     ACanvas.Font.Style := fFontStyle;
     ACanvas.Font.Color := fTextColor;
     ACanvas.Brush.Style := bsClear;

@@ -56,6 +56,9 @@ type
     procedure TestTableGroupsAcrossPages;
     procedure TestListItemBullet;
     procedure TestParagraphKeepsQuotes;
+    /// a zoomed rendering scales the font by its pixel height, not to a
+    // whole point size
+    procedure TestRenderZoomFont;
     procedure TestExportPdfAttachment;
     /// title, author, subject, outline and attachment names beyond the ANSI
     // code page reach /Info, the outline, the file spec and the XMP as written
@@ -869,6 +872,41 @@ begin
     Check(lines > 1, 'the quoted part wraps like any text');
     CheckEqual(t, QUOTED, 'quotes kept');
   finally
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestRenderZoomFont;
+var
+  Report: TGDIPages;
+  bmp: TBitmap;
+  base, dest, size, i: integer;
+begin
+  Report := TGDIPages.Create(nil);
+  bmp := TBitmap.Create;
+  try
+    Report.NewPage;
+    Report.DrawText('zoomed');
+    Report.EndDoc;
+    // a screen's resolution: at 72 dpi a pixel height is a whole point size
+    bmp.Canvas.Font.PixelsPerInch := 96;
+    size := 0;
+    for i := 0 to High(Report.Pages[0].Commands) do
+      if Report.Pages[0].Commands[i].Kind = dckDrawText then
+        size := Report.Pages[0].Commands[i].FontSize;
+    CheckEqual(size, 10, 'the text at 10 pt');
+    base := MMToPixels(Report.Pages[0].PageHeight + Report.Pages[0].MarginTop +
+      Report.Pages[0].MarginBottom, bmp.Canvas.Font.PixelsPerInch);
+    // 75% as the preview computes it: 10 pt is 7.5 pt, no whole size
+    dest := round(base * 0.75);
+    bmp.Width := (dest * 7) div 10;
+    bmp.Height := dest;
+    Report.RenderPageToCanvas(bmp.Canvas, 0, bmp.Width, dest);
+    CheckEqual(bmp.Canvas.Font.Height,
+      -round(size * (dest / base) * bmp.Canvas.Font.PixelsPerInch / 72),
+      'the pixel height of the zoomed size');
+  finally
+    bmp.Free;
     Report.Free;
   end;
 end;

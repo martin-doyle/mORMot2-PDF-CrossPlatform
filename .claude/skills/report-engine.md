@@ -530,7 +530,7 @@ Coordinates scale by `DestWidth`/`DestHeight` over the full page size
 
 **Font scaling (zoom):** `RenderPageToCanvas` computes `FontScale = DestHeight / BaseHeight`
 where `BaseHeight = MMToPixels(totalPageHeight, SourceDPI or ACanvas.Font.PixelsPerInch)`.
-All text commands apply `Font.Size := Round(storedSize * FontScale)`. The preview
+All text commands set the font through `SetFontSize`: `Font.Height := -Round(storedSize * FontScale * Font.PixelsPerInch / 72)` without `SourceDPI` (preview, printing) - a whole point size would not scale the text with the positions (75% of 10 pt is 7.5 pt) - and `Font.Size := Round(storedSize * FontScale)` with it (PDF export). The preview
 passes `DestHeight = fH * fZoom` with `fH` the page height at 96 dpi and no
 `SourceDPI`, so on a 96 dpi canvas `FontScale = fZoom` — fonts scale
 proportionally with zoom. For PDF export (`SourceDPI = PDF.ScreenLogPixels`),
