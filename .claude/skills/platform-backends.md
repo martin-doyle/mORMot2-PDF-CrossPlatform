@@ -167,9 +167,9 @@ The two shapers:
   `RightToLeft` sets `uBidiLevel := 1`), returns false when no item is
   complex or right-to-left, and gives one run per item in visual order
   (`ScriptLayout`); an empty item gives none. Never itemize the `#0` after
-  the text: the last item would hold it together with real text, a real
-  `U+0000` before it is lost, and next to digits it changes their bidi level
-  and the item boundaries. `ScriptShape` runs without a DC first, then with
+  the text: next to digits it changed their bidi level and the item
+  boundaries (`0628` at level 2 and ` BA ` with it, `0628 ` at level 0 and
+  `BA ` without; measured 2026-10-09, `docs/REFACTORING.md`). `ScriptShape` runs without a DC first, then with
   its own DC holding the font on `E_PENDING`/`USP_E_SCRIPT_NOT_IN_FONT`.
   Failures: `E_OUTOFMEMORY` or a failed retry -> `fskPlain` + `fsoFailed`,
   any other error -> `fskSkip` + `fsoFailed`; no glyph at all -> `fskSkip` +
@@ -238,7 +238,8 @@ needs a text rise (`Ts`) per glyph, and Uniscribe `ScriptPlace` first
 
 ## Registration
 
-Each backend registers its implementations in the `initialization` section:
+Each backend registers its implementations from its `initialization`
+section, through its register routine:
 
 ```pascal
 // In mormot.lib.uniscribe.pas (Windows), RegisterUniscribe:
@@ -247,8 +248,13 @@ Each backend registers its implementations in the `initialization` section:
     TGdiFontEnumerator.Create);
   OnRegisterFontData := GdiInstallFontData;       // RegisterFontData for GDI
   {$ifndef NO_USE_UNISCRIBE}
-  FontShaper := TUniscribeShaper;                 // always
-  FontSubsetter := TFontSubSubsetter;             // if HasCreateFontPackage
+  RegisteredShaper := TUniscribeShaper.Create;   // always
+  FontShaper := RegisteredShaper;
+  if HasCreateFontPackage then
+  begin
+    RegisteredSubsetter := TFontSubSubsetter.Create;
+    FontSubsetter := RegisteredSubsetter;
+  end;
   {$endif NO_USE_UNISCRIBE}
 // its finalization releases its own shaper and subsetter, the installed
 // fonts, then FontSub.dll
@@ -261,11 +267,19 @@ initialization
 // its finalization releases them again; the library is unloaded once the
 // last face is released
 
-// In mormot.lib.harfbuzz.pas (Unix/macOS):
+// In mormot.lib.harfbuzz.pas (Unix/macOS), RegisterHarfBuzz:
   if LoadHarfBuzz then
-    FontShaper := THarfBuzzShaper;
+  begin
+    RegisteredShaper := THarfBuzzShaper.Create;
+    FontShaper := RegisteredShaper;
+  end;
   if LoadHarfBuzzSubset then
-    FontSubsetter := THarfBuzzSubsetter;
+  begin
+    RegisteredSubsetter := THarfBuzzSubsetter.Create;
+    FontSubsetter := RegisteredSubsetter;
+  end;
+// the Registered* unit variables let the finalization release only what
+// the unit registered itself
 ```
 
 `RegisterFontPlatform` of `mormot.lib.core` sets the globals `FontProvider`
@@ -404,11 +418,10 @@ takes its glyphs from - the last one, of format 4, no (3,1) beside it
 lookups only: the shaper (`hb_ft_font_create`) keeps the charmap FreeType
 chose. `GetCharAbcWidths` looks a byte up at U+00xx, then U+F0xx, F1xx
 and F2xx (`FT_Get_Char_Index`) - the ranges ISO
-32000-1 9.6.6.4 lets a PDF viewer look in. On Windows `GetGlyphIndicesA`
-maps a symbol font's bytes in F0xx-F2xx but found no glyph for a cmap at
-00xx (`mORMot Test Symbol Low`: `TestRegisteredSymbol` measured `.notdef`
-there): the GDI backend looks such a byte up again at U+00xx through
-`GetGlyphIndicesW` - where its WinAnsi character is the byte, so not the
+32000-1 9.6.6.4 lets a PDF viewer look in. On Windows the GDI backend
+reads a symbol font's bytes with `GetGlyphIndicesA` and looks a byte it
+finds no glyph for up again at U+00xx through `GetGlyphIndicesW` (a cmap
+at 00xx: `mORMot Test Symbol Low`) - where its WinAnsi character is the byte, so not the
 27 remapped codes of 128..159, which the engine and the subset look up as
 WinAnsi (U+20AC for 128) - and
 the test checks all three variants on every platform. The engine's own lookup (`FindOrAddUsedWideChar`)
@@ -645,11 +658,10 @@ var FontSubsetter: IFontSubsetter;  // mormot.lib.core; nil = no subsetter
   | macOS (Homebrew) | the current release (rolling) | on |
 - Tuning globals: `HbSubsetFlags` (default `RETAIN_GIDS or NOTDEF_OUTLINE or
   NO_HINTING`; `RETAIN_GIDS` is always forced), `HbSubsetDropLayoutTables`
-  (default true: drop `GSUB/GPOS/GDEF`). Keeping the layout tables makes the
-  subsets up to an eighth larger, keeping the hinting nearly doubles them, and
-  all variants render the same, so the smallest is the default. A PDF viewer
-  never shapes text, and the glyph set of the request already holds every
-  shaped glyph that was drawn
+  (default true: drop `GSUB/GPOS/GDEF`). No test toggles them: their size
+  and rendering effects are not measured here. The layout tables are dropped
+  because the PDF holds the shaped glyphs: the glyph set of the request
+  already holds every shaped glyph that was drawn
 - **Windows: `TFontSubSubsetter`** in `mormot.lib.uniscribe`,
   registered when `HasCreateFontPackage` (FontSub.dll) resolves.
   `CreateFontPackage` with a glyph keep list (`TTFCFP_FLAGS_GLYPHLIST`,
