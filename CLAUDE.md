@@ -107,6 +107,7 @@ docs/
   REFACTORING.md      mORMot Refactoring: integration into the trunk as src/pdf (R-28)
   MIGRATION.md        For users of the trunk's mormot.ui.pdf/mormot.ui.report: units, calls, what changed
   CI.md               GitHub Actions for FPC/Lazarus: rule, install options, this project's jobs (R-24)
+  ACCESSIBILITY_REFERENCES.md  published accessible-PDF references the engine meets, shows or misses (R-30)
 CHANGELOG.md          Released versions; a release's entry is written from ROADMAP "To Announce", the one list of user-visible changes
 .claude/skills/      the skill files: see "Skills — Mandatory First Step"
 ```
@@ -284,7 +285,8 @@ Details on interfaces and registration: `.claude/skills/platform-backends.md`
   - **unit head:** a `///` line saying what the unit is, then
     `// - this unit is a part of the Open Source Synopse mORMot framework 2,`
     `// licensed under a MPL/GPL/LGPL three license - see LICENSE.md` - in
-    every unit and program, tests and demos too
+    every unit and program; the tests and demos get it at the move, with
+    their formatting (`docs/REFACTORING.md`, "At the move, not now")
   - **overview block** under the `unit` line: `{ ***** … ***** }` naming the
     sections of the unit
   - **section banners** in interface and implementation:
@@ -432,8 +434,10 @@ knowledge in the skills.
   not clickable (R-29, item 7)
 - **Text above U+FFFF:** each surrogate drawn as `.notdef`, a raise under
   PDF/A or PDF/UA (R-32)
-- **PDF/A-1 and A-2:** implemented, not verified (ROADMAP "V"); A-3U with
-  PDF/UA-1, A-3A and A-3B are
+- **PDF/A-1 and A-2:** implemented, not verified as levels (ROADMAP
+  "PDF/A - What R-17 Left Open": a tagged A-1a and a 1b with print scaling
+  passed veraPDF, transparency and optional content are not refused under
+  A-1 yet); A-3U with PDF/UA-1, A-3A and A-3B are verified
 - **Out of scope:** invoice XML - the engine writes the PDF/A-3 container,
   never the XML (`docs/DEMOS.md`, `zugferd_demo`), and sample invoice data
   only under this project's licence (mORMot's MPL/GPL/LGPL); a chart engine (ROADMAP
@@ -447,7 +451,7 @@ the cmap does not reach.
 
 ## Dependencies
 
-Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.2.2 on Windows, 3.2.3 on Linux and macOS), or Delphi 7 / Delphi 2010 for Win32 (no preview window yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
+Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32 (no preview window yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
 
 Runtime Windows: none (GDI is part of the OS)
 
