@@ -1186,7 +1186,7 @@ end;
 { the /S role names of the objects listed in the /K array of AObj, in order }
 function KidRoles(const Pdf, AObj: RawByteString): RawUtf8;
 var
-  p, n: PtrInt;
+  p, n, q, g: PtrInt;
   kids, kid: RawByteString;
 begin
   result := '';
@@ -1205,8 +1205,32 @@ begin
         n := n * 10 + ord(kids[p]) - 48;
         inc(p);
       end;
+      { "n g R" is a reference; a bare integer is a marked-content id, listed
+        as MCID - never a hang on a /K this parser does not expect }
+      q := p;
+      while (q <= length(kids)) and
+            (kids[q] = ' ') do
+        inc(q);
+      g := q;
+      while (q <= length(kids)) and
+            (kids[q] in ['0'..'9']) do
+        inc(q);
+      if q = g then
+      begin
+        result := result + 'MCID ';
+        continue;
+      end;
+      while (q <= length(kids)) and
+            (kids[q] = ' ') do
+        inc(q);
+      if (q > length(kids)) or
+         (kids[q] <> 'R') then
+      begin
+        result := result + 'MCID ';
+        continue;
+      end;
+      p := q + 1;
       kid := ObjectText(Pdf, n);
-      p := PosEx(RawByteString('R'), kids, p) + 1; // skip the generation + R
       if Pos(RawByteString('/S/'), kid) > 0 then
       begin
         kid := copy(kid, Pos(RawByteString('/S/'), kid) + 3, 20);
@@ -1275,6 +1299,11 @@ begin
     tbl := ObjectTextOfRole(s, 'Table');
     Check(tbl <> '', 'the Table element is in the struct tree');
     CheckEqual(KidRoles(s, tbl), 'THead TBody TFoot ', 'row groups of the table');
+    { the parser ends on a /K it does not expect: an MCID after the
+      references, a reference cut short }
+    CheckEqual(KidRoles('', '/K[12 0 R 0]'), 'MCID ', 'a trailing MCID');
+    CheckEqual(KidRoles('', '/K[12 0 R 13 0]'), 'MCID MCID ',
+      'a truncated reference');
   finally
     Stream.Free;
   end;
