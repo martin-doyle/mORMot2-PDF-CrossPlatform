@@ -868,9 +868,37 @@ begin
   GoldenSystem(SYSTEM_ARABIC_FONT, 'arabic_system', true);
 end;
 
+// the hex strings of Tj that draw glyph 0, .notdef, in two-byte codes
+function NotdefRuns(const Pdf: RawByteString): integer;
+var
+  p, b, i: PtrInt;
+begin
+  result := 0;
+  p := 0;
+  repeat
+    p := PosEx('> Tj', Pdf, p + 1);
+    if p = 0 then
+      exit;
+    b := p;
+    while (b > 1) and (Pdf[b] <> '<') do
+      dec(b);
+    i := b + 1;
+    while i + 3 < p do
+    begin
+      if copy(Pdf, i, 4) = '0000' then
+      begin
+        inc(result);
+        break;
+      end;
+      inc(i, 4);
+    end;
+  until false;
+end;
+
 procedure TPdfGoldenTests.MixedFallback;
 var
   doc: TPdfDocument;
+  pdf: RawByteString;
 begin
   // Arabic and Latin in the Arabic test font: the Latin shaped again in the
   // fallback face, Test Sans - a left-to-right line, then a right-to-left one
@@ -888,7 +916,11 @@ begin
     DrawUtf8Text(doc, 56, 760, ARABIC_TEXT + ' Ab');
     doc.Canvas.RightToLeftText := true;
     DrawUtf8Text(doc, 56, 700, ARABIC_TEXT + ' Ab');
-    CheckGolden('mixed_fallback', SaveDoc(doc));
+    pdf := SaveDoc(doc);
+    // a baseline cannot vouch for itself: the line after the fallback run
+    // once drew the Arabic as .notdef in the fallback face
+    CheckEqual(NotdefRuns(pdf), 0, 'no .notdef drawn');
+    CheckGolden('mixed_fallback', pdf);
   finally
     doc.Free;
   end;
