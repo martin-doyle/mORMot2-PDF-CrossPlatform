@@ -2226,6 +2226,9 @@ type
     // closes the sequence of BeginPathArtifact - called by the operators
     // which end a path object, i.e. painting and 'n'
     procedure EndPathArtifact;
+    // raise under PDF/A: its only output intent is RGB (ISO 19005-1 6.2.3.3,
+    // -2/-3 6.2.4.3)
+    procedure CheckCmykAllowed;
     // extend the /BBox of every Figure open on the struct stack
     procedure ExtendFigure(x1, y1, x2, y2: single);
     // extend it by one path point, widened by half the line width
@@ -2524,9 +2527,11 @@ type
     procedure SetRGBStrokeColor(Value: TPdfColor);               {  RG  }
     /// Set the color space to a CMYK percent value
     // - this method set the color to use for nonstroking operations
+    // - raises EPdfInvalidOperation under PDF/A, whose output intent is RGB
     procedure SetCMYKFillColor(C, M, Y, K: integer);                 {  k  }
     /// Set the color space to a CMYK value
     // - this method set the color to use for stroking operations
+    // - raises EPdfInvalidOperation under PDF/A, whose output intent is RGB
     procedure SetCMYKStrokeColor(C, M, Y, K: integer);               {  K  }
     /// Set the fill (non-stroking) opacity via an ExtGState graphics state
     // - Value is clamped to [0..1]: 0=fully transparent, 1=fully opaque
@@ -12787,8 +12792,17 @@ begin
     fContents.Writer.AddColorStr(Value).Add('RG'#10);
 end;
 
+procedure TPdfCanvas.CheckCmykAllowed;
+begin
+  if (fDoc <> nil) and
+     (fDoc.fPdfA <> pdfaNone) then
+    raise EPdfInvalidOperation.Create(
+      'DeviceCMYK under PDF/A: the output intent is RGB - use an RGB color');
+end;
+
 procedure TPdfCanvas.SetCMYKFillColor(C, M, Y, K: integer);
 begin
+  CheckCmykAllowed;
   if fContents <> nil then
     fContents.Writer.AddWithSpace(C / 100).AddWithSpace(M / 100).
       AddWithSpace(Y / 100).AddWithSpace(K / 100).Add('k'#10);
@@ -12796,6 +12810,7 @@ end;
 
 procedure TPdfCanvas.SetCMYKStrokeColor(C, M, Y, K: integer);
 begin
+  CheckCmykAllowed;
   if fContents <> nil then
     fContents.Writer.AddWithSpace(C / 100).AddWithSpace(M / 100).
       AddWithSpace(Y / 100).AddWithSpace(K / 100).Add('K'#10);

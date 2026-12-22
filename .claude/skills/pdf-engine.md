@@ -320,6 +320,8 @@ C.SetRGBFillColor(TPdfColor);        // fill colour (TColor / COLORREF)
 C.SetRGBStrokeColor(TPdfColor);      // stroke colour
 C.SetCMYKFillColor(C, M, Y, K);     // CMYK fill (0–100 each)
 C.SetCMYKStrokeColor(C, M, Y, K);   // CMYK stroke
+// both raise EPdfInvalidOperation under PDF/A: its only output intent is
+// RGB, which DeviceCMYK does not match (ISO 19005-1 6.2.3.3, -2/-3 6.2.4.3)
 ```
 
 ### Transparency

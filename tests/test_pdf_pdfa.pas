@@ -41,6 +41,9 @@ type
     /// with layers, the default optional-content configuration /D is
     // named (PDF/A-2 and A-3 6.9)
     procedure TestOptionalContentConfigName;
+    /// DeviceCMYK is refused under PDF/A, whose output intent is RGB
+    // (ISO 19005-1 6.2.3.3, -2/-3 6.2.4.3); an ordinary PDF keeps it
+    procedure TestCmykUnderPdfARaises;
     procedure TestXmpExtensionSchemas;
     procedure TestFacturXMetadata;
     procedure TestPdfA3UToUnicodeForEveryFont;
@@ -320,6 +323,54 @@ begin
       Check(PosEx('/Name', copy(s, b, e - b)) > 0,
         'the default configuration is named (PDF/A-2 and A-3 6.9)');
     end;
+end;
+
+procedure TPdfATests.TestCmykUnderPdfARaises;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  stroke: boolean;
+  raised: boolean;
+begin
+  for stroke := false to true do
+  begin
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.AddPage;
+      raised := false;
+      try
+        if stroke then
+          PDF.Canvas.SetCMYKStrokeColor(25, 0, 76, 0)
+        else
+          PDF.Canvas.SetCMYKFillColor(25, 0, 76, 0);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'DeviceCMYK refused under PDF/A');
+    finally
+      PDF.Free;
+    end;
+  end;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.SetCMYKFillColor(25, 0, 76, 0); // no raise outside PDF/A
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx(' k'#10, s) > 0, 'DeviceCMYK kept in an ordinary PDF');
 end;
 
 procedure TPdfATests.TestXmpExtensionSchemas;

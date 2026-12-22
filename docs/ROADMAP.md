@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** `SetCMYKFillColor`/`SetCMYKStrokeColor` wrote DeviceCMYK into
+  PDF/A files, whose only output intent is RGB (ISO 19005-1 6.2.3.3,
+  -2/-3 6.2.4.3); under PDF/A
+  they raise `EPdfInvalidOperation` now
 - **Fixed:** `TPdfCanvas.RoundRect` with a corner larger than its box (also
   through the TCanvas bridge and EMF) drew a self-intersecting path reaching
   outside the box; the corner is clamped to the box now
