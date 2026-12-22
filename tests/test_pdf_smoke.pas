@@ -185,6 +185,8 @@ type
     procedure TestNewDocRenewsObjectKeys;
     /// Tagged refuses an encryption that keeps assistive technology out
     procedure TestTaggedEncryptionNeedsAccessibility;
+    /// PdfA refused on an encrypted document leaves the document as it was
+    procedure TestPdfAOnEncryptedKeepsDocument;
     {$endif NO_USE_PDFSECURITY}
     /// NewDoc ends a direct save left open
     procedure TestNewDocEndsDirectSave;
@@ -4076,6 +4078,44 @@ begin
 end;
 
 {$ifndef NO_USE_PDFSECURITY}
+
+procedure TPdfSmokeTests.TestPdfAOnEncryptedKeepsDocument;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  raised: boolean;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
+    try
+      PDF.StandardFontsReplace := true;
+      raised := false;
+      try
+        PDF.PdfA := pdfa3U;
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'PDF/A refused with encryption');
+      Check(PDF.PdfA = pdfaNone, 'the level left as it was');
+      Check(PDF.StandardFontsReplace, 'the font mode left as it was');
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 12, []);
+      PDF.Canvas.TextOut(40, 700, 'Kept');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('/Encrypt', s) > 0, 'saved encrypted');
+    Check(PosEx('pdfaid:part', s) = 0, 'no PDF/A packet');
+  finally
+    Stream.Free;
+  end;
+end;
 
 procedure TPdfSmokeTests.TestTaggedEncryptionNeedsAccessibility;
 var

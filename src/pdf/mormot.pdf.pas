@@ -1705,6 +1705,8 @@ type
     // page creates this stream on its first AddPage, i.e. after
     // SaveToStreamDirectBegin
     procedure WriteTaggedMetadata;
+    /// raise if a PDF/A Level is set beside an encryption, ISO 19005 forbids it
+    procedure CheckPdfAEncryption(Level: TPdfALevel);
     /// release the current document content
     procedure FreeDoc;
   public
@@ -9488,6 +9490,7 @@ const
     0, 412876800, 2773417984, 4228120576, 542792024, 0, 2368995328, 748683264,
     2500788224, 542792024, 0, 824573952, 789577728, 2629697536);
 begin
+  CheckPdfAEncryption(fPdfA); // before the document is freed
   fLastOutline := nil;
   fRawPages.Clear;
   fBookMarks.Clear;
@@ -9573,11 +9576,6 @@ begin
     end
     else
       NeedFileFormat(pdf14);
-    {$ifdef USE_PDFSECURITY}
-    if fEncryption <> nil then
-      raise EPdfInvalidOperation.Create(
-        'PDF/A not allowed when encryption is enabled');
-    {$endif USE_PDFSECURITY}
     fUseFontFallBack := true;
     fOutputIntents := TPdfArray.Create(fXRef);
     dic := TPdfDictionary.Create(fXRef);
@@ -9741,6 +9739,16 @@ begin
     if f.fTrueTypeFontsIndex > ins then
       inc(f.fTrueTypeFontsIndex);
   end;
+end;
+
+procedure TPdfDocument.CheckPdfAEncryption(Level: TPdfALevel);
+begin
+  {$ifdef USE_PDFSECURITY}
+  if (Level <> pdfaNone) and
+     (fEncryption <> nil) then
+    raise EPdfInvalidOperation.Create(
+      'PDF/A not allowed when encryption is enabled');
+  {$endif USE_PDFSECURITY}
 end;
 
 procedure TPdfDocument.FreeDoc;
@@ -11408,6 +11416,7 @@ end;
 
 procedure TPdfDocument.SetPdfA(Value: TPdfALevel);
 begin
+  CheckPdfAEncryption(Value); // before anything changes
   fPdfA := Value;
   if Value <> pdfaNone then
     fStandardFontsReplace := false; // no unembedded base-14 face
