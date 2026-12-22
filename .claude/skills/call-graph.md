@@ -825,7 +825,7 @@ TPdfEncryptionAES128.AttachDocument(aDoc)   ← from NewDoc, after the /ID
 TPdfEncryptionAES128.EncodeBuffer(BufIn, BufOut, Count)
   Per-object key (Algorithm 3.1a):
     MD5(fInternalKey[16] || objNum[3] || genNum[2] || 'sAlT') → objKey[16]
-  RandomBytes → iv[16]   ← written first to BufOut
+  Random128 → iv[16]     ← written first to BufOut
   PKCS7-pad BufIn to padLen := ((Count div 16)+1)*16
   TAesCbc.Create(objKey, 128); aes.IV := iv; aes.Encrypt(padBuf, BufOut+16, padLen)
 

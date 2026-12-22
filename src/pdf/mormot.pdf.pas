@@ -14714,8 +14714,8 @@ begin
   md5.Update(fDoc.fCurrentGenerationNumber, 2);
   md5.Update(AES_SALT, SizeOf(AES_SALT));
   md5.final(dig);
-  // generate random IV
-  RandomBytes(@iv, SizeOf(iv));
+  // an unpredictable IV, as CBC needs: RandomBytes is a predictable generator
+  Random128(@iv);
   outP := @BufOut;
   MoveFast(iv, outP^, SizeOf(iv));
   inc(outP, SizeOf(iv));

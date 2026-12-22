@@ -148,6 +148,8 @@ type
     /// elAES_256 writes the R=6 handler: both passwords unwrap the file key,
     // strings, streams and /Perms decrypt with it
     procedure TestEncryptionAES256;
+    /// the AES-128 IVs do not follow SharedRandom, a predictable generator
+    procedure TestAES128IVNotPredictable;
     /// AES encrypts an empty string and an empty stream too: an IV and one
     // padding block, 32 bytes (ISO 32000-1 7.6.2)
     procedure TestAesEmptyStringAndStream;
@@ -3375,6 +3377,52 @@ begin
   end;
 end;
 {$endif UNICODE}
+
+// the 16 bytes that begin the first stream of an encrypted document: its IV
+function FirstStreamIV(const Pdf: RawByteString): RawByteString;
+var
+  p: PtrInt;
+begin
+  result := '';
+  p := PosEx('stream'#10, Pdf);
+  if p > 0 then
+    result := copy(Pdf, p + 7, 16);
+end;
+
+procedure TPdfSmokeTests.TestAES128IVNotPredictable;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  iv: array[0..1] of RawByteString;
+  i: integer;
+begin
+  for i := 0 to 1 do
+  begin
+    // the same seed: a generator with nothing unpredictable repeats its IVs
+    SharedRandom.Generator.SeedGenerator(QWord(20261222));
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone,
+        TPdfEncryption.New(elAES_128, '', 'owner', PDF_PERMISSION_ALL));
+      try
+        PDF.StandardFontsReplace := true;
+        PDF.Info.CreationDate := 46000.5;
+        PDF.AddPage;
+        PDF.Canvas.SetFont('Helvetica', 12, []);
+        PDF.Canvas.TextOut(40, 700, 'Same');
+        PDF.SaveToStream(Stream, 46000.5);
+      finally
+        PDF.Free;
+      end;
+      iv[i] := FirstStreamIV(StreamToRaw(Stream));
+    finally
+      Stream.Free;
+    end;
+  end;
+  SharedRandom.Seed(nil, 0); // back to an unpredictable state
+  CheckEqual(length(iv[0]), 16, 'an IV read');
+  Check(iv[0] <> iv[1], 'the IVs differ under the same SharedRandom seed');
+end;
 
 procedure TPdfSmokeTests.TestEncryptionAES256;
 const
