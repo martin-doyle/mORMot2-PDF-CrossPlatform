@@ -61,6 +61,9 @@ type
     {$endif NO_USE_PDFSECURITY}
     {$endif PDF_HASVCLCANVAS}
     procedure TestTaggedAltTextIsPdfString;
+    /// a text string with U+00A0 or U+00AD is written as UTF-16: as a
+    // literal its bytes would read as other characters in PDFDocEncoding
+    procedure TestTextStringNbspAsUtf16;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
     procedure TestTaggedStreamedMetadata;
@@ -711,6 +714,49 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestTextStringNbspAsUtf16;
+const
+  // 'Rechnung', U+00A0, '1' - and 'Bild', U+00AD, '2'
+  TITLE: RawUtf8 = {$ifdef HASCODEPAGE}
+    'Rechnung'#$00A0'1' {$else} 'Rechnung'#$C2#$A0'1' {$endif};
+  ALT: RawUtf8 = {$ifdef HASCODEPAGE}
+    'Bild'#$00AD'2' {$else} 'Bild'#$C2#$AD'2' {$endif};
+  TITLE_HEX = '0052006500630068006E0075006E006700A00031';
+  ALT_HEX = '00420069006C006400AD0032';
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Tagged := true;
+      PDF.DefaultLanguage := 'de';
+      PDF.Info.Title := Utf8ToString(TITLE);
+      PDF.AddPage;
+      PDF.Canvas.BeginStructContent(psrFigure, ALT);
+      StrokeRectPx(PDF, 10, 10, 100, 100);
+      PDF.Canvas.EndStructContent;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  { PDFDocEncoding reads byte A0 as the euro sign and leaves AD undefined
+    (ISO 32000-1 D.2): /Title, the /Alt of the StructElem and the /Alt of
+    the marked content are written as UTF-16 }
+  CheckEqual(CountOccurrences(TITLE_HEX, s), 1, 'U+00A0: /Title as UTF-16');
+  CheckEqual(CountOccurrences(ALT_HEX, s), 2, 'U+00AD: both /Alt as UTF-16');
 end;
 
 {$ifdef PDF_HASVCLCANVAS} // measuring through TPdfVclCanvas (R-20)

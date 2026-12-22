@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** a text string - `/Title`, `/Alt`, an outline title - with
+  U+00A0 or U+00AD was written as a literal of the WinAnsi bytes A0 and AD,
+  which PDFDocEncoding reads as the euro sign and an undefined code (ISO
+  32000-1 D.2); such a string is UTF-16 now
 - **Fixed:** a TAB, CR or LF in a text was written as its byte into a
   WinAnsi string, a code the font has no glyph and no `/ToUnicode` value
   for (ISO 19005-2/-3 6.2.11.4, 6.2.11.7), or drawn as its own glyph by a

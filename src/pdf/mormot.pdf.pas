@@ -1060,9 +1060,8 @@ type
   /// a PDF object, storing a textual value
   // - the value is specified as an UTF-8 encoded string
   // - this object is stored as '(escapedValue)'
-  // - in case characters with ANSI code higher than 8 Bits, conversion is made
-  // into UTF-16 before writing, and '<FEFFHexUnicodeEncodedValue>'  with an
-  // initial BOM_UTF16LE
+  // - a character beyond Latin-1, U+00A0 or U+00AD (which PDFDocEncoding
+  // reads otherwise) makes it UTF-16BE: '<FEFFHexUnicodeEncodedValue>'
   TPdfTextUtf8 = class(TPdfObject)
   protected
     fValue: RawUtf8;
@@ -1079,8 +1078,8 @@ type
   /// a PDF object, storing a textual value
   // - the value is specified as a RTL string
   // - this object is stored as '(escapedValue)'
-  // - in case characters with ANSI code higher than 8 Bits, conversion is made
-  // into Unicode before writing, and '<FEFFHexUnicodeEncodedValue>'
+  // - written as TPdfTextUtf8: '<FEFFHexUnicodeEncodedValue>' beyond Latin-1
+  // and for U+00A0 or U+00AD
   TPdfTextString = class(TPdfTextUtf8)
   protected
     function GetValue: string;
@@ -4437,13 +4436,33 @@ begin
   Value := AValue;
 end;
 
+// true if a text string can be written as a literal of WinAnsi bytes: those
+// mean the same in PDFDocEncoding (ISO 32000-1 D.2), but for A0, the euro
+// sign there, and AD, undefined - U+00A0 and U+00AD need UTF-16
+function PdfDocLiteral(Utf8: PUtf8Char): boolean;
+begin
+  result := false;
+  if not IsWinAnsiU8Bit(Utf8) then
+    exit;
+  if Utf8 <> nil then
+    while Utf8^ <> #0 do
+    begin
+      if (ord(Utf8^) = $c2) and
+         ((ord(Utf8[1]) = $a0) or
+          (ord(Utf8[1]) = $ad)) then
+        exit;
+      inc(Utf8);
+    end;
+  result := true;
+end;
+
 procedure TPdfTextUtf8.InternalWriteTo(W: TPdfWrite);
 var
   utf16: RawByteString;
 begin
   // if the value has multibyte character, convert the value to hex unicode.
   // otherwise, escape characters
-  if IsWinAnsiU8Bit(pointer(fValue)) then
+  if PdfDocLiteral(pointer(fValue)) then
     W.Add('(').AddEscapeContent(Utf8ToWinAnsi(fValue)).Add(')')
   else
   begin
@@ -13102,7 +13121,7 @@ begin
     // AddEscape instead of AddEscapeContent: a content stream is encrypted as a
     // whole, so its strings must not be encrypted a second time
     fContents.Writer.Add(' /Alt ');
-    if IsWinAnsiU8Bit(pointer(AAltText)) then
+    if PdfDocLiteral(pointer(AAltText)) then
     begin
       ansi := Utf8ToWinAnsi(AAltText);
       fContents.Writer.Add('(').

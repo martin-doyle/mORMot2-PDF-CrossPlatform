@@ -813,7 +813,7 @@ Doc.Canvas.EndStructContent;
 
 `BeginStructContent(ARole, AAltText)` — `AAltText` is optional (default ''); when given it is written as `/Alt`, whatever the role (PDF/UA needs it on a `Figure`). No-op when `Tagged = false`.
 
-`/Alt` is emitted **twice**, and both are PDF strings — a WinAnsi literal in parenthesis, or `<FEFF…>` UTF-16BE outside WinAnsi:
+`/Alt` is emitted **twice**, and both are PDF strings — a literal in parenthesis when `IsWinAnsiU8Bit` accepts the text (ASCII and Latin-1 characters only) and it holds neither U+00A0 nor U+00AD, whose bytes PDFDocEncoding reads as the euro sign and an undefined code; else `<FEFF…>` UTF-16BE - `€` already goes there (`PdfDocLiteral`, shared with every text string of `TPdfTextUtf8`: `/Title`, outline titles, file specifications):
 
 ```
 /Figure <</MCID 0 /Alt (Vector graphics)>> BDC     ← marked-content dictionary
@@ -966,8 +966,9 @@ stream stays in clear.
 AES output size: `16 (IV) + (N div 16 + 1) * 16` bytes (PKCS#7 adds a
 whole block when N is a multiple of 16) per encrypted object/string. The stream `Length` attribute is updated automatically before writing.
 
-A string is encrypted whole: a text string beyond WinAnsi as its byte order
-mark and UTF-16BE together (`TPdfWrite.AddUnicodeHexString`). A string
+A string is encrypted whole: a text string written as UTF-16 (beyond
+Latin-1, or with U+00A0 or U+00AD) as its byte order mark and UTF-16BE
+together (`TPdfWrite.AddUnicodeHexString`). A string
 inside a content stream is not encrypted on its own - the stream is, as a
 whole - so `AddUnicodeHex` and `AddEscape` never encrypt; `AddEscapeContent`
 does, for an object's string. With RC4 every string of one object starts
