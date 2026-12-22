@@ -33,7 +33,7 @@ bypass the bridge: nothing reaches the PDF.
 |---|---|
 | `C.Rectangle(X1, Y1, X2, Y2)` | Rectangle with pen and brush |
 | `C.Ellipse(X1, Y1, X2, Y2)` | Ellipse with pen and brush |
-| `C.RoundRect(X1, Y1, X2, Y2, X3, Y3)` | Rounded rectangle; X3, Y3 are the width and height of the corner ellipse, as `TCanvas.RoundRect` (twice the radius) |
+| `C.RoundRect(X1, Y1, X2, Y2, X3, Y3)` | Rounded rectangle; X3, Y3 are the width and height of the corner ellipse (twice the radius) |
 | `C.FillRect(Rect)` | Fill rectangle only (no border) |
 
 ### Lines & Polygons

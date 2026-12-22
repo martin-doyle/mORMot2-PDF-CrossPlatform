@@ -122,7 +122,7 @@ veraPDF `ua1` on the seven tagged files (six demos and `tagged_unicode`),
 **The golden files never leave `golden/` beside `test_runner`:** not
 copied to the folder, not given to veraPDF or PAC. They are compared there
 automatically; their names lack the system; most of them are untagged on
-purpose, so a validator reports them as failures that are none; and they are
+purpose, so a PDF/UA check is not meant for them; and they are
 recorded again from the baseline commit if lost
 
 ---

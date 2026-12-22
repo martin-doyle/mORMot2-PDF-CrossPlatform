@@ -1148,7 +1148,7 @@ a PAC error like "unbalanced marked content" then names no culprit.
 | Delphi build and Win32 run (R-19, R-20, R-25) | **Windows** VM with Delphi 7 and Delphi 2010 (`dcc32`) |
 | Delphi 13: Win32, Win64 (R-27) | **Windows**, in every check session |
 | Delphi 13: Linux64, Android64 (R-27) | none of ours — the community; a change is not re-run there unless a contributor does it |
-| `veraPDF` (`ua1`, `3b`, `3u`, `3a`) | scripted in the Linux CI job (`ua1` on the tagged demos, `3u` on `zugferd_demo`, with Mustang: `docs/CI.md`); by hand on macOS since 2026-09-22 for the check sessions, the Windows files copied there |
+| `veraPDF` (`ua1`, `3b`, `3u`, `3a`) | scripted in the Linux CI job (`ua1` on the tagged demos, `3u` on `zugferd_demo`, with Mustang: `docs/CI.md`); by hand on macOS since 2026-09-22 for the check sessions, the Windows and Linux files copied there |
 
 **PAC caveat.** The traffic-light status is not enough: a flat tree of
 individually valid `Table`/`TR`/`TD` elements passes while the nesting is
@@ -1733,7 +1733,7 @@ a symbolic face.
 
 Related: `TestSubsetAcceptsCff` checks that FontSub refuses the CFF test
 face (Test CJK) on Windows, so the whole face is embedded (golden case
-`cjk_subset`); a real CFF system face is untested - Windows 11 ships none.
+`cjk_subset`); a CFF system face on Windows is untested.
 The CFF series of R-28 tests the CFF programs, the PDF/A-1 refusal of a
 name-keyed face and the routing with a synthetic face (`test_pdf_cff`, not
 tagged); veraPDF and PAC on real CFF output (macOS) are still to run.

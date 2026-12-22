@@ -71,7 +71,7 @@ subsetting). See the README, "Runtime dependencies".
 | `Doc.CreateOrGetImage(Bitmap, DrawAt, ClipRc)` | `CreateOrGetBitmapImage(Doc, Bitmap, DrawAt, ClipRc)` of `mormot.pdf.canvas`; `Doc.CreateOrGetImage` takes a `TPdfImagePixels` now |
 | `TPdfImage.Create(Doc, Graphic, DontAddToFXref)` | `CreateGraphicImage(Doc, Graphic, DontAddToFXref)` of `mormot.pdf.canvas`; without the VCL/LCL `TPdfImage.CreatePixels`, `CreateJpeg` or `CreateJpegDirect` |
 | an empty `TGraphic` | raises `EPdfInvalidValue` |
-| `FileFormat := pdf20`, `GeneratePdf20File := true` | not supported: `TPdfFileFormat` ends at `pdf17` and there is no `GeneratePdf20File`; AES-256 writes PDF 1.7 with the Adobe extension level 8, as in the trunk |
+| `GeneratePdf20File := true` | not supported: `TPdfFileFormat` ends at `pdf17` and there is no `GeneratePdf20File`; AES-256 writes PDF 1.7 with the Adobe extension level 8, as the trunk does without `GeneratePdf20File` |
 
 Unchanged, but Windows only: the `TLogFontW` constructor of
 `TPdfFontTrueType` (beside a portable `TFontRequest` one) and

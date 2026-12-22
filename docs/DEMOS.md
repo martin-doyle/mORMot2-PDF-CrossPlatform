@@ -871,4 +871,4 @@ bin\d7\layer1_demo\layer1_demo.exe
 | 5 chinese_demo | `TPdfDocumentVcl` | pixels, Y=0 top | mORMot2 + LCL + CJK font |
 | 6 rtl_demo | `TPdfDocumentVcl` | pixels, Y=0 top | mORMot2 + LCL + Arabic font + HarfBuzz (Linux/macOS) |
 | 7 zugferd_demo | `TGDIPages` | 1/100mm, Y=0 top | mORMot2 + LCL |
-| 8 layer1_demo | `TPdfDocument` | PDF points, Y=0 bottom | mORMot2 only (no LCL or VCL) |
+| 8 layer1_demo | `TPdfDocument` | PDF points, Y=0 bottom | mORMot2 only (no LCL or VCL; FreeType at run time on Linux/macOS) |
