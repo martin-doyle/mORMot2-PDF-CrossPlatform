@@ -83,6 +83,7 @@ type
     procedure TestExportClosesOpenList;
     /// a table header row that does not fit moves to the next page
     procedure TestTableHeaderPageBreak;
+    /// the row stripes keep their phase across a page break
     procedure TestTableBandingAcrossPageBreak;
     /// an outline destination uses the bottom margin of its own page
     procedure TestOutlinePerPageMargin;

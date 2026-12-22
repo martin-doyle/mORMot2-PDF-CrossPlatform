@@ -380,7 +380,9 @@ libraries fails every case with that cause instead of comparing, and a
 recording with other libraries, or into an older baseline without the
 note, is refused - delete the folder first. Record on the commit
 before a change, then run on the
-change: a difference names the object, the byte and the line of each side,
+change: a difference names the object - a changed one, like the text
+outside the objects, with the byte in the first file and the line of each
+side -
 and the new file is kept as `<case>.actual.pdf`. Compared after inflating the
 streams and blanking `/ID`, subset tags, dates, `/Length` and offsets
 (`pdf_inspect.NormalizePdf`, also used by `pdfcheck`). The golden files stay

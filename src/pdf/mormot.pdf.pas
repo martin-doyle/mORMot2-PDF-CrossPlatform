@@ -6191,8 +6191,8 @@ begin
       ansi := WideCharToWinAnsi(cardinal(PW^));
       if ansi = 160 then
         ansi := 32;
-      // a space ends the run: WinAnsi 32, where Tw applies - a glyph string
-      // of its own for a symbol face; in the run for Type0Only, or if missing
+      // a space ends the run: WinAnsi 32, where Tw applies - it starts a new
+      // glyph string for a symbol face; in the run for Type0Only, or if missing
     until (ansi = 0) or
           ((ansi > 0) and
            not type0only and

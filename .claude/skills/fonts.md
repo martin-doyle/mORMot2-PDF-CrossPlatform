@@ -190,8 +190,8 @@ and the rejections on tables built in code.
   face only: a glyf face keeps its plain `<...> Tj` - a space between its
   glyphs leaves the string and is drawn as WinAnsi code 32, where `Tw`
   applies (`TestGlyfSpaceLeavesGlyphRun`), unless the face misses the
-  space; the spaces of a symbol font, each in a glyph string of its own,
-  get no adjustment.
+  space; in a symbol font a space starts a new glyph string, with the
+  characters after it that have no WinAnsi code, and gets no adjustment.
   Spaces inside a shaped run and `ShowGlyph` get no adjustment
   (open: HarfBuzz gives clusters, Uniscribe not)
 - **q/Q:** `GSave` keeps the page's font, size, word and character
