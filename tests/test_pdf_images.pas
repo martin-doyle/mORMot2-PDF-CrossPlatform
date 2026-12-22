@@ -115,6 +115,9 @@ type
     procedure MetaFileSetPixelWidth0Pen;
     /// a metafile rendered with a negative scale writes a positive line width
     procedure MetaFileNegativeScalePen;
+    /// ExtTextOut with ETO_PDY: its dx holds x,y pairs, the x advances alone
+    // place the glyphs and give the text's width
+    procedure MetaFileTextPdy;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1641,7 +1644,8 @@ end;
 // the metafile rendered into one page, the PDF normalized and inflated
 function RenderedEmf(Mf: TMetaFile; PxX: integer = 0; PxY: integer = 0;
   TextClipping: TPdfCanvasRenderMetaFileTextClipping = tcAlwaysClip;
-  ScaleX: single = 1; ScaleY: single = 1): RawUtf8;
+  ScaleX: single = 1; ScaleY: single = 1;
+  Positioning: TPdfCanvasRenderMetaFileTextPositioning = tpSetTextJustification): RawUtf8;
 var
   doc: TPdfDocumentGdi;
   ms: TMemoryStream;
@@ -1659,7 +1663,7 @@ begin
     TPdfDocumentGdiAccess(doc).fPrinterPxPerInch.Y := PxY;
     doc.AddPage;
     RenderMetaFile(doc.Canvas, Mf, ScaleX, ScaleY, 0, 0,
-      tpSetTextJustification, 99, 101, TextClipping);
+      Positioning, 99, 101, TextClipping);
     doc.SaveToStream(ms, GOLDEN_DATE);
     FastSetRawByteString(pdf, ms.Memory, ms.Size);
   finally
@@ -2938,6 +2942,80 @@ begin
       negative := true;
   end;
   Check(not negative, 'no negative w');
+end;
+
+// 'ABC' by ExtTextOutW at (10,10) with the advances Dx - x,y pairs with
+// ETO_PDY - rendered with Positioning
+function PdyEmf(const Dx: array of integer; Options: cardinal;
+  Positioning: TPdfCanvasRenderMetaFileTextPositioning): RawUtf8;
+const
+  ABC: array[0..2] of WideChar = ('A', 'B', 'C');
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SetBkMode(mc.Handle, TRANSPARENT);
+      ExtTextOutW(mc.Handle, 10, 10, Options, nil, @ABC, 3, @Dx[0]);
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf, 0, 0, tcNeverClip, 1, 1, Positioning);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileTextPdy;
+const
+  PDY = $2000; // ETO_PDY
+var
+  txt, ref, line: RawUtf8;
+  p: PUtf8Char;
+  xs: array of double;
+begin
+  // exact positions: the x advances step the glyphs, 20 px = 15 pt each
+  txt := PdyEmf([20, 0, 20, 0, 20, 0], PDY, tpExactTextCharacterPositining);
+  Check(txt <> '', 'rendered');
+  p := pointer(txt);
+  while p <> nil do
+  begin
+    line := GetNextLine(p, p);
+    if (length(line) > 3) and
+       (copy(line, length(line) - 2, 3) = ' Td') then
+    begin
+      SetLength(xs, length(xs) + 1);
+      xs[high(xs)] := GetExtended(pointer(GetCsvItem(pointer(line), 0, ' ')));
+    end;
+  end;
+  CheckEqual(length(xs), 3, 'one Td per glyph');
+  if length(xs) = 3 then
+  begin
+    CheckSame(xs[1] - xs[0], 15, 0.01, 'the second glyph');
+    CheckSame(xs[2] - xs[0], 30, 0.01, 'the third glyph');
+  end
+  else
+  begin
+    Check(false, 'the second glyph');
+    Check(false, 'the third glyph');
+  end;
+  // the text's width from the x advances: the scaling of the same advances
+  // without ETO_PDY, whatever the y advances
+  // (the first Tz: the last one sets 100 back)
+  ref := PdyEmf([20, 20, 20], 0, tpSetTextJustification);
+  Check((OperandsBefore(ref, ' Tz', ' Tz') <> '') and
+        (OperandsBefore(ref, ' Tz', ' Tz') <> '100'), 'a scaling to compare');
+  txt := PdyEmf([20, 30, 20, 0, 20, 0], PDY, tpSetTextJustification);
+  CheckEqual(OperandsBefore(txt, ' Tz', ' Tz'),
+    OperandsBefore(ref, ' Tz', ' Tz'), 'the horizontal scaling');
+  txt := PdyEmf([20, 30, 20, 0, 20, 0], PDY, tpExactTextCharacterPositining);
+  CheckEqual(OperandsBefore(txt, ' Tz', ' Tz'),
+    OperandsBefore(ref, ' Tz', ' Tz'), 'exact positions given up');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
@@ -5360,6 +5438,14 @@ var
   i: integer;
 begin
   for i := 1 to 4 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileTextPdy;
+var
+  i: integer;
+begin
+  for i := 1 to 7 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

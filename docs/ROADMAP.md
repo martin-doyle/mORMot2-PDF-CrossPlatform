@@ -758,6 +758,13 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed (EMF):** text written by `ExtTextOut` with `ETO_PDY`, whose
+  advances are x,y pairs, was measured and placed as if every value were an
+  x advance: shifted, scaled or stretched. The x advances alone give its
+  width now, and with `tpExactTextCharacterPositining` the position of each
+  character (a run of glyph indices is placed as a whole, as before); with
+  a y advance other than 0 the text is drawn on one line, as with
+  `tpSetTextJustification`
 - **Fixed (EMF):** `RenderMetaFile` with a negative `ScaleX` wrote a
   negative line width (`-1.5 w`), which ISO 32000-1 does not allow; the
   width is taken from the size of the scale now

@@ -2240,6 +2240,7 @@ type
   end;
 
 const
+  ETO_PDY = $2000; // ExtTextOut: dx holds an x,y pair per glyph
   STOCKBRUSHCOLOR: array[WHITE_BRUSH..BLACK_BRUSH] of integer = (
     clWhite, $AAAAAA, $808080, $666666, clBlack);
   STOCKPENCOLOR: array[WHITE_PEN..BLACK_PEN] of integer = (
@@ -4265,13 +4266,14 @@ begin
   fStrokeColor := Value;
 end;
 
-function DXTextWidth(DX: PIntegerArray; n: PtrInt): integer;
+// the sum of the n x advances of DX, every Stride integers (2 with ETO_PDY)
+function DXTextWidth(DX: PIntegerArray; n, Stride: PtrInt): integer;
 var
   i: PtrInt;
 begin
   result := 0;
   for i := 0 to n - 1 do
-    inc(result, DX^[i]);
+    inc(result, DX^[i * Stride]);
 end;
 
 procedure TPdfEnum.TextOut(var R: TEMRExtTextOut);
@@ -4280,11 +4282,12 @@ var
   cur: cardinal;
   ws, ss, xs, ys, ww, mw, w, h, hscale: single;
   a, acos, asin, fscaleX, fscaleY: single;
-  dx: PIntegerArray; // not handled during drawing yet
+  dx: PIntegerArray; // the record's advances, nil when not used
   posi: TPoint;
   tmp: array of WideChar; // R.emrtext is not #0 terminated -> use tmp[]
   hasdx, clipped, isopaque, inpath: boolean;
   n: integer; // the WideChars of tmp, or the glyphs
+  stride: integer; // the integers per glyph in dx: 2 with ETO_PDY
   cp: cardinal;
   tmp2: array[0..1] of WideChar;
   clip: TPdfBox;
@@ -4471,8 +4474,12 @@ begin
     end;
     // an A record has one dx per byte: they fit the WideChars of a single-byte
     // code page only
+    stride := 1;
+    if R.emrtext.fOptions and ETO_PDY <> 0 then
+      stride := 2; // x,y pairs
     hasdx := (R.emrtext.offDx > 0) and
-             (cardinal(n) = R.emrtext.nChars);
+             (cardinal(n) = R.emrtext.nChars) and
+             (R.emrtext.offDx + cardinal(n * stride) * 4 <= R.emr.nSize);
     {$ifdef USE_UNISCRIBE}
     if fCanvas.fDoc.UseUniScribe then
       hasdx := hasdx and (R.emrtext.fOptions and ETO_GLYPH_INDEX <> 0);
@@ -4480,9 +4487,19 @@ begin
     if hasdx then
     begin
       dx := pointer(PtrUInt(@R) + R.emrtext.offDx);
-      w := DXTextWidth(dx, n);
+      w := DXTextWidth(dx, n, stride);
       if w < trunc((R.rclBounds.Right - R.rclBounds.Left) / fCanvas.fFactorX) then
         dx := nil; // offDX=0 or within box
+      // the y advances are not drawn: one line, positioned as a whole
+      if (dx <> nil) and
+         (stride = 2) and
+         (po = tpExactTextCharacterPositining) then
+        for i := 0 to n - 1 do
+          if dx^[i * 2 + 1] <> 0 then
+          begin
+            po := tpSetTextJustification;
+            break;
+          end;
     end
     else
       dx := nil;
@@ -4708,7 +4725,7 @@ begin
         fCanvas.ShowText(@tmp2, false);
         if integer(cur) = n - 1 then
           break;
-        xs := xs + dx^[cur];
+        xs := xs + dx^[integer(cur) * stride];
         fCanvas.EndText;
         fCanvas.BeginText;
         fCanvas.MoveTextPoint(fCanvas.S2X(xs), fCanvas.S2Y(ys));
