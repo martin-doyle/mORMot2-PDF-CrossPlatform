@@ -3054,7 +3054,13 @@ type
     /// true if the face has no (3,1) and no (3,0) cmap: a simple TrueType
     // font cannot reach its glyphs (ISO 32000-1 9.6.6.4)
     NoSimpleCmap: boolean;
+    /// the glyphs of the face: a cmap entry at or past it is no glyph
+    // - maxp.numGlyphs; 0 if unknown (CreateCmap of a face without maxp):
+    // no bound
+    NumGlyphs: integer;
   protected
+    // the glyph of aCode in the cmap read, not bound by NumGlyphs
+    function CmapGlyph(aCode: cardinal): integer;
     // read the cmap of aFace: true with fmt4 and its arrays set, or Groups
     function LoadCmap(const aFace: IFontFace): boolean;
     // read the format 12 cmap of aFace into Groups: (3,10), (0,4), another (0,x)
@@ -6881,11 +6887,33 @@ begin
     result := PWord(p)^;
 end;
 
+// maxp.numGlyphs of aFace, 0 if it has no maxp
+function FaceNumGlyphs(const aFace: IFontFace): integer;
+const
+  TAG_MAXP = ord('m') + ord('a') shl 8 + ord('x') shl 16 + ord('p') shl 24;
+var
+  size: cardinal;
+  maxp: RawByteString;
+begin
+  result := 0;
+  if aFace = nil then
+    exit;
+  size := aFace.GetFontData(TAG_MAXP, 0, nil, 0);
+  if (size = FONT_DATA_ERROR) or
+     (size < 6) or
+     (size > 1024) then // 6 bytes for version 0.5, 32 for 1.0
+    exit;
+  SetLength(maxp, size);
+  if aFace.GetFontData(TAG_MAXP, 0, pointer(maxp), size) <> FONT_DATA_ERROR then
+    result := ord(maxp[5]) shl 8 + ord(maxp[6]);
+end;
+
 constructor TPdfTtf.CreateCmap(const aFace: IFontFace);
 begin
   inherited Create;
   if not LoadCmap(aFace) then
     fmt4 := nil;
+  NumGlyphs := FaceNumGlyphs(aFace);
 end;
 
 function TPdfTtf.HasCmap: boolean;
@@ -6927,6 +6955,14 @@ begin
 end;
 
 function TPdfTtf.GlyphOf(aCode: cardinal): integer;
+begin
+  result := CmapGlyph(aCode);
+  if (NumGlyphs > 0) and
+     (result >= NumGlyphs) then
+    result := 0; // no outline: missing, as TPdfTtf.Create reads it
+end;
+
+function TPdfTtf.CmapGlyph(aCode: cardinal): integer;
 var
   i, n, ndx, lo, hi: PtrInt;
 begin
@@ -7002,6 +7038,11 @@ begin
   hhea := GetTtfData(aUnicodeTtf.fFace, 'hhea', fhhea);
   if hhea = nil then
     exit;
+  // a cmap entry past the glyphs of the face has no outline: glyph 0, so
+  // the fallback font or the PDF/A refusal takes it, never .notdef drawn
+  NumGlyphs := FaceNumGlyphs(aUnicodeTtf.fFace);
+  if NumGlyphs = 0 then
+    exit;
   // fill aUnicodeTtf.fUsedWide[] and aUnicodeTtf.fUsedWideChar data
   if fmt4 = nil then
   begin
@@ -7016,8 +7057,10 @@ begin
       for code := Groups[i].FirstCode to Groups[i].LastCode do
       begin
         aUnicodeTtf.fUsedWideChar.Values[ndx] := code;
-        aUnicodeTtf.fUsedWide[ndx].Glyph :=
-          Groups[i].FirstGlyph + code - Groups[i].FirstCode;
+        glyph := Groups[i].FirstGlyph + code - Groups[i].FirstCode;
+        if glyph >= NumGlyphs then
+          glyph := 0;
+        aUnicodeTtf.fUsedWide[ndx].Glyph := glyph;
         inc(ndx);
       end;
   end
@@ -7040,13 +7083,15 @@ begin
         // idRangeOffset, not offs: that sum is 0 for a segment whose codes
         // index glyphIndexArray directly
         if idRangeOffset[i] = 0 then
-          glyph := code + delta
+          glyph := (code + delta) and $ffff
         else
         begin
           glyph := GlyphIndex(offs + code);
           if glyph <> 0 then
-            inc(glyph, delta);
+            glyph := (glyph + delta) and $ffff;
         end;
+        if glyph >= NumGlyphs then
+          glyph := 0;
         aUnicodeTtf.fUsedWide[ndx].Glyph := glyph;
         inc(ndx);
       end;

@@ -83,6 +83,8 @@ type
     /// format 4 segments out of order or overlapping: no cmap, as for
     // format 12 - the drawn codes are searched in order
     procedure Format4CmapOrder;
+    /// a cmap glyph at or past maxp.numGlyphs: missing, not drawn
+    procedure CmapGlyphPastFace;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -2076,8 +2078,9 @@ begin
     Card16(n * 2 - range) + ends + Card16(0) + starts + deltas + ranges + ids;
 end;
 
-// a face of FakeFace's tables with Cmap as its 'cmap'
-function FakeFaceOfCmap(const Cmap: RawByteString): IFontFace;
+// a face of FakeFace's tables with Cmap as its 'cmap', maxp of Glyphs
+function FakeFaceOfCmap(const Cmap: RawByteString;
+  Glyphs: integer = FAKE_GLYPHS): IFontFace;
 var
   fake: TFakeFace;
 begin
@@ -2087,7 +2090,7 @@ begin
   fake.AddTable('head', FakeHead);
   fake.AddTable('hhea', FakeHhea);
   fake.AddTable('hmtx', FakeHmtx);
-  fake.AddTable('maxp', FakeMaxp);
+  fake.AddTable('maxp', FakeMaxp(Glyphs));
   fake.Seal(#0#1#0#0);
 end;
 
@@ -2713,6 +2716,47 @@ begin
     $ffff, $ffff, 1, 0]), 'overlapping');
   Check(not Read([$100, $101, 4 - $100, 0, $101, $101, 6 - $101, 0,
     $ffff, $ffff, 1, 0]), 'the same end twice');
+end;
+
+procedure TPdfCffTests.CmapGlyphPastFace;
+const
+  // U+0100 U+0101: out of WinAnsi, so through the Unicode font of the face
+  TWO_CHARS: RawUtf8 = {$ifdef HASCODEPAGE} #$0100#$0101 {$else} #$C4#$80#$C4#$81 {$endif};
+var
+  ttf: TPdfTtf;
+  cmap: RawByteString;
+  s: RawUtf8;
+  raised: boolean;
+begin
+  // U+0101 maps to glyph 41 of a face of 10 glyphs (maxp): no outline
+  cmap := FakeCmap([$100, $101], [2, 41]);
+  ttf := TPdfTtf.CreateCmap(FakeFaceOfCmap(cmap, 10));
+  try
+    CheckEqual(ttf.GlyphOf($100), 2, 'GlyphOf: within the face');
+    CheckEqual(ttf.GlyphOf($101), 0, 'GlyphOf: past the face');
+  finally
+    ttf.Free;
+  end;
+  s := FakeFacePdf(FakeFaceOfCmap(cmap, 10), TWO_CHARS);
+  Check((PosEx(']41[', s) = 0) and
+        (PosEx('[41[', s) = 0), 'no width for glyph 41');
+  Check(PosEx('<00020029>', s) = 0, 'glyph 41 not drawn');
+  // PDF/A: the fallback font draws it, or the character is refused
+  raised := false;
+  s := '';
+  FakePdfA := pdfa2B;
+  try
+    try
+      s := FakeFacePdf(FakeFaceOfCmap(cmap, 10), TWO_CHARS);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+  finally
+    FakePdfA := pdfaNone;
+  end;
+  Check(raised or
+        (PosEx('<00020029>', s) = 0), 'PDF/A: glyph 41 not drawn');
 end;
 
 end.

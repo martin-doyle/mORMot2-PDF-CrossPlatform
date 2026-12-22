@@ -449,6 +449,12 @@ or a code segment starting at or below it) make the format 4 table unread,
 as format 12 (`Format4CmapOrder`): the drawn codes are found by a binary
 search of `fUsedWideChar`, which needs them in order.
 
+A cmap glyph at or past `maxp.numGlyphs` is glyph 0, missing
+(`CmapGlyphPastFace`): in `TPdfTtf.Create` and in `GlyphOf`
+(`TPdfTtf.NumGlyphs`), so the fallback font or the PDF/A refusal takes the
+character, never a CID the program lacks. `Create` reads no cmap from a face
+without `maxp`; `CreateCmap` then bounds nothing.
+
 ### Odd subtable offsets
 
 `GetTtfData` byte-swaps the table as 16-bit words, so a subtable at an **odd**

@@ -762,6 +762,9 @@ v0.10.0 (2026-09-30).
   it stood: the binary search of the drawn codes missed characters the
   face maps, drawing them as `.notdef`; such a table is no cmap now, as a
   format 12 one out of order
+- **Fixed:** a cmap glyph past `maxp.numGlyphs` was drawn and measured as
+  a glyph of the face; it is missing now, drawn by the fallback font or
+  refused under PDF/A
 - **Fixed:** saving a tagged document took time quadratic in its size: the
   `/ParentTree` searched every struct element for each marked-content slot,
   and each array of the struct tree searched itself before every append.
