@@ -426,6 +426,7 @@ var
   a, b, err, diff, t, u: RawUtf8;
   z: RawByteString;
   oa, ob: TPdfObjectSpans;
+  i, n, k: integer;
 
   function Compare(const PdfA, PdfB: RawUtf8): boolean;
   begin
@@ -481,6 +482,20 @@ begin
   Check(not Compare(MiniPdf([1, 1], ['(x)', '(y)']),
                     MiniPdf([1, 1], ['(x)', '(z)'])), 'redefined');
   Check(diff <> '', 'the second definition named');
+  // a trailer difference is reported at its byte and line in the
+  // normalized text, not in the text left after removing the objects
+  t := MiniPdf([1, 2], ['(x)', '(y)']);
+  u := StringReplaceAll(t, '/Size 3>>', '/Size 3/Info 1 0 R>>');
+  Check(not Compare(t, u), 'trailer');
+  i := PosEx('/Size 3>>', a) + 7;
+  Check(PosEx('outside the objects, byte ' + Int32ToUtf8(i) + #10, diff) > 0,
+    'the byte of the normalized file');
+  n := 1;
+  for k := 1 to i - 1 do
+    if a[k] = #10 then
+      inc(n);
+  Check(PosEx('a, line ' + Int32ToUtf8(n) + ': <</Size 3>>', diff) > 0,
+    'the line of the normalized file');
   // JPEG data is kept as it is - in an image, nowhere else
   NormalizePdf(MiniPdf([1], ['<</Subtype/Image/Filter/DCTDecode/Length 3>>' +
     #10'stream'#10'abc'#10'endstream']), err);

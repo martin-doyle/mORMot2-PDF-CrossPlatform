@@ -42,8 +42,9 @@ function NormalizePdf(const Pdf: RawByteString; out Error: RawUtf8;
 
 /// compare two normalized files: true when equal, otherwise Diff names each
 // differing, added or removed object (up to ten), paired by number, with the
-// byte of its first difference and the line of each side, and the text
-// outside the objects - so that one expected difference hides no other
+// byte of its first difference in a and the line of each side, and the
+// text outside the objects the same way - counted in a and b as they are -
+// so that one expected difference hides no other
 function ComparePdfText(const a, b: RawUtf8; const ObjA, ObjB: TPdfObjectSpans;
   out Diff: RawUtf8): boolean;
 
@@ -274,8 +275,10 @@ begin
     result := -1;
 end;
 
-// the text outside the objects: header, xref, trailer
-function OutsideSpans(const s: RawUtf8; const Spans: TPdfObjectSpans): RawUtf8;
+// the text outside the objects: header, xref, trailer; Map gives the
+// position in s of each of its bytes, for a report in the normalized file
+function OutsideSpans(const s: RawUtf8; const Spans: TPdfObjectSpans;
+  out Map: TIntegerDynArray): RawUtf8;
 var
   k, i, n: integer;
   inside: TBooleanDynArray;
@@ -285,14 +288,18 @@ begin
     for i := Spans[k].Start to Spans[k].Stop - 1 do
       inside[i] := true;
   SetLength(result, length(s));
+  SetLength(Map, length(s) + 2);
   n := 0;
   for i := 1 to length(s) do
     if not inside[i] then
     begin
       inc(n);
       result[n] := s[i];
+      Map[n] := i;
     end;
   SetLength(result, n);
+  Map[n + 1] := length(s) + 1; // the end: where a shorter side stops
+  SetLength(Map, n + 2);
 end;
 
 function ComparePdfText(const a, b: RawUtf8; const ObjA, ObjB: TPdfObjectSpans;
@@ -302,6 +309,7 @@ const
 var
   k, m, count: integer;
   oa, ob: RawUtf8;
+  MapA, MapB: TIntegerDynArray;
 
   procedure Report(const Text: RawUtf8);
   begin
@@ -353,11 +361,18 @@ begin
       Report(DiffAt(a, b, ObjA[k].Start, ObjA[k].Stop, ObjB[m].Start,
         ObjB[m].Stop, Name(ObjA[k])));
   end;
-  oa := OutsideSpans(a, ObjA);
-  ob := OutsideSpans(b, ObjB);
+  oa := OutsideSpans(a, ObjA, MapA);
+  ob := OutsideSpans(b, ObjB, MapB);
   if oa <> ob then
-    Report(DiffAt(oa, ob, 1, length(oa) + 1, 1, length(ob) + 1,
+  begin
+    m := 1;
+    while (m <= length(oa)) and
+          (m <= length(ob)) and
+          (oa[m] = ob[m]) do
+      inc(m);
+    Report(DiffAt(a, b, MapA[m], MapA[m], MapB[m], MapB[m],
       'outside the objects'));
+  end;
   // the same objects and the same text around them, in another order
   if count = 0 then
     Report(DiffAt(a, b, 1, length(a) + 1, 1, length(b) + 1,

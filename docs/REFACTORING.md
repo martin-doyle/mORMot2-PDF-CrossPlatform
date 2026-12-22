@@ -181,8 +181,9 @@ checked against that record:
    - one report of a difference: `ComparePdfText` shows up to ten
      differences across the objects (members of object streams included) and
      the text outside them, the rest counted - an added or removed object by
-     number and generation, a changed one with the byte and the line of each
-     side - for the golden files and `pdfcheck` alike
+     number and generation, a changed one, and the text outside them, with
+     the byte in the first file and the line of each side, counted in the
+     normalized files - for the golden files and `pdfcheck` alike
 
    **Checked** on Windows (FPC Win64, Delphi 7, Delphi 2010): `test_runner`
    279/279 without a baseline, while recording and comparing; a changed
