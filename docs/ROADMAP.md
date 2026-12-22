@@ -717,6 +717,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** the TCanvas bridge stroked a shape with `Pen.Style = psClear`
   when the brush was `bsClear`, and drew a `Polyline` under `psClear`; it
   draws nothing then, as `LineTo` already did
+- **Fixed:** `tests\build_delphi7.bat` stopped on a fresh clone at the
+  `{$R *.res}` of five demos - the file lazbuild makes, not versioned. It
+  and `build_delphi2010.bat` compile an empty resource file in its place now
+  when the project folder has none
 - **Fixed:** a `TTableLayout` background left at 0 filled its cells black
   under the black cell text (header, data rows, a footer setting only some
   `Footer*` fields), and `BeginTable(ColWidths, ColAligns)` kept the layout

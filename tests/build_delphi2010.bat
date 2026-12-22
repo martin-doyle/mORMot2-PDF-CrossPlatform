@@ -71,6 +71,17 @@ if errorlevel 1 (
   echo cannot copy "%~f1" to "%OUT%"
   exit /b 2
 )
+rem a demo's {$R *.res} names the file lazbuild makes, which is not versioned:
+rem without a Lazarus build an empty resource file stands in for it
+if exist "%OUT%\%PRJ%.res" del /q "%OUT%\%PRJ%.res"
+if not exist "%PRJDIR%\%PRJ%.res" (
+  type nul > "%OUT%\%PRJ%.rc"
+  "%DELPHI2010%\bin\brcc32.exe" -fo"%OUT%\%PRJ%.res" "%OUT%\%PRJ%.rc" >nul
+  if errorlevel 1 (
+    echo cannot make an empty "%OUT%\%PRJ%.res"
+    exit /b 2
+  )
+)
 
 set "M=%MORMOT2%\src"
 set "UNITS=%PRJDIR%;%ROOT%\src\pdf;%M%\ui"
