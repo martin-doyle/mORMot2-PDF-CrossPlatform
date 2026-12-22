@@ -2178,9 +2178,11 @@ type
   end;
 
   /// the text state of a page TPdfCanvas.GSave keeps, as q saves it
+  // - with the line width, which widens a Figure's /BBox
   TPdfTextStateSaved = record
     Font: TPdfFont;
     FontSize, WordSpace, CharSpace, HorizontalScaling, Leading: single;
+    LineWidth: single;
     FontReselect: boolean;
   end;
   TPdfTextStateSavedDynArray = array of TPdfTextStateSaved;
@@ -12641,6 +12643,7 @@ begin
     ts^.CharSpace := fPage.fCharSpace;
     ts^.HorizontalScaling := fPage.fHorizontalScaling;
     ts^.Leading := fPage.fLeading;
+    ts^.LineWidth := fLineWidth;
     ts^.FontReselect := fFontReselect;
   end;
   inc(fGStateDepth);
@@ -12673,6 +12676,7 @@ begin
         fPage.fCharSpace := ts^.CharSpace;
         fPage.fHorizontalScaling := ts^.HorizontalScaling;
         fPage.fLeading := ts^.Leading;
+        fLineWidth := ts^.LineWidth; // as Q restores w
       end;
   end;
   if fCTMDepth > fGStateDepth + 1 then

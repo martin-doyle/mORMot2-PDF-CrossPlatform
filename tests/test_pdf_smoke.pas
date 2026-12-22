@@ -107,6 +107,8 @@ type
     /// a Table on one page carries its /BBox layout attribute, one across
     // two pages none (ISO 32000-1 Table 344)
     procedure TestTaggedTableBBox;
+    /// a Figure's /BBox is widened by the line width GRestore brings back
+    procedure TestFigureBBoxAfterGRestore;
     procedure TestTaggedUnicode;
     procedure TestShapingSwitch;
     procedure TestShapedAfterFallback;
@@ -1651,6 +1653,59 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+// the left edge of the /BBox of a Figure that sets Outer, then Inner between
+// GSave and GRestore, and strokes Rectangle(100, 100, 50, 50) after it
+function FigureBBoxLeftAfterGRestore(Outer, Inner: single): double;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  bb, code: integer;
+begin
+  result := -1;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Tagged := true;
+      PDF.AddPage;
+      PDF.Canvas.BeginStructContent(psrFigure, 'Box');
+      PDF.Canvas.SetLineWidth(Outer);
+      PDF.Canvas.GSave;
+      PDF.Canvas.SetLineWidth(Inner);
+      PDF.Canvas.GRestore;
+      PDF.Canvas.Rectangle(100, 100, 50, 50);
+      PDF.Canvas.Stroke;
+      PDF.Canvas.EndStructContent;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  bb := PosEx(RawByteString('/BBox['), s);
+  if bb = 0 then
+    exit;
+  Val(string(copy(s, bb + 6, PosEx(RawByteString(' '), s, bb) - bb - 6)),
+    result, code);
+  if code <> 0 then
+    result := -1;
+end;
+
+procedure TPdfSmokeTests.TestFigureBBoxAfterGRestore;
+var
+  left: double;
+begin
+  // Q brings the outer width back: the box is widened by half of it
+  left := FigureBBoxLeftAfterGRestore(20, 1);
+  CheckSame(left, 90, 0.01, 'a thin inner width');
+  left := FigureBBoxLeftAfterGRestore(1, 20);
+  CheckSame(left, 99.5, 0.01, 'a thick inner width');
 end;
 
 procedure TPdfSmokeTests.TestTaggedTableBBox;
