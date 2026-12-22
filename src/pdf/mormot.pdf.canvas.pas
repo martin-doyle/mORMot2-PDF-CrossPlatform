@@ -127,6 +127,8 @@ type
     procedure SyncBrush;
     /// sync font state to PDF if changed
     procedure SyncFont;
+    /// the image XObject of AGraphic, '' if it draws nothing
+    function GraphicXObject(AGraphic: TGraphic): PdfString;
     /// select the current Font on fMeasurer; false = fall back to the LCL
     function SetupMeasureFace: boolean;
     /// apply the PDF fill+stroke operation based on current brush/pen
@@ -975,72 +977,55 @@ end;
 
 // --- Bitmap drawing ---
 
-procedure TPdfVclCanvas.Draw(X, Y: integer; AGraphic: TGraphic);
+function TPdfVclCanvas.GraphicXObject(AGraphic: TGraphic): PdfString;
 var
   bmp: TBitmap;
-  owned: boolean;
-  xObj: PdfString;
 begin
+  result := '';
   if (AGraphic = nil) or AGraphic.Empty then
     exit;
-  owned := not (AGraphic is TBitmap);
-  if owned then
+  if AGraphic is TBitmap then
   begin
-    bmp := TBitmap.Create;
+    result := CreateOrGetBitmapImage(fPdfDoc, TBitmap(AGraphic));
+    exit;
+  end;
+  bmp := TBitmap.Create;
+  try // freed when the graphic fails to draw on it as well
     bmp.Width := AGraphic.Width;
     bmp.Height := AGraphic.Height;
     bmp.Canvas.Draw(0, 0, AGraphic);
-  end
-  else
-    bmp := TBitmap(AGraphic);
-  try
-    xObj := CreateOrGetBitmapImage(fPdfDoc, bmp);
-    if xObj = '' then
-      exit;
+    result := CreateOrGetBitmapImage(fPdfDoc, bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TPdfVclCanvas.Draw(X, Y: integer; AGraphic: TGraphic);
+var
+  xObj: PdfString;
+begin
+  xObj := GraphicXObject(AGraphic);
+  if xObj <> '' then
     fPdfCanvas.DrawXObject(
       PxToPtX(X),
       PxToPtY(Y + AGraphic.Height), // bottom-left in PDF coords
       AGraphic.Width * fScale.ScaleX,
       AGraphic.Height * fScale.ScaleY,
       xObj);
-  finally
-    if owned then
-      bmp.Free;
-  end;
 end;
 
 procedure TPdfVclCanvas.StretchDraw(const ARect: TRect; AGraphic: TGraphic);
 var
-  bmp: TBitmap;
-  owned: boolean;
   xObj: PdfString;
 begin
-  if (AGraphic = nil) or AGraphic.Empty then
-    exit;
-  owned := not (AGraphic is TBitmap);
-  if owned then
-  begin
-    bmp := TBitmap.Create;
-    bmp.Width := AGraphic.Width;
-    bmp.Height := AGraphic.Height;
-    bmp.Canvas.Draw(0, 0, AGraphic);
-  end
-  else
-    bmp := TBitmap(AGraphic);
-  try
-    xObj := CreateOrGetBitmapImage(fPdfDoc, bmp);
-    if xObj = '' then
-      exit;
+  xObj := GraphicXObject(AGraphic);
+  if xObj <> '' then
     fPdfCanvas.DrawXObject(
       PxToPtX(ARect.Left),
       PxToPtY(ARect.Bottom), // bottom-left in PDF coords
       (ARect.Right - ARect.Left) * fScale.ScaleX,
       (ARect.Bottom - ARect.Top) * fScale.ScaleY,
       xObj);
-  finally
-    if owned then
-      bmp.Free;
-  end;
 end;
 
 // ---------------------------------------------------------------------------

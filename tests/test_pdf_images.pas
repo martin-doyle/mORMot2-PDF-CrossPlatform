@@ -78,6 +78,8 @@ type
     /// a bitmap with a colour key stays lossless under ForceJPEGCompression
     procedure BitmapJpegKey;
     procedure BitmapBridge;
+    /// a graphic that raises in Draw or StretchDraw leaves no bitmap behind
+    procedure BitmapBridgeRaising;
     procedure MetaFileCanvas;
     procedure MetaFileRender;
     procedure MetaFileForm;
@@ -199,6 +201,14 @@ implementation
 type
   // reads the text states GSave keeps
   TPdfCanvasPeek = class(TPdfCanvas);
+
+  {$ifdef PDF_HASVCLCANVAS}
+  // a JPEG that fails to draw, as a damaged one may
+  TRaisingJpeg = class(TJpegImage)
+  protected
+    procedure Draw(ACanvas: TCanvas; const Rect: Types.TRect); override;
+  end;
+  {$endif PDF_HASVCLCANVAS}
 
 function Box(L, B, W, H: single): TPdfBox;
 begin
@@ -1187,6 +1197,74 @@ begin
   Check(HasMatrix(txt, 24, 3, 150, 809), 'Draw: at 200, 40');
   Check(HasMatrix(txt, 96, 24, 30, 728), 'StretchDraw: 128 x 32 px at 40, 120');
   CheckGolden('images_bridge', pdf);
+end;
+
+procedure TRaisingJpeg.Draw(ACanvas: TCanvas; const Rect: Types.TRect);
+begin
+  ESynException.RaiseU('TRaisingJpeg.Draw');
+end;
+
+function HeapUsed: PtrUInt;
+begin
+  {$ifdef FPC}
+  result := GetFPCHeapStatus.CurrHeapUsed;
+  {$else}
+  result := 0; // no measure on every Delphi memory manager: the raise only
+  {$endif FPC}
+end;
+
+procedure TPdfImageGoldenTests.BitmapBridgeRaising;
+var
+  doc: TPdfDocumentVcl;
+  bad: TRaisingJpeg;
+  src: TBitmap;
+  ms: TMemoryStream;
+  r: TRect;
+  i, raised: integer;
+  before: PtrUInt;
+begin
+  src := NewBitmap(pf24bit, 9);
+  ms := TMemoryStream.Create;
+  bad := TRaisingJpeg.Create;
+  doc := TPdfDocumentVcl.Create;
+  try
+    bad.Assign(src);
+    bad.SaveToStream(ms);
+    ms.Position := 0;
+    bad.LoadFromStream(ms); // not empty: the bridge draws it on a bitmap
+    doc.AddPage;
+    r.Left := 0;
+    r.Top := 0;
+    r.Right := 64;
+    r.Bottom := 16;
+    raised := 0;
+    before := 0;
+    for i := 0 to 4 do
+    begin
+      if i = 1 then
+        before := HeapUsed; // after a first run: what the LCL keeps for good
+      try
+        doc.VclCanvas.Draw(10, 10, bad);
+      except
+        on ESynException do
+          inc(raised);
+      end;
+      try
+        doc.VclCanvas.StretchDraw(r, bad);
+      except
+        on ESynException do
+          inc(raised);
+      end;
+    end;
+    CheckEqual(raised, 10, 'the exception reaches the caller');
+    // two bitmaps a run left behind made 4 KB a run here; the rest is noise
+    Check(HeapUsed < before + 1024, 'no bitmap left behind');
+  finally
+    doc.Free;
+    bad.Free;
+    ms.Free;
+    src.Free;
+  end;
 end;
 
 procedure TPdfImageGoldenTests.BitmapJpeg;
