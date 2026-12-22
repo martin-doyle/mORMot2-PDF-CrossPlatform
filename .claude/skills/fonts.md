@@ -451,7 +451,10 @@ search of `fUsedWideChar`, which needs them in order.
 
 A cmap glyph at or past `maxp.numGlyphs` is glyph 0, missing
 (`CmapGlyphPastFace`): in `TPdfTtf.Create` and in `GlyphOf`
-(`TPdfTtf.NumGlyphs`), so the fallback font or the PDF/A refusal takes the
+(`TPdfTtf.NumGlyphs`; for a CID-keyed CFF face the bound is its charstrings
+if fewer, set by `Create` and by `BoundByCff`, which a reader of
+`CreateCmap` calls - `WinAnsiMissing`, `TPdfFaceMetrics` - `CidPastCharStrings`),
+so the fallback font or the PDF/A refusal takes the
 character, never a CID the program lacks. `Create` reads no cmap from a face
 without `maxp`; `CreateCmap` then bounds nothing.
 

@@ -3055,8 +3055,8 @@ type
     // font cannot reach its glyphs (ISO 32000-1 9.6.6.4)
     NoSimpleCmap: boolean;
     /// the glyphs of the face: a cmap entry at or past it is no glyph
-    // - maxp.numGlyphs; 0 if unknown (CreateCmap of a face without maxp):
-    // no bound
+    // - maxp.numGlyphs, fewer for a CID-keyed CFF with fewer charstrings;
+    // 0 if unknown (CreateCmap of a face without maxp): no bound
     NumGlyphs: integer;
   protected
     // the glyph of aCode in the cmap read, not bound by NumGlyphs
@@ -3077,6 +3077,9 @@ type
     constructor CreateCmap(const aFace: IFontFace);
     /// the glyph a code point has in the cmap read, 0 if none
     function GlyphOf(aCode: cardinal): integer;
+    /// lower NumGlyphs to the charstrings of a CID-keyed CFF face: GlyphCode
+    // writes a glyph past them as CID 0
+    procedure BoundByCff(const Info: TPdfCffInfo);
     /// true if a cmap was read: format 4 or the BMP part of format 12
     function HasCmap: boolean;
   end;
@@ -6962,6 +6965,14 @@ begin
     result := 0; // no outline: missing, as TPdfTtf.Create reads it
 end;
 
+procedure TPdfTtf.BoundByCff(const Info: TPdfCffInfo);
+begin
+  if (Info.Kind = pcCidKeyed) and
+     ((NumGlyphs = 0) or
+      (length(Info.Cid) < NumGlyphs)) then
+    NumGlyphs := length(Info.Cid);
+end;
+
 function TPdfTtf.CmapGlyph(aCode: cardinal): integer;
 var
   i, n, ndx, lo, hi: PtrInt;
@@ -7038,11 +7049,14 @@ begin
   hhea := GetTtfData(aUnicodeTtf.fFace, 'hhea', fhhea);
   if hhea = nil then
     exit;
-  // a cmap entry past the glyphs of the face has no outline: glyph 0, so
-  // the fallback font or the PDF/A refusal takes it, never .notdef drawn
+  // a cmap entry past the glyphs of the face - or past the charstrings of a
+  // CID-keyed CFF, which GlyphCode writes as CID 0 - has no outline: glyph 0,
+  // so the fallback font or the PDF/A refusal takes it, never .notdef drawn
   NumGlyphs := FaceNumGlyphs(aUnicodeTtf.fFace);
   if NumGlyphs = 0 then
     exit;
+  if aUnicodeTtf.GetCff = pcCidKeyed then
+    BoundByCff(aUnicodeTtf.WinAnsiFont.fCff);
   // fill aUnicodeTtf.fUsedWide[] and aUnicodeTtf.fUsedWideChar data
   if fmt4 = nil then
   begin
@@ -8748,6 +8762,8 @@ begin
     fWinAnsiMissingRead := true;
     ttf := TPdfTtf.CreateCmap(fFace);
     try
+      if GetCff = pcCidKeyed then
+        ttf.BoundByCff(WinAnsiFont.fCff); // as TPdfTtf.Create reads the cmap
       if ttf.HasCmap and // an unreadable cmap: no check
          not ttf.Symbol then
         for c := #32 to #255 do
@@ -12136,6 +12152,7 @@ end;
 function TPdfFaceMetrics.GlyphWidth(aCode: Ucs4CodePoint): integer;
 var
   glyph, adv: integer;
+  cff: TPdfCffInfo;
 begin
   // TPdfCanvas.TextOutW writes '?' for a code point outside WinAnsi in a
   // base-14 font, and draws each
@@ -12158,7 +12175,9 @@ begin
     fCmap := TPdfTtf.CreateCmap(fFace);
     // a symbol face too: TextOutW looks up U+F0xx in its (3,0) cmap
     if not fCmap.HasCmap then
-      FreeAndNil(fCmap);
+      FreeAndNil(fCmap)
+    else if PdfFaceCffInfo(fFace, cff) = pcCidKeyed then
+      fCmap.BoundByCff(cff); // as TPdfTtf.Create reads the cmap
   end;
   if fCmap = nil then
     glyph := 0

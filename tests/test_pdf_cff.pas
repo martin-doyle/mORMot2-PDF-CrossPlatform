@@ -85,6 +85,9 @@ type
     procedure Format4CmapOrder;
     /// a cmap glyph at or past maxp.numGlyphs: missing, not drawn
     procedure CmapGlyphPastFace;
+    /// a CID-keyed face with fewer charstrings than glyphs: a cmap glyph
+    // past them is missing, not drawn as CID 0
+    procedure CidPastCharStrings;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -2757,6 +2760,57 @@ begin
   end;
   Check(raised or
         (PosEx('<00020029>', s) = 0), 'PDF/A: glyph 41 not drawn');
+end;
+
+procedure TPdfCffTests.CidPastCharStrings;
+const
+  // U+0104 (glyph 41, past the 8 charstrings), U+0100 (glyph 7), U+1E9E
+  // (not in the cmap)
+  PAST: RawUtf8 = {$ifdef HASCODEPAGE} #$0104 {$else} #$C4#$84 {$endif};
+  WITHIN: RawUtf8 = {$ifdef HASCODEPAGE} #$0100 {$else} #$C4#$80 {$endif};
+  ABSENT: RawUtf8 = {$ifdef HASCODEPAGE} #$1E9E {$else} #$E1#$BA#$9E {$endif};
+var
+  s: RawUtf8;
+  raised: boolean;
+  previous: IFontProvider;
+  metrics: TPdfFaceMetrics;
+begin
+  // measured as drawn: U+0104 as a character the face lacks
+  previous := SwapInFakeFace(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+    CffTable(true, 8, FakeCidCharset(141, 8))));
+  try
+    metrics := TPdfFaceMetrics.Create(FAKE_FACE, false, false, false);
+    try
+      CheckEqual(metrics.TextWidth(PAST), metrics.TextWidth(ABSENT),
+        'measured as a missing character');
+      Check(metrics.TextWidth(WITHIN) <> metrics.TextWidth(ABSENT),
+        'a glyph within the charstrings measured');
+    finally
+      metrics.Free;
+    end;
+  finally
+    FontProvider := previous;
+  end;
+  // ALIAS_GLYPHS maps U+0104 to glyph 41, the CFF has 8 charstrings: its
+  // CID would be 0, .notdef - under PDF/A the fallback font draws it, or
+  // the character is refused
+  raised := false;
+  s := '';
+  FakePdfA := pdfa2B;
+  try
+    try
+      s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+        CffTable(true, 8, FakeCidCharset(141, 8))), ALIAS_TEXT);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+  finally
+    FakePdfA := pdfaNone;
+  end;
+  Check(raised or
+        ((PosEx('<0000008', s) = 0) and // the first character, CID 0
+         (PosEx('/W [0[', s) = 0)), 'PDF/A: no CID 0 drawn or measured');
 end;
 
 end.

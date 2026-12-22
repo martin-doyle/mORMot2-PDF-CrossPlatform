@@ -765,6 +765,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a cmap glyph past `maxp.numGlyphs` was drawn and measured as
   a glyph of the face; it is missing now, drawn by the fallback font or
   refused under PDF/A
+- **Fixed:** in a CID-keyed CFF face with fewer charstrings than glyphs, a
+  cmap glyph past them was drawn as CID 0, `.notdef`, also under PDF/A; it
+  is missing now
 - **Fixed:** saving a tagged document took time quadratic in its size: the
   `/ParentTree` searched every struct element for each marked-content slot,
   and each array of the struct tree searched itself before every append.
