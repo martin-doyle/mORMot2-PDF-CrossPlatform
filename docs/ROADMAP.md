@@ -805,6 +805,11 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (TCanvas bridge):** a pen of style `psDash`, `psDot`,
+  `psDashDot` or `psDashDotDot` drew a solid line; it draws the dash
+  pattern the EMF path uses for these styles now. Drawings with solid pens
+  only are written as before, unless they change the page with `SetPage`:
+  the first stroke after it writes the solid pattern again
 - **Fixed (EMF):** the line join of a pen was never written, so every
   corner was mitred; the join of `ExtCreatePen` is written now, round for
   a `CreatePen` pen. The golden files `emf_canvas`, `emf_render` and

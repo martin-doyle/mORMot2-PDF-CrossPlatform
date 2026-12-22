@@ -2228,6 +2228,8 @@ type
     fLineWidth: single;
     /// number of open GSave (q) on the current page
     fGStateDepth: integer;
+    /// number of GRestore (Q) written so far
+    fGStateRestores: cardinal;
     // the text state of the page at each fGStateDepth: Q restores Tf and Tw,
     // which the page caches - SetPdfFont skips a Tf by it, and the TJ
     // adjustments of Type0 text are computed from it
@@ -2733,6 +2735,14 @@ type
     /// retrieve the associated PDF document instance which created this Canvas
     property Doc: TPdfDocument
       read GetDoc;
+    /// number of GSave (q) open on the current page, 0 at its start
+    property GStateDepth: integer
+      read fGStateDepth;
+    /// number of GRestore (Q) written, on any page
+    // - a cache of graphics state above this canvas, written at a GStateDepth
+    // above 0, may be stale once this changes: a Q may have undone it
+    property GStateRestores: cardinal
+      read fGStateRestores;
     /// if text must be rendered from right to left (RTL paragraph direction)
     // - only the direction: it takes effect while TPdfDocument.UseUniscribe
     // switches shaping on, with Uniscribe (Windows) and HarfBuzz (Unix/macOS)
@@ -12665,6 +12675,7 @@ begin
   if fGStateDepth > 0 then
   begin
     dec(fGStateDepth);
+    inc(fGStateRestores);
     if (fPage <> nil) and
        (fGStateDepth < length(fTextStateSaved)) then
       begin

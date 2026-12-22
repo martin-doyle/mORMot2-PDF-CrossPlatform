@@ -111,6 +111,10 @@ type
     fLastPdfWinAnsi: pointer;
     fLastPdfFontSize: single;
     fStateValid: boolean;
+    fPenDashed: boolean; // the dash pattern in force may not be solid
+    fDashPage: TPdfPage; // where SyncPen last ran or ResetState found
+    fDashRestores: cardinal; // GStateRestores then
+    fDashDepth: integer; // the GStateDepth SyncPen last wrote a pattern at
     /// convert pixel X coordinate to PDF point
     function PxToPtX(AX: integer): single;
     /// convert pixel Y coordinate to PDF point (flips Y axis)
@@ -582,6 +586,10 @@ begin
   fLastFontColor := clBlack;
   fLastPdfWinAnsi := nil;
   fStateValid := false;
+  fPenDashed := false; // a new page starts solid
+  fDashPage := fPdfCanvas.Page;
+  fDashRestores := fPdfCanvas.GStateRestores;
+  fDashDepth := 0;
 end;
 
 function TPdfVclCanvas.PxToPtX(AX: integer): single;
@@ -606,11 +614,42 @@ begin
 end;
 
 procedure TPdfVclCanvas.SyncPen;
+var
+  dashed: boolean;
 begin
   // always written: fStateValid is the font's, and a skipped pen once left a
   // line after text at the PDF default of 1 pt
   fPdfCanvas.SetRGBStrokeColor(ColorToRGB(Pen.Color));
   fPdfCanvas.SetLineWidth(Pen.Width * fScale.ScaleX);
+  // the patterns of TPdfEnum.NeedPen: a dashed one each time, the solid one
+  // where the pattern may not be solid - after a dashed one, on another page,
+  // after a Q that may have undone a pattern written inside a q (the q/Q of
+  // images undo none: drawings stay as they were)
+  if (fDashPage <> nil) and
+     ((fDashPage <> fPdfCanvas.Page) or
+      ((fDashDepth > 0) and
+       (fDashRestores <> fPdfCanvas.GStateRestores))) then
+    fPenDashed := true;
+  fDashPage := fPdfCanvas.Page;
+  fDashRestores := fPdfCanvas.GStateRestores;
+  dashed := Pen.Style in [psDash, psDot, psDashDot, psDashDotDot];
+  if not dashed and
+     (not fPenDashed or (Pen.Style = psClear)) then
+    exit;
+  case Pen.Style of
+    psDash:
+      fPdfCanvas.SetDash([4, 4]);
+    psDot:
+      fPdfCanvas.SetDash([1, 1]);
+    psDashDot:
+      fPdfCanvas.SetDash([4, 1, 1, 1]);
+    psDashDotDot:
+      fPdfCanvas.SetDash([4, 1, 1, 1, 1, 1]);
+  else
+    fPdfCanvas.SetDash([]);
+  end;
+  fPenDashed := dashed;
+  fDashDepth := fPdfCanvas.GStateDepth;
 end;
 
 procedure TPdfVclCanvas.SyncBrush;

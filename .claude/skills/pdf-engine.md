@@ -394,6 +394,8 @@ C.SetFlat(flatness: byte);    // curve flatness tolerance
 ```pascal
 C.GSave;     // save current graphics state (CTM, colour, clip)
 C.GRestore;  // restore last saved state
+C.GStateDepth;    // open q on the page
+C.GStateRestores; // Q written so far: a cache above the canvas written inside a q may be stale once it changes
 C.ConcatToCTM(a, b, c, d, e, f: single); // multiply current transform matrix
 ```
 
@@ -816,7 +818,7 @@ UTF-8 (TPdfVclCanvas only, `RawUtf8` instead of `string`): `TextOutUtf8`, `TextW
 Lines: `MoveTo`, `LineTo`, `Polyline`, `Polygon` — `MoveTo` only moves `PenPos`; each `LineTo` writes one complete path object (`RG w` → `m` from `PenPos` → `l` → `S`), so pen changes never land inside a path (ISO 32000-1 8.2); `psClear` draws nothing
 Images: `Draw`, `StretchDraw`
 Font: `Name`, `Size`, `Style` (fsBold/fsItalic/fsUnderline/fsStrikeOut), `Color`
-Pen: `Color`, `Width`, `Style` (psSolid/psClear)
+Pen: `Color`, `Width`, `Style` (psSolid/psClear; psDash/psDot/psDashDot/psDashDotDot as the dash patterns of `TPdfEnum.NeedPen` - `SyncPen` writes a dashed pattern for every stroke, `[] 0 d` only where the pattern may not be solid: after a dashed one, on another page, or after a `Q` (`GStateRestores` changed) when its last pattern was written inside a `q` - the `q`/`Q` of images undo nothing it wrote at depth 0, so solid-only drawings are unchanged unless they change the page with `SetPage`)
 Brush: `Color`, `Style` (bsSolid/bsClear) - with `bsClear` and a `psClear` pen, `Rectangle`, `Ellipse`, `RoundRect` and `Polygon` write nothing, and `Polyline` writes nothing under `psClear`, as `LineTo`
 
 ---

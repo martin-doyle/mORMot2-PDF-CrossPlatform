@@ -58,7 +58,7 @@ bypass the bridge: nothing reaches the PDF.
 |---|---|
 | `C.Pen.Color` | TColor value |
 | `C.Pen.Width` | Line width in pixels (1, 2, 3, ...) |
-| `C.Pen.Style` | `psSolid`, `psClear` |
+| `C.Pen.Style` | `psSolid`, `psClear`, `psDash`, `psDot`, `psDashDot`, `psDashDotDot` (other styles draw solid) |
 | `C.Brush.Color` | TColor value |
 | `C.Brush.Style` | `bsSolid`, `bsClear` |
 

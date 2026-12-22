@@ -63,6 +63,8 @@ type
     procedure TestVclCanvasClearPenBrush;
     /// FillRect leaves the caller's pen and brush styles as they were
     procedure TestVclCanvasFillRectKeepsStyles;
+    /// a dashed or dotted pen draws its pattern, a solid one after it none
+    procedure TestVclCanvasPenStyles;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestVclCanvasEncryption;
     {$endif NO_USE_PDFSECURITY}
@@ -5641,6 +5643,82 @@ begin
     CheckEqual(CountOccurrences(#10'S'#10, s), 1, 'only the control is stroked');
     CheckEqual(CountOccurrences(' c'#10, s), 0, 'no ellipse, no rounded corners');
     CheckEqual(CountOccurrences(' l'#10, s), 0, 'no polygon, no polyline');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasPenStyles;
+var
+  PDF: TPdfDocumentVcl;
+  first: TPdfPage;
+  Stream: TMemoryStream;
+  raw: RawByteString;
+  s, seq: RawUtf8;
+  p, b: PtrInt;
+
+  procedure Line(Style: TPenStyle; Y: integer);
+  begin
+    PDF.VclCanvas.Pen.Style := Style;
+    PDF.VclCanvas.MoveTo(10, Y);
+    PDF.VclCanvas.LineTo(200, Y);
+  end;
+
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      first := PDF.AddPage;
+      Line(psSolid, 10);
+      Line(psDash, 20);
+      Line(psDot, 30);
+      Line(psSolid, 40);
+      Line(psSolid, 50);
+      Line(psDashDot, 60);
+      // a Q below the bridge brings the dashes back
+      PDF.Canvas.GSave;
+      Line(psSolid, 70);
+      PDF.Canvas.GRestore;
+      PDF.Canvas.GSave; // the depth of before, but not its pattern
+      Line(psSolid, 80);
+      PDF.Canvas.GRestore;
+      Line(psDashDotDot, 90);
+      // psClear strokes nothing and keeps the pattern
+      Line(psClear, 95);
+      PDF.AddPage; // no stroke on it
+      PDF.VclCanvas.TextOut(10, 10, 'text');
+      PDF.Canvas.SetPage(first); // its stream ends dashed
+      Line(psSolid, 100);
+      PDF.AddPage; // a new content stream starts solid
+      Line(psSolid, 10);
+      PDF.Canvas.GSave; // as an image's q/Q: undoes no pattern of the bridge
+      PDF.Canvas.GRestore;
+      Line(psSolid, 20);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    raw := StreamToRaw(Stream);
+    FastSetString(s, pointer(raw), length(raw)); // joined below: code page
+    // the patterns in file order: the first page's stream, then the others
+    seq := '';
+    p := 0;
+    repeat
+      p := PosEx('] 0 d'#10, s, p + 1);
+      if p = 0 then
+        break;
+      b := p;
+      while (b > 1) and (s[b] <> '[') do
+        dec(b);
+      seq := seq + copy(s, b, p - b + 1) + '|';
+    until false;
+    CheckEqual(seq, '[4 4 ]|[1 1 ]|[]|[4 1 1 1 ]|[]|[]|[4 1 1 1 1 1 ]|[]|',
+      'dash, dot, solid once, dash-dot, solid in q and after Q q, ' +
+      'dash-dot-dot, solid after SetPage');
+    CheckEqual(CountOccurrences(#10'S'#10, s), 12, 'every line stroked, none under psClear');
   finally
     Stream.Free;
   end;
