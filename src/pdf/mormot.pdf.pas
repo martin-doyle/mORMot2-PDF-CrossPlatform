@@ -2514,7 +2514,7 @@ type
     // useful for drawing superscripts or subscripts. The default location of
     // the baseline can be restored by setting the text rise to 0.
     // - Default value is 0
-    procedure SetTextRise(rise: word);                           {  Ts  }
+    procedure SetTextRise(rise: single);                         {  Ts  }
     /// Begin a text object
     // - Text objects cannot be nested
     procedure BeginText;                   {  BT  }
@@ -12936,10 +12936,10 @@ begin
     fContents.Writer.Add(ord(mode)).Add(' Tr'#10);
 end;
 
-procedure TPdfCanvas.SetTextRise(rise: word);
+procedure TPdfCanvas.SetTextRise(rise: single);
 begin
   if fContents <> nil then
-    fContents.Writer.Add(rise).Add(' Ts'#10);
+    fContents.Writer.AddWithSpace(rise).Add('Ts'#10);
 end;
 
 procedure TPdfCanvas.BeginText;

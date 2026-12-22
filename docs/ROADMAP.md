@@ -36,6 +36,9 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** `TPdfCanvas.SetTextRise` took a `word`: the negative rise of
+  a subscript was written as `65533 Ts`, the text drawn far above the page.
+  It takes a `single` now, as the other text-state setters do
 - **Fixed:** `UseOutlines := true` after the constructor left the
   document without an outline root: `CreateOutline` raised and a save
   would have run into nil. The setter creates the root now, as

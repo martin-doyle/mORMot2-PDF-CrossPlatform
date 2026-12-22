@@ -128,6 +128,8 @@ type
     procedure TestShapedFallback;
     procedure TestShapedRunOutcomeUnset;
     procedure TestZeroRealIsWritten;
+    /// SetTextRise writes a negative rise, as a subscript needs
+    procedure TestTextRiseNegative;
     /// a backspace in a string is written as \b, the escape PDF defines
     procedure TestEscapeBackspace;
     {$ifndef NO_USE_PDFSECURITY}
@@ -2880,6 +2882,38 @@ begin
     s := StreamToRaw(Stream);
     Check(Pos(RawByteString('/XYZ 0 700 0]'), s) > 0, 'outline zoom 0 written');
     Check(Pos(RawByteString('/ca 0'), s) > 0, 'fill alpha 0 written');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestTextRiseNegative;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  rise: integer;
+begin
+  { the rise was a word: a subscript's -3 came out as 65533 Ts, the text
+    drawn far above the page }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.BeginText;
+      rise := -3;
+      PDF.Canvas.SetTextRise(rise);
+      PDF.Canvas.SetTextRise(2.5);
+      PDF.Canvas.EndText;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(Pos(RawByteString(#10'-3 Ts'#10), s) > 0, 'a negative rise');
+    Check(Pos(RawByteString(#10'2.5 Ts'#10), s) > 0, 'a fraction');
   finally
     Stream.Free;
   end;

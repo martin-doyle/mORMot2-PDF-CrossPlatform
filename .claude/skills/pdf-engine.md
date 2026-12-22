@@ -319,7 +319,7 @@ C.SetWordSpace(value: single);       // inter-word spacing
 C.SetHorizontalScaling(value: single); // 100 = normal
 C.SetLeading(value: single);         // line spacing
 C.SetTextRenderingMode(trFill);      // fill/stroke/clip modes (TTextRenderingMode)
-C.SetTextRise(rise: word);           // superscript/subscript offset
+C.SetTextRise(rise: single);         // superscript (> 0) / subscript (< 0) offset
 ```
 
 ### Colours
