@@ -1257,7 +1257,7 @@ begin
   MS := nil;
   Report := TGDIPages.Create(nil);
   try
-    if not (Params[0].VInteger in [0, 13, 15]) then
+    if not (Params[0].VInteger in [0, 13, 15, 19]) then
       Report.NewPage;
     case Params[0].VInteger of
       0:
@@ -1313,6 +1313,8 @@ begin
         Report.ExportPdfLevel := pdfa3B; // the page was measured with base-14
       17:
         Report.ExportPdfStandardFonts := false; // the same
+      18, 19: // a title of spaces only: no bookmark text, no H element
+        Report.DrawHeading(1, '  ');
     end;
   finally
     MS.Free;
@@ -1830,7 +1832,7 @@ end;
 
 procedure TReportTests.TestMisuseRaises;
 const
-  MISUSE: array[0..17] of RawUtf8 = (
+  MISUSE: array[0..19] of RawUtf8 = (
     'drawing before NewPage', 'drawing after EndDoc', 'heading level 0',
     'heading level 7', 'empty heading', 'EndTable without BeginTable',
     'DrawTableHeader without BeginTable', 'DrawTableRow without BeginTable',
@@ -1839,7 +1841,8 @@ const
     'ExportPdfTagged after the first page', 'ExportPdfStream without a page',
     'ExportPDF with Protect', 'ExportPDF without a page',
     'ExportPdfLevel after the first page',
-    'ExportPdfStandardFonts changed after the first page');
+    'ExportPdfStandardFonts changed after the first page',
+    'blank heading', 'blank heading before NewPage');
 var
   i: integer;
 begin

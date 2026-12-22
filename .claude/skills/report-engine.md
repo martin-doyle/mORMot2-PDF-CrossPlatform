@@ -180,7 +180,7 @@ Report.DrawLink(X, Y, 'Link text', 'http://...');
 ```
 
 - `DrawHeading` raises `EPdfReport` for a level outside 1..6 or an empty
-  title. It starts a new page when the heading line does not fit, records
+  title, spaces only included. It starts a new page when the heading line does not fit, records
   the heading for the outline, wraps the title and advances by a third of
   the font size.
 - `DrawListItem` draws at the Y passed and then advances `CurrentY` by one

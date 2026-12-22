@@ -1686,7 +1686,9 @@ begin
   if (ALevel < 1) or (ALevel > 6) then
     EPdfReport.RaiseUtf8('%.DrawHeading: level must be 1..6', [self]);
 
-  if ATitle = '' then
+  // spaces only: no bookmark text, no H element - and before NewPage it
+  // would record a heading on page -1
+  if TrimU(ATitle) = '' then
     EPdfReport.RaiseUtf8('%.DrawHeading: title cannot be empty', [self]);
 
   { Get heading format (H1, H2, ..., H6) }
