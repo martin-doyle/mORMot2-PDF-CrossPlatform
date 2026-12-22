@@ -173,7 +173,7 @@ document.
 | `FileFormat` | `TPdfFileFormat` | PDF version header: `pdf13`..`pdf17` (default `pdf13`); PDF/A raises it (A-1 to `pdf14`, A-2/A-3 to `pdf17`), as do `Tagged` (`pdf17`), encryption (RC4 `pdf14`, AES-128 `pdf16`, AES-256 `pdf17`) and optional content (`pdf15`). These go through `NeedFileFormat`, which also raises a floor: a value assigned below it is raised to it, so the property reads what is written. `NewDoc` rebuilds the floor from what the document keeps (PDF/A, optional content, encryption, `Tagged`). Once the header is streamed (`HeaderFileFormat`), a feature that needs more (`vpEnforcePrintScaling`, a name-keyed CFF face) sets the catalog's `/Version` instead, which is written last (7.5.2), and the cross-reference follows the header: a table below 1.5, and always under PDF/A-1 (6.1.4 forbids an xref stream, and with it object streams; the header may still be 1.7, as `Tagged` asks, which veraPDF accepts) |
 | `HeaderFileFormat` | `TPdfFileFormat` | Read-only: the version actually streamed in the header |
 | `GeneratePdf15File` | boolean | Compatibility alias, as in the trunk: below `pdf16`, `true` = `pdf15` and `false` = `pdf14` - not below the floor of `FileFormat` (optional content keeps `pdf15`); from `pdf16` on it changes nothing; under PDF/A-1 only the header, the cross-reference stays a table |
-| `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); set before the first `AddPage` (raises `ESynException` later; `EPdfInvalidOperation` with an encryption without `/P` bit 10 - bit 5 with RC4-40 - see PDF Encryption); `true` raises `FileFormat` to `pdf17` and selects the fonts (Font Strategy); `false` afterwards keeps the `pdf17` floor until `NewDoc` |
+| `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); set before the first `AddPage` (a change raises `ESynException` later, either way; `EPdfInvalidOperation` with an encryption without `/P` bit 10 - bit 5 with RC4-40 - see PDF Encryption); `true` raises `FileFormat` to `pdf17` and selects the fonts (Font Strategy); `false` afterwards keeps the `pdf17` floor until `NewDoc` |
 | `DefaultLanguage` | `RawUtf8` | BCP-47 tag for `/Lang` when tagged; default `'en'` |
 | `UseUniscribe` | boolean | The one shaping switch: Uniscribe on Windows, HarfBuzz on Linux/macOS; `Canvas.RightToLeftText` is the direction only (`platform-backends.md`, Registration) |
 
@@ -1022,7 +1022,7 @@ with retained glyph IDs, which keeps `/ToUnicode` valid — by hb-subset on
 Linux/macOS, by `CreateFontPackage` with a glyph keep list on Windows. Only
 without a subsetter (no `libharfbuzz-subset`, no `FontSub.dll`) is the whole
 face embedded. Set `EmbeddedWholeTtf := True` afterwards to force the whole
-face. `Tagged` raises `ESynException` when set after the first `AddPage`,
+face. `Tagged` raises `ESynException` when changed after the first `AddPage`,
 and `EPdfInvalidOperation` with an encryption that refuses
 `epContentExtraction` (`epContentCopy` with RC4-40; PDF Encryption).
 PDF/A and tagged documents get a `/ToUnicode` CMap for every font, the

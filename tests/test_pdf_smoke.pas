@@ -981,6 +981,27 @@ begin
   finally
     PDF.Free;
   end;
+  { switched off, the tagged page kept /MarkInfo and an open BDC without
+    the structure tree }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginStructContent(psrP);
+    Raised := false;
+    try
+      PDF.Tagged := false;
+    except
+      on E: Exception do
+        Raised := true;
+    end;
+    Check(Raised, 'untagging after AddPage is refused');
+    Check(PDF.Tagged, 'and leaves the document tagged');
+    PDF.Tagged := true; // the same value again is allowed
+    PDF.Canvas.EndStructContent;
+  finally
+    PDF.Free;
+  end;
 end;
 
 procedure TPdfSmokeTests.TestTaggedAltTextIsPdfString;

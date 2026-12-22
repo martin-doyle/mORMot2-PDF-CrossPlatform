@@ -36,6 +36,10 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** `Tagged := false` after the first `AddPage` was accepted:
+  the file kept `/MarkInfo`, an empty `/StructTreeRoot` and the open
+  `BDC` of the tagged pages without their `EMC`. It raises
+  `ESynException` now, as `Tagged := true` does there
 - **Fixed:** with AES encryption an empty string or stream - the
   empty `/Desc` of an attachment, an empty embedded file - was written
   as nothing, without the IV and the padding block ISO 32000-1 7.6.2

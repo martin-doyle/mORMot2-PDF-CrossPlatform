@@ -2066,7 +2066,7 @@ type
       read fFileFormat write SetFileFormat;
     /// enable Tagged PDF (ISO 32000-1 14) accessibility structure tags
     // - adds /MarkInfo, /Lang and /StructTreeRoot to the document catalog
-    // - must be set before the first AddPage call
+    // - must be set before the first AddPage call: a change raises later
     // - raises EPdfInvalidOperation when the encryption does not allow
     // epContentExtraction: PDF/UA-1 7.16 needs /P bit 10 - epContentCopy with
     // elRC4_40, whose revision 2 has no bit 10
@@ -11284,8 +11284,9 @@ procedure TPdfDocument.SetTagged(Value: boolean);
 begin
   // the font mode decides which metrics the whole document is measured with,
   // so switching it once pages exist would break lines with one face and set
-  // them with another
-  if Value and
+  // them with another; switched off, the catalog and the open BDCs of the
+  // tagged pages would stay without the tree they refer to
+  if (Value <> fTagged) and
      (fRawPages.Count > 0) then
     raise ESynException.Create('TPdfDocument.Tagged must be set before the ' +
       'first AddPage: it selects the fonts the document is measured with');
