@@ -1754,8 +1754,9 @@ type
     procedure SaveToStream(AStream: TStream; ForceModDate: TDateTime = 0); virtual;
     /// prepare to save the PDF file content into a specified Stream
     // - is called by SaveToStream() method
-    // - you can then append other individual pages with SaveToStreamCurrentPage
-    // to avoid most resource usage (e.g. for report creation)
+    // - you can then append other individual pages with
+    // SaveToStreamDirectPageFlush to avoid most resource usage (e.g. for
+    // report creation)
     // - shall be finished by a SaveToStreamDirectEnd call
     // - a document is saved once: a second save raises EPdfInvalidOperation
     // until NewDoc starts another one
@@ -1763,8 +1764,8 @@ type
     /// save the current page content to the PDF file
     // - shall be made one or several times after a SaveToStreamDirectBegin() call
     // and before a final SaveToStreamDirectEnd call
-    // - see TPdfDocumentGdi.SaveToStream() in this unit, and
-    // TGDIPages.ExportPDFStream() in mORMotReport.pas for real use cases
+    // - see TPdfDocumentGdi.SaveToStream() in mormot.pdf.canvas, and
+    // TGDIPages.ExportPdfStream() in mormot.pdf.report for real use cases
     // - you can set FlushCurrentPageNow=true to force the current page to be
     // part of the flushed content
     procedure SaveToStreamDirectPageFlush(FlushCurrentPageNow: boolean = false); virtual;
@@ -1927,7 +1928,8 @@ type
     property EmbeddedTtf: boolean
       read fEmbeddedTtf write fEmbeddedTtf;
     /// you can add some font names to this list, if you want these fonts
-    // NEVER to be embedded to the PDF file, even if the EmbeddedTtf property is set
+    // not to be embedded to the PDF file, even if the EmbeddedTtf property is set
+    // - ignored for PDF/A and Tagged documents, which embed every font
     // - also excludes the program a used Type0 font asks for, so its
     // Identity-H text is not conforming
     // - if you want to ignore all standard windows fonts, use:
@@ -1992,9 +1994,9 @@ type
     // generation if you use any TPdfDocumentGdi.VclCanvas text output with
     // such scripting (since the PDF rendering is done once just before the
     // saving, e.g. before SaveToFile() or SaveToStream() methods calls)
-    // - the PDF engine don't handle Font Fallback yet: the font you use
-    // must contain ALL glyphs necessary for the supplied unicode text - squares
-    // or blanks will be drawn for any missing glyph/character
+    // - glyphs missing from the font are drawn from FontFallBackName while
+    // UseFontFallBack is true, also for shaped runs; without it they come out
+    // as .notdef
     property UseUniscribe: boolean
       read fUseUniscribe write fUseUniscribe;
     /// used to define if the PDF document will handle "font fallback" for
@@ -13660,9 +13662,9 @@ begin
     Add(' <</MCID ').Add(mcid);
   if AAltText <> '' then
   begin
-    // /Alt holds a PDF string, so it needs its parenthesis and its escaping -
-    // a bare text made the marked-content dictionary unparsable (PAC: "unexpected
-    // token", Acrobat: damaged page); same encoding rule as TPdfTextUtf8, but
+    // /Alt holds a PDF string, so it needs its parenthesis and its escaping
+    // (ISO 32000-1 7.3.4.2) - bare text is no valid dictionary value; same
+    // encoding rule as TPdfTextUtf8, but
     // AddEscape instead of AddEscapeContent: a content stream is encrypted as a
     // whole, so its strings must not be encrypted a second time
     fContents.Writer.Add(' /Alt ');

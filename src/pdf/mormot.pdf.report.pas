@@ -510,6 +510,8 @@ type
     // - used to customize the appearance of headings and text elements
     // - predefined formats: H1, H2, H3, H4, H5, H6 (headings with auto PDF bookmarks)
     //   and: P (paragraph), Strong (bold), Em (italic), Code (monospace), Link (blue underlined)
+    // - Strong, Em, Link, TableHeader, TableCell and TableCellAlt are defined
+    // but read by nothing: DrawStrong/DrawEm add bold/italic to the current font
     //   and: Quote (italic gray), LI (list items), Caption (small italic)
     //   and: TableHeader, TableCell, TableCellAlt (table cells)
     // - formats should be defined before NewPage() to take effect
@@ -531,11 +533,11 @@ type
     procedure DrawHeading(ALevel: integer; const ATitle: RawUtf8);
 
     { --- inline text formatting (Markdown-style) --- }
-    /// draw text in bold (Strong format)
+    /// draw text in bold: adds fsBold to the current font
     procedure DrawStrong(X, Y: integer; const AText: RawUtf8); overload;
     /// inline bold: uses CurrentX/CurrentY, advances CurrentX
     procedure DrawStrong(const AText: RawUtf8); overload;
-    /// draw text in italic (Em format)
+    /// draw text in italic: adds fsItalic to the current font
     procedure DrawEm(X, Y: integer; const AText: RawUtf8); overload;
     /// inline italic: uses CurrentX/CurrentY, advances CurrentX
     procedure DrawEm(const AText: RawUtf8); overload;
