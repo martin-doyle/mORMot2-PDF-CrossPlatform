@@ -2961,8 +2961,11 @@ begin
     FakeFaceName := FAKE_FACE;
   end;
   Check(PosEx('FakeFace-Bold,Bold', styled) = 0, 'no second Bold');
-  Check(PosEx('/BaseFont/FakeFace-Bold', styled) > 0, 'the PostScript name');
-  Check(PosEx('/BaseFont/FakeFace-Bold,Bold', plain) > 0,
+  // behind a subset tag where a subsetter takes the font
+  Check((PosEx('/BaseFont/FakeFace-Bold', styled) > 0) or
+        (PosEx('+FakeFace-Bold', styled) > 0), 'the PostScript name');
+  Check((PosEx('/BaseFont/FakeFace-Bold,Bold', plain) > 0) or
+        (PosEx('+FakeFace-Bold,Bold', plain) > 0),
     'the suffix of a requested bold the face lacks');
 end;
 
