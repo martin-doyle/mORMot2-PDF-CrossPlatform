@@ -10916,7 +10916,8 @@ begin // from PDF 1.3 #5.5.2
        (result[i] >= #127) then
       Delete(result, i, 1); // spaces and not ASCII chars are removed
   if not IsAnsiCompatible(aFontName) then // unique non-void font name
-    result := result + PdfString(CardinalToHexLower(DefaultHasher(
+    // crc32c, not DefaultHasher: the same name on every CPU and in every run
+    result := result + PdfString(CardinalToHexLower(crc32c(
       0, pointer(aFontName), length(aFontName))));
   if pfsItalic in AStyle then
     if pfsBold in AStyle then

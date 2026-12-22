@@ -844,6 +844,9 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed:** a TrueType family name beyond ASCII without an English
+  PostScript name got a `/BaseFont` suffix that changed with the CPU and,
+  with AES-NI, from run to run; it is the name's CRC-32C now
 - **Fixed (Windows):** the PDF export of `TGDIPages` took the screen DPI
   of a DPI-aware program for its canvas: at 150 % scaling body text
   sat a quarter of its size higher and the rules were thinner than at

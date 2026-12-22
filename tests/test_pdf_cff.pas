@@ -92,6 +92,8 @@ type
     procedure CffFontSet;
     /// a PostScript name past 127 bytes: /FontName and /BaseFont cut there
     procedure LongPostScriptName;
+    /// a family name beyond ASCII gets the same /BaseFont everywhere
+    procedure NonAsciiFamilyName;
     /// a (3,1) record outside the cmap table is no simple cmap
     procedure BrokenSimpleCmapRecord;
   end;
@@ -968,6 +970,8 @@ var
   // the PDF/A level of the documents of FakeFacePdf, and whether it embeds
   FakePdfA: TPdfALevel;
   FakeEmbedded: boolean;
+  // the family name FakeFacePdf registers the face under
+  FakeFaceName: RawUtf8 = FAKE_FACE;
   // the widths DrawWithByteOrderMark measured: U+FEFF alone; W, U+FEFF, i
   // and Wi with a character spacing; the same two by TPdfFontMeasurer
   FakeBomWidth, FakeBomSpaced, FakeWiSpaced: single;
@@ -983,7 +987,7 @@ var
 begin
   previous := FontProvider;
   previoussub := FontSubsetter;
-  FontProvider := TFakeProvider.Create(previous, Face, FAKE_FACE);
+  FontProvider := TFakeProvider.Create(previous, Face, FakeFaceName);
   if Subsetter <> nil then
     FontSubsetter := Subsetter; // before Create: it decides EmbeddedWholeTtf
   try
@@ -993,13 +997,13 @@ begin
       try
         pdf.CompressionMethod := cmNone;
         pdf.EmbeddedTTF := (Subsetter <> nil) or FakeEmbedded;
-        pdf.AddTrueTypeFont(FAKE_FACE);
+        pdf.AddTrueTypeFont(FakeFaceName);
         pdf.AddPage;
         if Assigned(Draw) then
           Draw(pdf)
         else
         begin
-          pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+          pdf.Canvas.SetFont(FakeFaceName, 12, [], PDF_DEFAULT_CHARSET);
           DrawUtf8Text(pdf, 40, 700, Text);
         end;
         pdf.SaveToStream(stream);
@@ -2889,6 +2893,26 @@ begin
   CheckEqual(length(fontname), 127, '/FontName cut at 127 bytes');
   Check(NameAfter(s, '/BaseFont/') = fontname, '/BaseFont the same');
   Check(PosEx(copy(long, 1, 128), s) = 0, 'no name past 127 bytes');
+end;
+
+procedure TPdfCffTests.NonAsciiFamilyName;
+const
+  CJK_FACE: RawUtf8 = {$ifdef HASCODEPAGE} 'Cff'#$5FAE#$8F6F
+    {$else} 'Cff'#$E5#$BE#$AE#$E8#$BD#$AF {$endif};
+var
+  s: RawUtf8;
+begin
+  // a TrueType face without a 'name' table: the family gives /BaseFont, its bytes beyond ASCII
+  // left out and their CRC-32C appended - a value of no CPU or run
+  FakeFaceName := CJK_FACE;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS, ''), ALIAS_TEXT);
+  finally
+    FakeFaceName := FAKE_FACE;
+  end;
+  // behind a subset tag where a subsetter takes the Type0 font
+  Check((PosEx('/BaseFont/Cff25c89bf6', s) > 0) or
+        (PosEx('+Cff25c89bf6', s) > 0), 'the CRC-32C of the family');
 end;
 
 procedure TPdfCffTests.BrokenSimpleCmapRecord;
