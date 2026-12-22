@@ -900,7 +900,9 @@ U+06xx code points mean Step 2, PUA U+E0xx values mean Step 3.
 
 The FT_Face is **sized before shaping** — `FreeTypeSetEmSize1000()` in the
 FreeType backend (1000 units per em at 72 dpi) — and loaded with
-`FT_LOAD_NO_HINTING`, never `FT_LOAD_NO_SCALE`; `From26Dot6()` converts the
+`FT_LOAD_NO_HINTING` where the HarfBuzz library exports
+`hb_ft_font_set_load_flags` (optional), never with `FT_LOAD_NO_SCALE`;
+`From26Dot6()` converts the
 26.6 advances to PDF units. `CreateFace` deliberately does not size the face,
 because every other entry point uses `FT_LOAD_NO_SCALE` or reads design-unit
 fields. What HarfBuzz returns for an unsized face or with `FT_LOAD_NO_SCALE`
