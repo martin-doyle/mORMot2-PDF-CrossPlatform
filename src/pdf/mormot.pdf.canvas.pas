@@ -2254,10 +2254,26 @@ begin
   result.Y := (Rect.Bottom + Rect.Top) div 2;
 end;
 
-/// EMF enumeration callback function, called from GDI
-// - draw most content on PDF canvas (do not render 100% GDI content yet)
-// false for a poly record whose point counts do not fit its size, or a
-// bezier record without whole curves: its handler would read past it
+// the region data of a record, nil unless its header and its rectangles lie
+// within the record
+function EmfRecordRgn(R: PEnhMetaRecord; Data: pointer;
+  CbData: cardinal): PRgnData;
+var
+  off: PtrUInt;
+begin
+  result := nil;
+  off := PtrUInt(Data) - PtrUInt(R);
+  if (CbData < SizeOf(TRgnDataHeader)) or
+     (Int64(off) + CbData > R^.nSize) then
+    exit;
+  if (PRgnData(Data)^.rdh.dwSize < SizeOf(TRgnDataHeader)) or
+     (PRgnData(Data)^.rdh.dwSize > CbData) or
+     (Int64(PRgnData(Data)^.rdh.nCount) * SizeOf(TRect) >
+       CbData - PRgnData(Data)^.rdh.dwSize) then
+    exit;
+  result := Data;
+end;
+
 // the DIB of a bitmap record, nil unless its header and its bits lie within
 // the record: a raster operation without a source leaves the sizes 0
 function EmfRecordDib(R: PEnhMetaRecord; OffBmi, CbBmi, OffBits,
@@ -2291,6 +2307,8 @@ begin
   result := pointer(h);
 end;
 
+// false for a poly record whose point counts do not fit its size, or a
+// bezier record without whole curves: its handler would read past it
 function EmfPolyFits(R: PEnhMetaRecord): boolean;
 var
   head, n, sum: Int64;
@@ -2367,6 +2385,8 @@ begin
     end;
 end;
 
+/// EMF enumeration callback function, called from GDI
+// - draw most content on PDF canvas (do not render 100% GDI content yet)
 function EnumEMFFunc(DC: HDC; var Table: THandleTable; R: PEnhMetaRecord;
   NumObjects: DWord; E: TPdfEnum): LongBool; stdcall;
 var
@@ -2601,6 +2621,8 @@ begin
             E.fCanvas.FillStroke;
       end;
     EMR_FILLRGN:
+      if EmfRecordRgn(R, @PEMRFillRgn(R)^.RgnData,
+           PEMRFillRgn(R)^.cbRgnData) <> nil then
       begin
         E.SelectObjectFromIndex(PEMRFillRgn(R)^.ihBrush);
         E.NeedBrushAndPen;
@@ -4128,8 +4150,10 @@ begin
     exit; // we are handling RGN_COPY (5) only
   if Data^.cbRgnData > 0 then
   begin
-    d := @Data^.RgnData;
-    pr := @d^.Buffer;
+    d := EmfRecordRgn(pointer(Data), @Data^.RgnData, Data^.cbRgnData);
+    if d = nil then
+      exit; // the rectangles do not fit the record: skipped
+    pr := pointer(PtrUInt(d) + d^.rdh.dwSize);
     n := length(fClipRegions);
     SetLength(fClipRegions, n + 1);
     SetLength(fClipRegions[n], d^.rdh.nCount);

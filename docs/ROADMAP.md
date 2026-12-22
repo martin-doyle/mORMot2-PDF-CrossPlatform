@@ -792,6 +792,12 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** an `ExtSelectClipRgn` record of a metafile from outside
+  read its region's rectangles by their count, unchecked: a count beyond
+  the record raised out of `RenderMetaFile` or wrote garbage clip
+  rectangles; a `FillRgn` record read its region's bounds even when the
+  record held no region. Both are skipped now when the region data does
+  not fit the record
 - **Fixed (EMF):** the bitmap records (`BitBlt`, `StretchBlt`,
   `StretchDIBits`, `TransparentBlt`, `AlphaBlend`) of a metafile from outside
   used their bitmap header and bits unchecked: an offset beyond the record

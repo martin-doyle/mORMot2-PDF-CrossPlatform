@@ -130,6 +130,8 @@ type
     /// a bitmap record whose header or bits lie outside the record draws
     // no image, and raises nothing
     procedure MetaFileBitmapOutsideRecord;
+    /// a region record whose rectangles do not fit it is skipped
+    procedure MetaFileMalformedRegion;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1599,6 +1601,8 @@ const
   // the record types, by number: the windows unit of FPC lacks some names
   R_POLYPOLYLINE = 7;
   R_POLYDRAW = 56;
+  R_FILLRGN = 71;
+  R_EXTSELECTCLIPRGN = 75;
   R_BITBLT = 76;
   R_POLYBEZIER16 = 85;
   R_POLYGON16 = 86;
@@ -3315,6 +3319,62 @@ begin
       Check(txt <> '', 'rendered');
       CheckEqual(CountOccurrences('/Subtype/Image', txt), 0, 'no image');
     end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedRegion;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  rgn: HRGN;
+  brush: HBRUSH;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+  txt: RawUtf8;
+  raised: boolean;
+begin
+  txt := '';
+  raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      rgn := CreateRectRgn(20, 20, 120, 120);
+      brush := CreateSolidBrush($0000FF); // red
+      FillRgn(mc.Handle, rgn, brush);
+      SelectClipRgn(mc.Handle, rgn);
+      DeleteObject(rgn);
+      DeleteObject(brush);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Rectangle(mc.Handle, 50, 50, 100, 100); // drawn after them
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    UniqueRawUtf8(RawUtf8(bytes));
+    recs := EmfRecords(bytes, R_EXTSELECTCLIPRGN);
+    // the rectangles of the region: rdh.nCount at 24
+    if CheckEqual(length(recs), 1, 'EMR_EXTSELECTCLIPRGN') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 1000000;
+    recs := EmfRecords(bytes, R_FILLRGN);
+    // the size of its region data, cbRgnData at 24
+    if CheckEqual(length(recs), 1, 'EMR_FILLRGN') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := $7FFFFFF0;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      txt := RenderedEmf(mf, 0, 0, tcNeverClip);
+    except
+      raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+  Check(not raised, 'rendered without an exception');
+  Check(PosEx(#10'W'#10, txt) = 0, 'no clip of the skipped region');
+  Check(PosEx(#10'1 0 0 rg'#10, txt) = 0, 'no fill of the skipped region');
+  Check(PosEx(' re'#10, txt) > 0, 'the rectangle after them drawn');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
@@ -5777,6 +5837,14 @@ var
   i: integer;
 begin
   for i := 1 to 12 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedRegion;
+var
+  i: integer;
+begin
+  for i := 1 to 6 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
