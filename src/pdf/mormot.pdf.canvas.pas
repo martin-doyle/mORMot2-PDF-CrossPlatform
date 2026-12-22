@@ -2703,22 +2703,22 @@ begin
       begin
         if not st^.pen.null then
           E.NeedPen;
+        // a record from the current position: outside a path its m is due,
+        // as for PolylineTo; a leading PT_MOVETO starts a new subpath anyway
+        if not E.fCanvas.fNewPath and
+           not st^.Moved then
+          E.fCanvas.MoveToI(st^.position.X, st^.position.Y);
         polytypes := @PEMRPolyDraw(R)^.aptl[PEMRPolyDraw(R)^.cptl];
         i := 0;
         while i < integer(PEMRPolyDraw(R)^.cptl) do
         begin
           case polytypes^[i] and not PT_CLOSEFIGURE of
             PT_LINETO:
-              begin
-                E.fCanvas.LineToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position := PEMRPolyDraw(R)^.aptl[i];
-                end;
-              end;
+              E.fCanvas.LineToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
             PT_BEZIERTO:
               begin
+                if i + 2 >= integer(PEMRPolyDraw(R)^.cptl) then
+                  break; // a truncated triple
                 E.fCanvas.CurveToCI(
                   PEMRPolyDraw(R)^.aptl[i].X,
                   PEMRPolyDraw(R)^.aptl[i].Y,
@@ -2727,20 +2727,16 @@ begin
                   PEMRPolyDraw(R)^.aptl[i + 2].X,
                   PEMRPolyDraw(R)^.aptl[i + 2].Y);
                 inc(i, 2); // eventual inc(i) below
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position := PEMRPolyDraw(R)^.aptl[i];
-                end;
               end;
             PT_MOVETO:
-              begin
-                E.fCanvas.MoveToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
-                st^.position := PEMRPolyDraw(R)^.aptl[i];
-              end;
+              E.fCanvas.MoveToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
           else
             break; // invalid type
           end;
+          // h closes to the start of the subpath, with a line join there
+          if (polytypes^[i] and PT_CLOSEFIGURE <> 0) and
+             (polytypes^[i] and not PT_CLOSEFIGURE <> PT_MOVETO) then
+            E.fCanvas.ClosePath;
           inc(i);
         end;
         st^.position := PEMRPolyDraw(R)^.aptl[PEMRPolyDraw(R)^.cptl - 1];
@@ -2756,23 +2752,20 @@ begin
       begin
         if not st^.pen.null then
           E.NeedPen;
+        if not E.fCanvas.fNewPath and
+           not st^.Moved then
+          E.fCanvas.MoveToI(st^.position.X, st^.position.Y);
         polytypes := @PEMRPolyDraw16(R)^.apts[PEMRPolyDraw16(R)^.cpts];
         i := 0;
         while i < integer(PEMRPolyDraw16(R)^.cpts) do
         begin
           case polytypes^[i] and not PT_CLOSEFIGURE of
             PT_LINETO:
-              begin
-                E.fCanvas.LineToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position.X := PEMRPolyDraw16(R)^.apts[i].x;
-                  st^.position.Y := PEMRPolyDraw16(R)^.apts[i].Y;
-                end;
-              end;
+              E.fCanvas.LineToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
             PT_BEZIERTO:
               begin
+                if i + 2 >= integer(PEMRPolyDraw16(R)^.cpts) then
+                  break; // a truncated triple
                 E.fCanvas.CurveToCI(
                   PEMRPolyDraw16(R)^.apts[i].X,
                   PEMRPolyDraw16(R)^.apts[i].Y,
@@ -2781,22 +2774,16 @@ begin
                   PEMRPolyDraw16(R)^.apts[i + 2].X,
                   PEMRPolyDraw16(R)^.apts[i + 2].Y);
                 inc(i, 2); // eventual inc(i) below
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position.X := PEMRPolyDraw16(R)^.apts[i].X;
-                  st^.position.Y := PEMRPolyDraw16(R)^.apts[i].Y;
-                end;
               end;
             PT_MOVETO:
-              begin
-                E.fCanvas.MoveToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
-                st^.position.X := PEMRPolyDraw16(R)^.apts[i].X;
-                st^.position.Y := PEMRPolyDraw16(R)^.apts[i].Y;
-              end;
+              E.fCanvas.MoveToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
           else
             break; // invalid type
           end;
+          // h closes to the start of the subpath, with a line join there
+          if (polytypes^[i] and PT_CLOSEFIGURE <> 0) and
+             (polytypes^[i] and not PT_CLOSEFIGURE <> PT_MOVETO) then
+            E.fCanvas.ClosePath;
           inc(i);
         end;
         st^.position.X := PEMRPolyDraw16(R)^.apts[PEMRPolyDraw16(R)^.cpts - 1].X;

@@ -106,6 +106,10 @@ type
     /// Polyline, Polygon, PolyBezier, PolyPolyline, PolyPolygon and SetPixelV
     // keep the current position: a LineTo after them starts at the MoveTo
     procedure MetaFileCurrentPositionAfterPoly;
+    /// PolyDraw from the current position starts with an m outside a path,
+    // also before a leading PT_BEZIERTO, in the 16-bit and the 32-bit record;
+    // PT_CLOSEFIGURE closes the figure with h
+    procedure MetaFilePolyDraw;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1574,6 +1578,7 @@ end;
 const
   // the record types, by number: the windows unit of FPC lacks some names
   R_POLYPOLYLINE = 7;
+  R_POLYDRAW = 56;
   R_SAVEDC = 33;
   R_SELECTOBJECT = 37;
   R_EXTCREATEFONTINDIRECTW = 82;
@@ -2747,6 +2752,98 @@ begin
     // from (10,10) to (10,50) px: x 7.5 pt, 30 pt between both y
     CheckSame(mx, 7.5, 0.01, Utf8ToString(WHAT[k]));
     CheckSame(my - ly, 30, 0.01, Utf8ToString(WHAT[k]));
+  end;
+end;
+
+// one signature for every compiler: the windows units differ
+function GdiPolyDraw(DC: HDC; Points, Types: pointer; Count: integer): BOOL;
+  stdcall; external 'gdi32.dll' name 'PolyDraw';
+
+// MoveToEx(10,10), then a PolyDraw of two lines (Kind 0), one bezier
+// (Kind 1), two lines closing the figure (Kind 2) or two lines with a
+// coordinate beyond 16 bits (Kind 3) from there, outside a path;
+// Records32 counts the EMR_POLYDRAW records
+function PolyDrawEmf(Kind: integer; out Records32: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pts: array[0..2] of Windows.TPoint;
+  types: array[0..2] of byte;
+  n: integer;
+begin
+  pts[0].X := 50;
+  pts[0].Y := 10;
+  pts[1].X := 50;
+  pts[1].Y := 50;
+  pts[2].X := 90;
+  pts[2].Y := 90;
+  if Kind <> 1 then
+  begin
+    types[0] := PT_LINETO;
+    types[1] := PT_LINETO;
+    if Kind = 2 then
+      types[1] := PT_LINETO or PT_CLOSEFIGURE;
+    if Kind = 3 then
+      pts[1].X := 40000;
+    n := 2;
+  end
+  else
+  begin
+    types[0] := PT_BEZIERTO;
+    types[1] := PT_BEZIERTO;
+    types[2] := PT_BEZIERTO;
+    n := 3;
+  end;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      MoveToEx(mc.Handle, 10, 10, nil);
+      GdiPolyDraw(mc.Handle, @pts, @types, n);
+    finally
+      mc.Free;
+    end;
+    Records32 := length(EmfRecords(EmfBytes(mf), R_POLYDRAW));
+    result := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePolyDraw;
+const
+  OP: array[0..3] of RawUtf8 = (' l'#10, ' c'#10, ' l'#10, ' l'#10);
+var
+  k, n32: integer;
+  txt: RawUtf8;
+  p: PtrInt;
+  mx, my: double;
+begin
+  for k := 0 to 3 do
+  begin
+    txt := PolyDrawEmf(k, n32);
+    if k = 3 then
+      CheckEqual(n32, 1, 'EMR_POLYDRAW');
+    if k = 2 then
+      Check(PosEx(' l'#10'h'#10, txt) > 0, 'the figure closed with h');
+    Check(txt <> '', 'rendered');
+    Check(ValidPaths(txt), 'no l or c without a current point');
+    // the line before the first segment: the m at (10,10) px
+    p := PosEx(OP[k], txt);
+    Check(p > 0, 'drawn');
+    if p = 0 then
+      continue;
+    while (p > 1) and
+          (txt[p - 1] <> #10) do
+      dec(p);
+    dec(p);
+    Check((txt[p - 1] = 'm') and
+          (txt[p - 2] = ' '), 'an m before it');
+    LineOperands(txt, p, mx, my);
+    CheckSame(mx, 7.5, 0.01, 'from x = 10 px');
   end;
 end;
 
@@ -5170,6 +5267,14 @@ var
   i: integer;
 begin
   for i := 1 to 36 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePolyDraw;
+var
+  i: integer;
+begin
+  for i := 1 to 22 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

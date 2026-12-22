@@ -758,6 +758,11 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed (EMF):** `PolyDraw` from the current position, outside a path,
+  began with `l` or `c` and no `m`; it starts with its own `m` now. A
+  closed figure is closed with `h`, to the start of its subpath, and a
+  bezier triple cut short by the end of the record ends the drawing instead
+  of reading past it
 - **Fixed (EMF):** `Polyline`, `Polygon`, `PolyBezier`, `PolyPolyline`,
   `PolyPolygon` and `SetPixelV` moved the current position to their last
   point, so a `LineTo` after them started there; outside a path they keep
