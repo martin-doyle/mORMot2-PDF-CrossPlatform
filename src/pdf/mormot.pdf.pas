@@ -6191,9 +6191,8 @@ begin
       ansi := WideCharToWinAnsi(cardinal(PW^));
       if ansi = 160 then
         ansi := 32;
-      if ansi = 32 then
-        if WideCharToWinAnsi(cardinal(PW[1])) < 0 then
-          continue; // we allow one space inside Unicode text
+      // a space ends the run: WinAnsi 32, where Tw applies - a glyph string
+      // of its own for a symbol face; in the run for Type0Only, or if missing
     until (ansi = 0) or
           ((ansi > 0) and
            not type0only and

@@ -187,8 +187,11 @@ and the rejections on tables built in code.
   Type0 glyph string with a word spacing is a `TJ` array with
   `-1000 * WordSpace / FontSize` after each U+0020/U+00A0, the next line
   written before it as `T*` (TJ has no next-line form) - for a Type0Only
-  face only: a glyf face keeps its plain `<...> Tj` - the one space allowed
-  inside a Unicode run and the spaces of a symbol font get no adjustment.
+  face only: a glyf face keeps its plain `<...> Tj` - a space between its
+  glyphs leaves the string and is drawn as WinAnsi code 32, where `Tw`
+  applies (`TestGlyfSpaceLeavesGlyphRun`), unless the face misses the
+  space; the spaces of a symbol font, each in a glyph string of its own,
+  get no adjustment.
   Spaces inside a shaped run and `ShowGlyph` get no adjustment
   (open: HarfBuzz gives clusters, Uniscribe not)
 - **q/Q:** `GSave` keeps the page's font, size, word and character
@@ -513,7 +516,9 @@ AddUnicodeHexTextNoUniScribe:
     else:                                      // non-Latin char
       AddGlyphFromChar(PW^, Canvas, Ttf)       // §8: registers the code point,
                                                // SetPdfFont(UnicodeFont), '<XXXX'
-      (one space between non-Latin characters stays in the glyph string)
+      (a space ends the glyph string: WinAnsi code 32; a new glyph string
+       for a symbol face; kept in it for a Type0Only face or one missing
+       the space)
       AddGlyphFlush                            // '> Tj'
 ```
 

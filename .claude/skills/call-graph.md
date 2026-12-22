@@ -426,7 +426,9 @@ TPdfWrite.AddUnicodeHexTextNoUniScribe:
       SetPdfFont(WinAnsiFont); '(' … ') Tj'   (\ before ( ) \; U+00A0 and
                                               a control character as space)
       Ttf.AddUsedWinAnsiChar(ch)              ← char marked as used
-    run of other characters (one space inside stays in the run):
+    run of other characters (a space ends it and is drawn as WinAnsi 32;
+    a symbol face starts a new glyph string with it; it stays in the run
+    for a Type0Only face or one missing the space):
       per character: AddGlyphFromChar(ch, Canvas, Ttf, @NextLine)
       AddGlyphFlush → '> Tj' (or '>] TJ')
 

@@ -184,6 +184,9 @@ type
     procedure TestPostScriptNameFallback;
     /// switching PDF/A off renews the document, its metadata stream included
     procedure TestNewDocDropsMetadata;
+    /// with a glyf face, a space between two ideographs leaves the glyph
+    // string: it is drawn as WinAnsi code 32, where Tw applies
+    procedure TestGlyfSpaceLeavesGlyphRun;
     {$ifndef NO_USE_PDFSECURITY}
     /// an encrypted document renewed by NewDoc saves with its /Encrypt
     procedure TestNewDocKeepsEncryption;
@@ -4257,6 +4260,40 @@ begin
     Check(PosEx('/BaseFont/Fak', s) > 0, 'the family name as /BaseFont');
   finally
     FontProvider := previous;
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestGlyfSpaceLeavesGlyphRun;
+const
+  // U+5B57 U+0020 U+4F53: two ideographs and a space
+  TEXT: RawUtf8 = {$ifdef HASCODEPAGE} #$5B57' '#$4F53 {$else}
+    #$E5#$AD#$97' '#$E4#$BD#$93 {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Check(EnsureTestFonts, 'the test fonts registered');
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_CJK_GLYF, 24, [], PDF_DEFAULT_CHARSET);
+      PDF.Canvas.SetWordSpace(5);
+      DrawUtf8Text(PDF, 56, 760, TEXT);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('( ) Tj', s) > 0, 'the space drawn as WinAnsi code 32');
+    CheckEqual(CountOccurrences('> Tj', s), 2, 'one glyph string each side');
+    Check(PosEx('5 Tw', s) > 0, 'the word spacing set for it');
+  finally
     Stream.Free;
   end;
 end;
