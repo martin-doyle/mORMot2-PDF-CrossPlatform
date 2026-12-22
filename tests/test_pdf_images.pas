@@ -183,6 +183,9 @@ type
     // exclusive for the fills, the corners of EMR_ROUNDRECT mapped
     procedure MetaFileBoxes;
     procedure MetaFileClipBoxes;
+    /// an 'n' only ends a path object: none after q, Q, a painting or a
+    // color, where no path is open - only after a path left unpainted
+    procedure MetaFileNoStrayN;
     /// MM_ISOTROPIC maps as GDI does: the recorded extents, the larger ratio
     // shrunk to the smaller, each sign kept
     procedure MetaFileIsotropic;
@@ -5316,6 +5319,133 @@ begin
              (q > Pos));
 end;
 
+// the line before the first 'n' that follows no path construction or clip
+// operator: '' when every 'n' ends a path object (ISO 32000-1 8.2, figure 9)
+function StrayPathEnd(const Txt: RawUtf8): RawUtf8;
+var
+  lines: TRawUtf8DynArray;
+  i: PtrInt;
+  op: RawUtf8;
+begin
+  result := '';
+  CsvToRawUtf8DynArray(pointer(Txt), lines, #10);
+  for i := 1 to high(lines) do
+    if lines[i] = 'n' then
+    begin
+      op := lines[i - 1];
+      if PosEx(' ', op) > 0 then
+        op := SplitRight(op, ' ');
+      if (op <> 'm') and (op <> 'l') and (op <> 'c') and (op <> 'v') and
+         (op <> 'y') and (op <> 'h') and (op <> 're') and (op <> 'W') and
+         (op <> 'W*') then
+      begin
+        result := lines[i - 1];
+        exit;
+      end;
+    end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileNoStrayN;
+const
+  KINDS: array[0..2] of integer = (0, 2, 5);
+var
+  i, j: integer;
+  txt: RawUtf8;
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  brush: HBRUSH;
+  bmi: TBitmapInfo;
+  pix: array[0..15] of cardinal;
+  r: Windows.TRect;
+  pts: array[0..5] of Windows.TPoint;
+  counts: array[0..1] of integer;
+begin
+  // a clip pushed or popped, the clip of clipped text
+  for i := 0 to high(KINDS) do
+  begin
+    txt := ClipBoxEmf(KINDS[i], 1, 100);
+    Check(PosEx('W'#10'n'#10, txt) > 0, 'the clip ends its path');
+    CheckEqual(StrayPathEnd(txt), '', 'clip kind ' + IntToStr(KINDS[i]));
+  end;
+  // the q of RenderMetaFile followed by a fill, a path bracket, a painted
+  // path, a polypolygon; a line of a null pen still ends its path with 'n'
+  for i := 0 to 4 do
+  begin
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 400;
+      mf.Height := 400;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        brush := CreateSolidBrush($0000FF);
+        SelectObject(mc.Handle, brush);
+        SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+        case i of
+          0:
+            begin
+              FillChar(bmi, SizeOf(bmi), 0);
+              bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+              bmi.bmiHeader.biWidth := 4;
+              bmi.bmiHeader.biHeight := 4;
+              bmi.bmiHeader.biPlanes := 1;
+              bmi.bmiHeader.biBitCount := 32;
+              FillChar(pix, SizeOf(pix), 0);
+              StretchDIBits(mc.Handle, 10, 10, 64, 64, 0, 0, 4, 4, @pix, bmi,
+                DIB_RGB_COLORS, PATCOPY);
+              SetBkColor(mc.Handle, $FF0000);
+              SetRect(r, 100, 60, 140, 80);
+              ExtTextOutW(mc.Handle, 100, 60, ETO_OPAQUE, @r, nil, 0, nil);
+            end;
+          1, 2, 3:
+            begin
+              BeginPath(mc.Handle);
+              MoveToEx(mc.Handle, 20, 20, nil);
+              LineTo(mc.Handle, 200, 20);
+              LineTo(mc.Handle, 200, 200);
+              EndPath(mc.Handle);
+              SaveDC(mc.Handle);
+              IntersectClipRect(mc.Handle, 0, 0, 300, 300);
+              RestoreDC(mc.Handle, -1); // a clip removed before the painting
+              case i of
+                1:
+                  FillPath(mc.Handle);
+                2:
+                  StrokePath(mc.Handle);
+                3:
+                  StrokeAndFillPath(mc.Handle);
+              end;
+              SelectObject(mc.Handle, GetStockObject(NULL_PEN));
+              MoveToEx(mc.Handle, 20, 300, nil);
+              LineTo(mc.Handle, 200, 300); // GDI draws nothing: 'l n'
+            end;
+          4:
+            begin
+              for j := 0 to 5 do
+              begin
+                pts[j].X := 10 + 50 * (j mod 3);
+                pts[j].Y := 10 + 80 * ord(j mod 3 = 1) + 100 * (j div 3);
+              end;
+              counts[0] := 3;
+              counts[1] := 3;
+              PolyPolygon(mc.Handle, PPoint(@pts)^, PInteger(@counts)^, 2);
+            end;
+        end;
+        SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+        DeleteObject(brush);
+      finally
+        mc.Free;
+      end;
+      txt := RenderedEmf(mf);
+    finally
+      mf.Free;
+    end;
+    Check(txt <> '', 'rendered');
+    CheckEqual(StrayPathEnd(txt), '', 'case ' + IntToStr(i));
+    if i in [1..3] then
+      Check(PosEx(' l'#10'n'#10, txt) > 0, 'a null pen line ends with n');
+  end;
+end;
+
 procedure TPdfImageGoldenTests.MetaFileClipBoxes;
 const
   SCALE: array[0..2] of integer = (1, 10, 10);
@@ -7069,6 +7199,14 @@ var
   i: integer;
 begin
   for i := 1 to 21 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileNoStrayN;
+var
+  i: integer;
+begin
+  for i := 1 to 19 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

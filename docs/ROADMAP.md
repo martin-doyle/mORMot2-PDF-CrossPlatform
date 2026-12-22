@@ -866,6 +866,12 @@ v0.10.0 (2026-09-30).
   the horizontal scaling (`Tz`), which scales them as the glyphs, and an
   empty text measured `-Tc`; `MultilineTextRect` drew the CRLF that ends
   the whole text as two characters of the last line
+- **Fixed (EMF):** an `n` with no path object open, which the content
+  grammar of ISO 32000-1 (8.2, figure 9) does not allow: after the `q` or
+  `Q` of a clip pushed or popped and of clipped text, before a path
+  bracket, a fill of a brush (`PATCOPY`, `ETO_OPAQUE`), a gradient or a
+  polypolygon, and after a painted path (`FillPath`, `StrokePath`,
+  `StrokeAndFillPath`)
 - **Fixed (EMF):** a pixel set with `SetPixelV` (`Canvas.Pixels[]`) after
   a pen change took the colour or width of the line drawn before it, as
   it compared with the pen selected, not with what was written last

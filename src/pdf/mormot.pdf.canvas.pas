@@ -3233,7 +3233,7 @@ begin
       E.SetExtents(false, st^.ViewSize, PEMRSetMapMode(R)^.iMode);
     EMR_BEGINPATH:
       begin
-        E.fCanvas.NewPath;
+        E.fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
         E.PathBegin;
         E.PathIn; // its first point
         if not st^.Moved then
@@ -3259,8 +3259,9 @@ begin
           if st^.PolyFillMode = ALTERNATE then
             E.fCanvas.EoFill
           else
-            E.fCanvas.Fill;
-        E.fCanvas.NewPath;
+            E.fCanvas.Fill
+        else
+          E.fCanvas.NewPath; // 'n' only for a path left unpainted
         E.PathTextPaint(not st^.brush.Null, false);
         E.PathDone;
       end;
@@ -3271,8 +3272,9 @@ begin
           E.NeedPen;
         E.PathReplay;
         if not st^.pen.null then
-          E.fCanvas.Stroke;
-        E.fCanvas.NewPath;
+          E.fCanvas.Stroke
+        else
+          E.fCanvas.NewPath; // 'n' only for a path left unpainted
         E.PathTextPaint(false, not st^.pen.null);
         E.PathDone;
       end;
@@ -3300,8 +3302,9 @@ begin
             E.fCanvas.Fill
         end
         else if not st^.pen.null then
-          E.fCanvas.Stroke;
-        E.fCanvas.NewPath;
+          E.fCanvas.Stroke
+        else
+          E.fCanvas.NewPath; // 'n' only for a path left unpainted
         E.PathTextPaint(not st^.brush.Null, not st^.pen.null);
         E.PathDone;
       end;
@@ -3562,7 +3565,7 @@ begin
       GRADIENT_FILL_RECT_H,
       GRADIENT_FILL_RECT_V:
         begin
-          fCanvas.NewPath;
+          fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
           r := @vertex[data^.nVer];
 {         Direction := gdHorizontal;
           if data^.ulMode = GRADIENT_FILL_RECT_V then
@@ -3581,7 +3584,7 @@ begin
         end;
       GRADIENT_FILL_TRIANGLE:
         begin
-          fCanvas.NewPath;
+          fCanvas.EndPathArtifact;
           tri := @vertex[data^.nVer];
           for i := 1 to data^.nTri do
           begin
@@ -3613,7 +3616,7 @@ var
 begin
   NeedBrushAndPen;
   if not fCanvas.fNewPath then
-    fCanvas.NewPath;
+    fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
   case iType of
     EMR_POLYPOLYGON,
     EMR_POLYPOLYLINE:
@@ -3708,7 +3711,7 @@ end;
 
 procedure TPdfEnum.FillBoxColor(const Box: TPdfBox; Color: integer);
 begin
-  fCanvas.NewPath;
+  fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
   FillColor := Color;
   fCanvas.Rectangle(Box.Left, Box.Top, Box.Width, Box.Height);
   fCanvas.Fill;
@@ -4533,10 +4536,12 @@ end;
 
 procedure TPdfEnum.SelectClip(Meta, Region: integer);
 
+  // no 'n' after Q or q: it ends a path object (ISO 32000-1 8.2, figure
+  // 9), and none is open there - only the clip's 'W n' ends one
   procedure Pop;
   begin
     fCanvas.GRestore;
-    fCanvas.NewPath;
+    fCanvas.EndPathArtifact;
     GStateRestored;
   end;
 
@@ -4545,7 +4550,7 @@ procedure TPdfEnum.SelectClip(Meta, Region: integer);
     i: integer;
   begin
     fCanvas.GSave;
-    fCanvas.NewPath;
+    fCanvas.EndPathArtifact;
     for i := 0 to high(fClipRegions[Index - 1]) do
       fCanvas.Rectangle(fClipRegions[Index - 1][i].Left,
         fClipRegions[Index - 1][i].Top, fClipRegions[Index - 1][i].Width,
@@ -4657,9 +4662,9 @@ end;
 procedure TPdfEnum.PathPaint;
 begin
   PathClose;
-  if fPathBuf <> '' then
-    // the path starts on its own: no geometry of the page goes with it
-    fCanvas.NewPath;
+  // no 'n': the geometry waits in fPathBuf, and between records no path
+  // object of the page is open (SelectClip)
+  fCanvas.EndPathArtifact;
 end;
 
 procedure TPdfEnum.PathReplay(CloseFigures: boolean);
@@ -5177,19 +5182,18 @@ begin
           fDC[fDCIndex].Font.spec.height) - fCanvas.S2Y(posi.Y)));
     if clipped then
     begin
-      fCanvas.GSave;
-      fCanvas.NewPath;
+      fCanvas.GSave; // no 'n' after it: no path object is open (SelectClip)
+      fCanvas.EndPathArtifact;
       fCanvas.Rectangle({%H-}clip.Left, {%H-}clip.Top,
         {%H-}clip.Width, {%H-}clip.Height);
       fCanvas.ClosePath;
       fCanvas.Clip;
+      fCanvas.NewPath; // 'W n': the clip's path object ends here
       if isopaque then
       begin
         FillBoxColor(backbox, fDC[fDCIndex].Font.BkColor);
         isopaque := false; //do not handle more
-      end
-      else
-        fCanvas.NewPath;
+      end;
     end;
     // draw background (if any)
     if isopaque then
