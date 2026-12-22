@@ -45,6 +45,9 @@ type
     /// U+FEFF in the text, mapped by the face, is neither drawn nor written
     // to /ToUnicode, and measures nothing
     procedure ByteOrderMarkNotDrawn;
+    /// no /W array of more elements than PDF/A-1 allows (8191), whether of
+    // many runs or of one long run
+    procedure WidthArrayLimit;
     procedure Type0CidCodes;
     procedure SubsetKeepsCids;
     procedure Type0CidPaths;
@@ -362,7 +365,7 @@ end;
 
 function TFakeFace.GetGlyphAdvance(Glyph: cardinal; out Advance: integer): boolean;
 begin
-  Advance := 100 + integer(Glyph) * 10; // as FakeHmtx
+  Advance := 100 + integer(Glyph mod 1000) * 10; // as FakeHmtx, BigFakeFace
   result := true;
 end;
 
@@ -450,11 +453,11 @@ begin
     Card16(0) + Card16(3) + Card16(2) + Card16(0) + Card16(0);
 end;
 
-// 'hhea' with FAKE_GLYPHS advances
-function FakeHhea: RawByteString;
+// 'hhea' with Count advances
+function FakeHhea(Count: integer = FAKE_GLYPHS): RawByteString;
 begin
   result := Card32($00010000) + Card16(800) + Card16(65336) + Card16(0) +
-    Card16(510) + Zeros(22) + Card16(FAKE_GLYPHS);
+    Card16(510) + Zeros(22) + Card16(Count);
 end;
 
 // 'hmtx': glyph g advances 100 + 10 * g units
@@ -467,9 +470,9 @@ begin
     result := result + Card16(100 + g * 10) + Card16(0);
 end;
 
-function FakeMaxp: RawByteString;
+function FakeMaxp(Count: integer = FAKE_GLYPHS): RawByteString;
 begin
-  result := Card32($00005000) + Card16(FAKE_GLYPHS);
+  result := Card32($00005000) + Card16(Count);
 end;
 
 // a (3,1) 'cmap' of format 4: Chars[i] -> Glyphs[i], one segment each
@@ -1142,6 +1145,210 @@ begin
     DrawAliasMeasuredOnly);
   Check(PosEx('<0007> <0103>', s) > 0, 'the drawn character');
   Check(PosEx('<0007> <0100>', s) = 0, 'not the measured one');
+end;
+
+const
+  // a face of more glyphs than a PDF/A-1 array holds elements (8191)
+  BIG_GLYPHS = 16500;
+  BIG_FIRST = $4E00;
+
+// a face of BIG_GLYPHS glyphs mapping U+4E00 + i to glyph 1 + i, advances as
+// TFakeFace.GetGlyphAdvance
+function BigFakeFace: TFakeFace;
+var
+  g, adv: integer;
+  hmtx, cmap: RawByteString;
+begin
+  SetLength(hmtx, BIG_GLYPHS * 4);
+  for g := 0 to BIG_GLYPHS - 1 do
+  begin
+    adv := 100 + (g mod 1000) * 10;
+    hmtx[g * 4 + 1] := AnsiChar(adv shr 8);
+    hmtx[g * 4 + 2] := AnsiChar(adv and $ff);
+    hmtx[g * 4 + 3] := #0;
+    hmtx[g * 4 + 4] := #0;
+  end;
+  // format 4: one segment of a delta, and the final $FFFF one
+  cmap := Card16(4) + Card16(16 + 2 * 8) + Card16(0) + Card16(4) +
+    Card16(0) + Card16(0) + Card16(0) +
+    Card16(BIG_FIRST + BIG_GLYPHS - 2) + Card16($ffff) + Card16(0) +
+    Card16(BIG_FIRST) + Card16($ffff) +
+    Card16((1 - BIG_FIRST) and $ffff) + Card16(1) +
+    Card16(0) + Card16(0);
+  cmap := Card16(0) + Card16(1) + Card16(3) + Card16(1) + Card32(12) + cmap;
+  result := TFakeFace.Create;
+  result.AddTable('cmap', cmap);
+  result.AddTable('head', FakeHead);
+  result.AddTable('hhea', FakeHhea(BIG_GLYPHS));
+  result.AddTable('hmtx', hmtx);
+  result.AddTable('maxp', FakeMaxp(BIG_GLYPHS));
+  result.Seal(#0#1#0#0);
+end;
+
+// the UTF-8 text of the characters of the glyphs First, First + Step, ...
+// up to Last, of BigFakeFace
+function BigFakeText(First, Last, Step: integer): RawUtf8;
+var
+  g, cp, n: integer;
+begin
+  SetLength(result, ((Last - First) div Step + 1) * 3);
+  n := 0;
+  g := First;
+  while g <= Last do
+  begin
+    cp := BIG_FIRST + g - 1; // three UTF-8 bytes: U+0800..U+FFFF
+    result[n + 1] := AnsiChar($e0 or (cp shr 12));
+    result[n + 2] := AnsiChar($80 or ((cp shr 6) and $3f));
+    result[n + 3] := AnsiChar($80 or (cp and $3f));
+    inc(n, 3);
+    inc(g, Step);
+  end;
+end;
+
+// the elements of the /W array of s, and the most of one of its arrays
+procedure WidthArrayCounts(const s: RawUtf8; out Outer, Inner: integer);
+var
+  i, depth, n: integer;
+  token: boolean;
+begin
+  Outer := 0;
+  Inner := 0;
+  i := PosEx('/W [', s);
+  if i = 0 then
+    exit;
+  inc(i, 3);
+  depth := 0;
+  n := 0;
+  token := false;
+  repeat
+    case s[i] of
+      '[':
+        begin
+          if token and (depth = 1) then
+            inc(Outer);
+          inc(depth);
+          if depth = 2 then
+          begin
+            inc(Outer);
+            n := 0;
+          end;
+          token := false;
+        end;
+      ']':
+        begin
+          if token and (depth = 2) then
+            inc(n);
+          if depth = 2 then
+            if n > Inner then
+              Inner := n;
+          if token and (depth = 1) then
+            inc(Outer);
+          dec(depth);
+          token := false;
+        end;
+      '0'..'9', '-', '.':
+        token := true;
+    else
+      begin
+        if token then
+          if depth = 1 then
+            inc(Outer)
+          else
+            inc(n);
+        token := false;
+      end;
+    end;
+    inc(i);
+  until (depth = 0) or (i > length(s));
+end;
+
+// the width /W of s gives Code, of the c [w1 w2 ...] form; -1 if none
+function WidthOfCode(const s: RawUtf8; Code: integer): integer;
+var
+  i, c, v: integer;
+begin
+  result := -1;
+  i := PosEx('/W [', s);
+  if i = 0 then
+    exit;
+  inc(i, 4);
+  while (i <= length(s)) and
+        (s[i] in ['0'..'9']) do
+  begin
+    c := 0;
+    while s[i] in ['0'..'9'] do
+    begin
+      c := c * 10 + ord(s[i]) - ord('0');
+      inc(i);
+    end;
+    if s[i] <> '[' then
+      exit;
+    inc(i);
+    while s[i] <> ']' do
+    begin
+      if s[i] = ' ' then
+        inc(i);
+      v := 0;
+      while s[i] in ['0'..'9'] do
+      begin
+        v := v * 10 + ord(s[i]) - ord('0');
+        inc(i);
+      end;
+      if c = Code then
+      begin
+        result := v;
+        exit;
+      end;
+      inc(c);
+    end;
+    inc(i);
+  end;
+end;
+
+procedure TPdfCffTests.WidthArrayLimit;
+var
+  s: RawUtf8;
+  outer, inner: integer;
+begin
+  // glyphs 1..8200 in one run, then 4100 runs of one glyph: 8202 elements
+  // in /W, 8200 in its first array - PDF/A-1 (ISO 19005-1 6.1.12) allows
+  // 8191 in each
+  FakePdfA := pdfa1B;
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(BigFakeFace,
+      BigFakeText(1, 8200, 1) + BigFakeText(8202, 16400, 2));
+  finally
+    FakePdfA := pdfaNone;
+    FakeEmbedded := false;
+  end;
+  WidthArrayCounts(s, outer, inner);
+  Check(outer > 0, '/W found');
+  Check(outer <= 8191, '/W of at most 8191 elements');
+  Check(inner <= 8191, 'no array in /W of more than 8191 widths');
+  // the drawn glyphs keep their widths, a bridged code has /DW
+  CheckEqual(WidthOfCode(s, 8200), 100 + 200 * 10, 'last of the long run');
+  CheckEqual(WidthOfCode(s, 8202), 100 + 202 * 10, 'first of one glyph');
+  CheckEqual(WidthOfCode(s, 16400), 100 + 400 * 10, 'last drawn');
+  // /DW: the space, 300 + 2 * 20 (TFakeFace.GetCharAbcWidths)
+  Check(PosEx('/DW 340', s) > 0, '/DW');
+  CheckEqual(WidthOfCode(s, 16399), 340, 'a bridged code at /DW');
+  // 4199 gaps, of 1 between glyphs 1, 3 .. 4199 and of 2 between 4199,
+  // 4202, 4205 .. 10499: the gaps of 1 are bridged, those of 2 kept
+  FakePdfA := pdfa1B;
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(BigFakeFace,
+      BigFakeText(1, 4199, 2) + BigFakeText(4202, 10499, 3));
+  finally
+    FakePdfA := pdfaNone;
+    FakeEmbedded := false;
+  end;
+  WidthArrayCounts(s, outer, inner);
+  CheckEqual(outer, 2 * 2101, 'one run 1..4199, and 2100 of one glyph');
+  CheckEqual(WidthOfCode(s, 4198), 340, 'a gap of 1 bridged at /DW');
+  CheckEqual(WidthOfCode(s, 4200), -1, 'a gap of 2 kept');
+  CheckEqual(WidthOfCode(s, 4205), 100 + 205 * 10, 'drawn after it');
 end;
 
 procedure TPdfCffTests.Type0CidCodes;

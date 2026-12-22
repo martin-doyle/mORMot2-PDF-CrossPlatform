@@ -704,6 +704,11 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** the `/W` array of a Unicode font could have more than 8191
+  elements - a long CJK text of more than 4095 runs of glyph IDs, or 8192
+  consecutive ones - which PDF/A-1 does not allow (ISO 19005-1 6.1.12);
+  the smallest gaps between runs are now bridged at `/DW`, and a run is
+  split at 8191 widths
 - **Fixed:** of two characters of one glyph (a Latin and a Cyrillic
   letter alike), the smaller gave the glyph's `/ToUnicode` value even when it was
   only measured - a word `MultilineTextRect` measured and did not draw -

@@ -8153,6 +8153,86 @@ begin
   SetLength(result, n);
 end;
 
+const
+  // PDF 1.4 Appendix C, ISO 19005-1 6.1.12: an array of at most 8191 elements
+  PDF_ARRAY_MAX = 8191;
+  // runs of /W kept apart; each one more array split from a run of 65536
+  // codes at most stays below PDF_ARRAY_MAX elements in all
+  PDF_WIDTH_RUNS = 4000;
+
+// write the /W array of Codes, packed as PdfUsedCodes gives them: one
+// c [w1 w2 ...] per run of consecutive codes - with too many runs, the
+// smallest gaps are bridged by DefaultWidth, as their codes are never drawn
+procedure WriteWidthArray(WR: TPdfWrite; const Codes: TInt64DynArray;
+  DefaultWidth: integer);
+var
+  i, n, runs, inner: PtrInt;
+  gap, code, prev, c: cardinal;
+  gaps: TIntegerDynArray;
+
+  procedure AddWidth(At: cardinal; Width: integer);
+  begin
+    if inner = PDF_ARRAY_MAX then
+    begin
+      WR.Add(']').Add(At).Add('[');
+      inner := 0;
+    end
+    else if inner > 0 then
+      WR.Add(' ');
+    WR.Add(Width);
+    inc(inner);
+  end;
+
+begin
+  n := length(Codes);
+  gap := 0;
+  runs := 0;
+  for i := 1 to n - 1 do
+    if cardinal(Codes[i] shr 38) <> cardinal(Codes[i - 1] shr 38) + 1 then
+      inc(runs); // runs - 1, the gaps
+  if runs >= PDF_WIDTH_RUNS then
+  begin
+    SetLength(gaps, runs);
+    runs := 0;
+    for i := 1 to n - 1 do
+    begin
+      code := cardinal(Codes[i] shr 38);
+      prev := cardinal(Codes[i - 1] shr 38);
+      if code <> prev + 1 then
+      begin
+        gaps[runs] := code - prev - 1;
+        inc(runs);
+      end;
+    end;
+    QuickSortInteger(gaps);
+    // bridge every gap up to the one that leaves PDF_WIDTH_RUNS runs
+    gap := gaps[runs - PDF_WIDTH_RUNS];
+  end;
+  WR.Add('[');
+  inner := 0;
+  prev := 0;
+  for i := 0 to n - 1 do
+  begin
+    code := cardinal(Codes[i] shr 38);
+    if (i = 0) or
+       (code - prev - 1 > gap) then
+    begin
+      if i > 0 then
+        WR.Add(']');
+      WR.Add(code).Add('[');
+      inner := 0;
+    end
+    else
+      for c := prev + 1 to code - 1 do
+        AddWidth(c, DefaultWidth);
+    AddWidth(code, integer(Codes[i] and $ffff));
+    prev := code;
+  end;
+  if n > 0 then
+    WR.Add(']');
+  WR.Add(']');
+end;
+
 procedure TPdfFontTrueType.PrepareForSaving;
 var
   c: AnsiChar;
@@ -8165,7 +8245,6 @@ var
   ttf: PdfString;
   sub: PPdfFontSubset;
   codes: TInt64DynArray;
-  code: cardinal;
   fontname: TPdfName;
   cff: PdfString;
   prog: TPdfCffInfo;
@@ -8221,25 +8300,8 @@ begin
       font.AddItem('DW', WinAnsiFont.fDefaultWidth);
       // /W for a fixed-pitch face too: its glyphs need not all be as wide
       // as /DW (a zero-width mark, a double-width glyph)
-      WR.Add('[');
-      // one c [w1 w2 ...] per run of consecutive codes
-      for i := 0 to n - 1 do
-      begin
-        code := cardinal(codes[i] shr 38);
-        if (i = 0) or
-           (code <> cardinal(codes[i - 1] shr 38) + 1) then
-        begin
-          if i > 0 then
-            WR.Add(']');
-          WR.Add(code).Add('[');
-        end
-        else
-          WR.Add(' ');
-        WR.Add(integer(codes[i] and $ffff));
-      end;
-      if n > 0 then
-        WR.Add(']');
-      font.AddItem('W', TPdfRawText.Create(WR.Add(']').ToPdfString));
+      WriteWidthArray(WR, codes, WinAnsiFont.fDefaultWidth);
+      font.AddItem('W', TPdfRawText.Create(WR.ToPdfString));
       font.AddItem('FontDescriptor', WinAnsiFont.fFontDescriptor);
       fDoc.fXRef.AddObject(font);
       // create and associate DescendantFonts array

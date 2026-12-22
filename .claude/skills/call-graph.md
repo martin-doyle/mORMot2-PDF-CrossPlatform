@@ -580,7 +580,9 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
         CFF face), sorted, one entry per code (a drawn code point before one
         only measured - fDrawnCode - then the smallest wins)
       /W array from the codes, for every face (a fixed-pitch one too):
-        c [w1 w2 ...] per run of consecutive codes
+        c [w1 w2 ...] per run of consecutive codes (WriteWidthArray); no
+        array over 8191 elements (PDF/A-1): beyond 4000 runs the smallest
+        gaps are bridged at /DW, an inner array split at 8191 widths
       ToUnicode codespace = <0000> <FFFF>, bfchar sorted by code, 99 per block
 
     WinAnsi font branch (builds /Widths, embeds font file):

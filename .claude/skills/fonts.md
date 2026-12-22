@@ -709,7 +709,13 @@ PdfUsedCodes(WinAnsiFont)   GetUsedGlyphs: characters (fUsedWide[]) and
                             bits; Type0AliasMeasuredOnly)
 /W array construction, for every face (a fixed-pitch one too: a viewer
 draws a code missing from /W at /DW, the space width):
-  c [w1 w2 ...] per run of consecutive codes
+  c [w1 w2 ...] per run of consecutive codes (WriteWidthArray)
+  PDF/A-1 (ISO 19005-1 6.1.12, PDF 1.4 Appendix C) allows 8191 elements in
+  an array: an inner array is split at 8191 widths, and beyond 4000 runs
+  (a long CJK text, its glyph IDs scattered) the smallest gaps between runs
+  are bridged with /DW - their codes are never drawn, so their width does
+  not matter. Up to 4000 runs, none longer than 8191 codes, the output is
+  as before, at every level (WidthArrayLimit)
 
 ToUnicode CMap codespace = <0000> <FFFF>, bfchar sorted by code (§3)
 ```
