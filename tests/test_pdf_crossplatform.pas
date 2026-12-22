@@ -583,7 +583,11 @@ const
     // Linux; the test font has one on purpose
     if not aRequired and
        (shifted = 0) then
+    begin
+      // reported: SystemFaceExtra counted the face, which checked nothing
+      AddConsole('extra skipped: % has no GPOS offset on this word', [aFont]);
       exit;
+    end;
     Check(shifted > 0, 'a GPOS x_offset on this word');
     // the face's own metrics: 'head' for unitsPerEm (offset 18 bytes),
     // 'hhea' for numOfLongHorMetrics (offset 34), 'hmtx' for the advances
