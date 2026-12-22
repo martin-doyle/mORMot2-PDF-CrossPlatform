@@ -155,6 +155,9 @@ type
     procedure MetaFileSetDIBitsToDevice;
     /// the line join of a pen: ExtCreatePen's join, round for CreatePen
     procedure MetaFilePenJoin;
+    /// SetPixelV (Canvas.Pixels[]) draws in its own colour and one pixel wide
+    // whatever was written before it
+    procedure MetaFileSetPixel;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -5886,6 +5889,68 @@ begin
     'GDI: BLACK_PEN as CreatePen(PS_SOLID, 0)');
 end;
 
+// a red line with a pen of Width px, then a pen of blue and 1 px selected,
+// SetPixelV in blue and the red line again: the content from the first
+// line's stroke on
+function SetPixelEmf(Width: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  red, blue: HPEN;
+  p: PtrInt;
+begin
+  red := CreatePen(PS_SOLID, Width, $0000FF);
+  blue := CreatePen(PS_SOLID, 1, $FF0000);
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, red);
+      MoveToEx(mc.Handle, 10, 10, nil);
+      LineTo(mc.Handle, 90, 10);
+      SelectObject(mc.Handle, blue);
+      SetPixelV(mc.Handle, 50, 50, $FF0000);
+      SelectObject(mc.Handle, red);
+      LineTo(mc.Handle, 90, 90);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf);
+  finally
+    mf.Free;
+    DeleteObject(red);
+    DeleteObject(blue);
+  end;
+  p := PosEx(#10'S'#10, result);
+  if p > 0 then
+    result := copy(result, p + 2, maxInt)
+  else
+    result := '';
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetPixel;
+var
+  txt, dot: RawUtf8;
+  p: PtrInt;
+begin
+  txt := SetPixelEmf(1);
+  p := PosEx(#10'S'#10, txt);
+  dot := copy(txt, 1, p);
+  Check(p > 0, 'the dot stroked');
+  Check(PosEx('0 0 1 RG', dot) > 0, 'the dot in its colour, the pen of it unwritten');
+  txt := SetPixelEmf(5);
+  p := PosEx(#10'S'#10, txt);
+  dot := copy(txt, 1, p);
+  Check(PosEx(' w'#10, dot) > 0, 'one pixel wide after a 5 px line');
+  // the red pen after the dot: its colour and width written again
+  txt := copy(txt, p + 2, maxInt);
+  Check((PosEx('1 0 0 RG', txt) > 0) and (PosEx(' w'#10, txt) > 0),
+    'the pen after the dot written again');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileIsotropic;
 var
   i: integer;
@@ -6876,6 +6941,14 @@ var
   i: integer;
 begin
   for i := 1 to 9 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetPixel;
+var
+  i: integer;
+begin
+  for i := 1 t4 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

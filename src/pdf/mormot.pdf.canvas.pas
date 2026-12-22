@@ -2525,6 +2525,7 @@ var
   cp: TPoint;
   brushnull: boolean;
   brushcolor, brushstyle: integer;
+  px: single;
   InitTransX: XForm;
   polytypes: PByteArray;
 begin
@@ -3314,24 +3315,17 @@ begin
       st^.ArcDirection := PEMRSetArcDirection(R)^.iArcDirection;
     EMR_SETPIXELV:
       begin
-        // prepare pixel size and color
-        if st^.pen.width <> 1 then
-        begin
-          E.fPenWidth := Abs(E.fCanvas.fWorldFactorX * E.fCanvas.fDevScaleX);
-          E.fCanvas.SetLineWidth(E.fPenWidth * E.fCanvas.fFactorX);
-        end;
-        if PEMRSetPixelV(R)^.crColor <> cardinal(st^.pen.color) then
-          E.fCanvas.SetRGBStrokeColor(PEMRSetPixelV(R)^.crColor);
+        // one device pixel in its own colour, whatever pen is selected: the
+        // colour cache then says what is in force; the width cache holds no
+        // scale, so the width is written here and again by the next NeedPen
+        px := Abs(E.fCanvas.fWorldFactorX * E.fCanvas.fDevScaleX);
+        E.fCanvas.SetLineWidth(px * E.fCanvas.fFactorX);
+        E.StrokeColor := PEMRSetPixelV(R)^.crColor;
         // draw point - the current position stays
         E.fCanvas.PointI(PEMRSetPixelV(R)^.ptlPixel.X, PEMRSetPixelV(R)^.ptlPixel.Y);
         E.fCanvas.Stroke;
         st^.Moved := false;
-        // rollback pixel size and color: the next NeedPen writes the pen's
-        // width, with its rule for a width of 0
-        if st^.pen.width <> 1 then
-          E.fPenWidth := -1;
-        if PEMRSetPixelV(R)^.crColor <> cardinal(st^.pen.color) then
-          E.fCanvas.SetRGBStrokeColor(st^.pen.color);
+        E.fPenWidth := -1;
       end;
    // TBD
     EMR_SMALLTEXTOUT,
