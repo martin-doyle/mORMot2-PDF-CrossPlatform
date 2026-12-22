@@ -37,9 +37,11 @@ levels, `TPdfFileFormat`, `afr*`, the page modes and `PdfMetadataFacturX`.
 Why not `mormot.pdf` beside it: the README, "Which unit to use".
 
 **mORMot2 sources:** until the merge, the `pdf-font-layer` branch of
-`landrix/mORMot2`, not the trunk: `mormot.pdf` uses `mormot.lib.core`,
-`mormot.lib.freetype` and `mormot.lib.harfbuzz`, which only that branch
-has in `src/lib`, and the font services that branch adds to the trunk's
+`landrix/mORMot2` - for this version the commit pinned in
+`docs/REFACTORING.md`, now on `pdf-review-round1`, a branch on top of it -
+not the trunk: `mormot.pdf` uses `mormot.lib.core`,
+`mormot.lib.freetype` and `mormot.lib.harfbuzz`, which only the fork
+has in `src/lib`, and the font services the fork adds to the trunk's
 `mormot.lib.uniscribe`. With a trunk checkout the build stops at the first
 of them it needs.
 

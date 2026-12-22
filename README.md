@@ -11,7 +11,9 @@ mORMot 2.5"). Until then:
   mORMot2 2.4-stable - PDF/A-3 and ZUGFeRD / Factur-X e-invoices, Delphi 7
   to Delphi 13, tagged output verified by veraPDF and PAC 2024
 - **`main`** builds only against the `pdf-font-layer` branch of
-  `landrix/mORMot2` (the trunk plus the `mormot.lib.*` units); it is the
+  `landrix/mORMot2` (the trunk plus the `mormot.lib.*` units), at the commit
+  pinned in [docs/REFACTORING.md](docs/REFACTORING.md) - now on
+  `pdf-review-round1`, a branch on top of it; it is the
   integration in progress, under a feature freeze, with the unit names of
   the trunk to come - [docs/MIGRATION.md](docs/MIGRATION.md) maps them
 
@@ -296,7 +298,7 @@ Full guide: [docs/DEMOS.md](docs/DEMOS.md)
 ## Build
 
 Requirements: FreePascal 3.2+ with Lazarus and the mORMot2 sources named
-under Status at the top - for `main` the `pdf-font-layer` branch of
+under Status at the top - for `main` the pinned commit of
 `landrix/mORMot2` (the Lazarus package `mormot2`, with `static/` from
 `mormot2static`), for v0.10.0 2.4-stable - or Delphi 7 / Delphi 2010 for
 Win32, or Delphi 13 — see below.

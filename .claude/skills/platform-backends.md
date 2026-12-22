@@ -1,11 +1,11 @@
 # Platform Backends — IFontFace / IFontProvider / IFontEnumerator (+ optional IFontShaper / IFontSubsetter)
 
 Contracts: `src/lib/mormot.lib.core.pas` of mORMot2 (during the refactoring
-the branch `pdf-font-layer` of `landrix/mORMot2`, see `docs/REFACTORING.md`)
+the commit of `landrix/mORMot2` pinned in `docs/REFACTORING.md`)
 Windows backend: mORMot2 `src/lib/mormot.lib.uniscribe.pas` (the GDI services,
 the Uniscribe shaper, the FontSub subsetter)
 Unix/macOS backends: mORMot2 `src/lib/mormot.lib.freetype.pas` and
-`mormot.lib.harfbuzz.pas` (shaper and subsetter), in the same branch
+`mormot.lib.harfbuzz.pas` (shaper and subsetter), at the same commit
 
 The names of v0.10.0 (`TPdfLogFont`, `IPdfPlatformFont`, `IPdfTextShaper`,
 `IPdfFontSubsetter`, `TPdfPlatformDC`...) have no alias any more; there is no

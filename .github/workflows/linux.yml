@@ -23,10 +23,11 @@ concurrency:
 
 env:
   # the pinned commit (docs/REFACTORING.md, Phase 0 step 3): during the
-  # refactoring a commit of the font-layer branch of landrix/mORMot2, which
-  # is the trunk (merged in, last on 2026-12-01) plus the new mormot.lib.* units
+  # refactoring a commit of landrix/mORMot2 (branch pdf-review-round1, on top
+  # of pdf-font-layer), which is the trunk (merged in, last on 2026-12-01) plus
+  # the new mormot.lib.* units
   MORMOT2_REPO: landrix/mORMot2
-  MORMOT2_COMMIT: 5dd86a7ca3e198f99eba8a97e4a95c2174276390
+  MORMOT2_COMMIT: 69a60e2ae538be63042ba57d8228e659e8987ead
   TARGET: x86_64-linux
   # the official image of the veraPDF project
   VERAPDF_IMAGE: verapdf/cli:v1.30.2
