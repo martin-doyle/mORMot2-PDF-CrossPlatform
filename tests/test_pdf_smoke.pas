@@ -78,6 +78,9 @@ type
     procedure TestTaggedPdfA;
     procedure TestTaggedDecorationIsArtifact;
     procedure TestTaggedArtifactMisuseRaises;
+    /// struct tags on the canvas of a form XObject raise: its MCIDs would
+    // be filed under a page
+    procedure TestStructInFormRaises;
     /// RoundRect keeps a corner larger than the box inside it
     procedure TestRoundRectCornerClamped;
     {$ifdef PDF_HASVCLCANVAS}
@@ -399,6 +402,48 @@ begin
 end;
 {$endif NO_USE_PDFSECURITY}
 {$endif PDF_HASVCLCANVAS}
+
+procedure TPdfSmokeTests.TestStructInFormRaises;
+var
+  PDF: TPdfDocument;
+  form: TPdfFormWithCanvas;
+  step: integer;
+  raised: boolean;
+begin
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    { the page canvas tags as before: element 0 }
+    PDF.Canvas.BeginStructContent(psrP);
+    PDF.Canvas.EndStructContent;
+    Check(true, 'struct content on the page canvas');
+    form := TPdfFormWithCanvas.Create(PDF, 200, 100);
+    PDF.AddXObject('FormT', form); // owned by the document from here
+    for step := 0 to 3 do
+    begin
+      raised := false;
+      try
+        case step of
+          0:
+            form.Canvas.BeginStructContent(psrP);
+          1:
+            form.Canvas.BeginStructGroup(psrP);
+          2:
+            form.Canvas.ContinueStructContent;
+        else
+          form.Canvas.ResumeStructContent(0, true);
+        end;
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'struct content refused on a form canvas');
+    end;
+  finally
+    PDF.Free;
+  end;
+end;
 
 procedure TPdfSmokeTests.TestRoundRectCornerClamped;
 var

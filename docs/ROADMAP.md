@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** struct tags on the canvas of a form XObject
+  (`TPdfFormWithCanvas`) were filed under page 0, their MCIDs clashing with
+  the page's; in a tagged document they raise `EPdfInvalidOperation` now
+  (tagged forms: after R-28)
 - **Fixed:** `SetCMYKFillColor`/`SetCMYKStrokeColor` wrote DeviceCMYK into
   PDF/A files, whose only output intent is RGB (ISO 19005-1 6.2.3.3,
   -2/-3 6.2.4.3); under PDF/A

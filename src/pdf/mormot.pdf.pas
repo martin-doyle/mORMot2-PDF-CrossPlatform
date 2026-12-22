@@ -2226,6 +2226,8 @@ type
     // closes the sequence of BeginPathArtifact - called by the operators
     // which end a path object, i.e. painting and 'n'
     procedure EndPathArtifact;
+    // raise on a form canvas: its MCIDs would be filed under a page
+    procedure CheckStructOnPage;
     // raise under PDF/A: its only output intent is RGB (ISO 19005-1 6.2.3.3,
     // -2/-3 6.2.4.3)
     procedure CheckCmykAllowed;
@@ -2626,6 +2628,8 @@ type
     // - auto-increments the per-page MCID counter and registers the struct element
     // - must be paired with EndStructContent
     // - AAltText is written to the properties dict as /Alt for Figure elements
+    // - raises EPdfInvalidOperation on the canvas of a form XObject (so do
+    // BeginStructGroup, ContinueStructContent and ResumeStructContent)
     procedure BeginStructContent(ARole: TPdfStructRole;
       const AAltText: RawUtf8 = '');
     /// open a Tagged PDF struct element without any marked-content region
@@ -13245,6 +13249,13 @@ begin
 end;
 
 
+procedure TPdfCanvas.CheckStructOnPage;
+begin
+  if self <> fDoc.fCanvas then
+    raise EPdfInvalidOperation.Create('Tagged content inside a form ' +
+      'XObject is not supported: draw it on the page canvas');
+end;
+
 procedure TPdfCanvas.BeginStructContent(ARole: TPdfStructRole;
   const AAltText: RawUtf8);
 var
@@ -13254,6 +13265,7 @@ var
 begin
   if (fContents = nil) or not fDoc.fTagged then
     exit;
+  CheckStructOnPage;
   elem := TPdfStructElement.Create;
   elem.Role := ARole;
   elem.AltText := AAltText;
@@ -13302,6 +13314,7 @@ var
 begin
   if (fContents = nil) or not fDoc.fTagged then
     exit;
+  CheckStructOnPage;
   elem := TPdfStructElement.Create;
   elem.Role := ARole;
   elem.PageIndex := fPage.fStructParents;
@@ -13319,8 +13332,10 @@ var
   elem: TPdfStructElement;
 begin
   if (fContents = nil) or
-     not fDoc.fTagged or
-     (fDoc.fStructStack.Count = 0) then
+     not fDoc.fTagged then
+    exit;
+  CheckStructOnPage;
+  if fDoc.fStructStack.Count = 0 then
     exit;
   elem := TPdfStructElement(fDoc.fStructStack.List[fDoc.fStructStack.Count - 1]);
   if elem.RegionOpen or
@@ -13367,6 +13382,7 @@ var
 begin
   if (fContents = nil) or not fDoc.fTagged then
     exit;
+  CheckStructOnPage;
   if cardinal(AStructIndex) >= cardinal(fDoc.fStructElems.Count) then
     raise EPdfInvalidOperation.CreateUtf8(
       'ResumeStructContent(%): no such struct element', [AStructIndex]);
