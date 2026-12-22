@@ -3048,6 +3048,16 @@ begin
       EPdfReport.RaiseUtf8('%.ExportPdfStream: no page to export', [self]);
     exit;
   end;
+  // a table left open leaves its struct elements open: tagged, the engine
+  // would refuse the document with no word of the table
+  if fTableInProgress and
+     fExportPdfTagged then
+  begin
+    if aRaiseException then
+      EPdfReport.RaiseUtf8('%.ExportPdfStream: BeginTable without EndTable',
+        [self]);
+    exit;
+  end;
   // as EndDoc does: a list left open would leave its struct element open
   CloseOpenList;
   try

@@ -844,6 +844,9 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed:** a tagged `TGDIPages` export with a table left open (no
+  `EndTable`) failed with the engine's error about an open struct
+  element; it raises `EPdfReport` naming the table now
 - **Fixed:** a family name beyond ASCII drawn bold or italic took the
   PostScript name of the styled face and added the style again
   (`MicrosoftYaHei-Bold,Bold`); the suffix now names only a style the face

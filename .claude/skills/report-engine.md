@@ -451,7 +451,8 @@ trunk's `mormot.ui.report` has `EReport` for the same; a name of its own,
 because both units exist until the 2.5 merge. Misuse raises it: drawing
 before `NewPage` or after `EndDoc`, `DrawHeading` with a level outside
 1..6 or an empty title, a table call without `BeginTable`, `BeginTable`
-twice, `ExportPdfTagged` after the first page (`TestMisuseRaises`, one
+twice, `ExportPdfTagged` after the first page, a tagged export with a
+table left open (`TestMisuseRaises`, one
 `CheckRaised` each, exact class). Errors of the engine and of the file
 pass through with their own class.
 
