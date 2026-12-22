@@ -93,6 +93,9 @@ type
     procedure TestStructInFormRaises;
     /// RoundRect keeps a corner larger than the box inside it
     procedure TestRoundRectCornerClamped;
+    /// a form is drawn with the default text state its canvas assumed,
+    // whatever Tc, Tw, Tz and TL the page has set
+    procedure TestFormTextStateDefault;
     {$ifdef PDF_HASVCLCANVAS}
     procedure TestLineToWritesCompletePath;
     {$endif PDF_HASVCLCANVAS}
@@ -546,6 +549,81 @@ begin
     end;
   finally
     PDF.Free;
+  end;
+end;
+
+// the uncompressed bytes of a page that draws a form - Spacing 0: at the
+// defaults, 1: after Tc 2, Tw 10, Tz 80 and TL 12, 2: after Tz 80 alone -
+// through DrawXObjectEx when Clipped; Tc 2 and Tc 0 are set after it
+function FormOnPage(Spacing: integer; Clipped: boolean): RawByteString;
+var
+  PDF: TPdfDocument;
+  form: TPdfFormWithCanvas;
+  Stream: TMemoryStream;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      form := TPdfFormWithCanvas.Create(PDF, 200, 100);
+      form.Canvas.Rectangle(10, 10, 50, 20);
+      form.Canvas.Fill;
+      form.CloseCanvas;
+      PDF.AddXObject('F', form);
+      if Spacing = 1 then
+      begin
+        PDF.Canvas.SetCharSpace(2);
+        PDF.Canvas.SetWordSpace(10);
+        PDF.Canvas.SetLeading(12);
+      end;
+      if Spacing <> 0 then
+        PDF.Canvas.SetHorizontalScaling(80);
+      if Clipped then
+        PDF.Canvas.DrawXObjectEx(40, 600, 1, 1, 40, 600, 1, 1, 'F')
+      else
+        PDF.Canvas.DrawXObject(40, 600, 1, 1, 'F');
+      // after Q the cache holds the page's own values again
+      PDF.Canvas.SetCharSpace(2);
+      PDF.Canvas.SetCharSpace(0);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestFormTextStateDefault;
+const
+  ALL = '0 Tc'#10'0 Tw'#10'100 Tz'#10'0 TL'#10;
+var
+  s: RawByteString;
+  p: integer;
+  clipped: boolean;
+begin
+  for clipped := false to true do
+  begin
+    s := FormOnPage(1, clipped);
+    p := PosEx(ALL, s);
+    Check(p > 0, 'the four defaults before the form');
+    Check(PosEx(' cm'#10'/F Do'#10'Q'#10, s, p) > p, 'then cm, Do and Q');
+    CheckEqual(CountOccurrences('2 Tc'#10, s), 1,
+      'Tc 2 after Q: already the cached value');
+    Check(PosEx('Q'#10'0 Tc'#10, s) > 0, 'Tc 0 after Q: written');
+    s := FormOnPage(2, clipped);
+    Check(PosEx('100 Tz'#10, s) > 0, 'Tz alone reset');
+    Check((PosEx('0 Tw'#10, s) = 0) and
+          (PosEx('0 TL'#10, s) = 0), 'and nothing else');
+    s := FormOnPage(0, clipped);
+    Check(PosEx('Tw'#10, s) = 0, 'nothing at the defaults: Tw');
+    Check(PosEx('Tz'#10, s) = 0, 'Tz');
+    Check(PosEx('TL'#10, s) = 0, 'TL');
+    CheckEqual(CountOccurrences('0 Tc'#10, s), 1,
+      'Tc: only the one set back after the form');
   end;
 end;
 

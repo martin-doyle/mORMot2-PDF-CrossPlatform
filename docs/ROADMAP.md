@@ -734,6 +734,12 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed:** a form XObject (`TPdfFormWithCanvas`, `TPdfForm`) drawn on a
+  page that had set `SetCharSpace`, `SetWordSpace`, `SetHorizontalScaling`
+  or `SetLeading` took that spacing for its own text, which its canvas had
+  measured with the defaults; `DrawXObject` draws a form with the default
+  character and word spacing, horizontal scaling and leading now (text rise
+  and rendering mode are still inherited)
 - **Fixed (Delphi 7):** an export of `TGDIPages` wrote its title, author,
   subject, creator, outline entries and attachment names through the ANSI
   `string`, so a character outside the code page arrived as `?` in `/Info`,

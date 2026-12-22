@@ -2277,6 +2277,7 @@ type
     // exclusive GDI box (FillRect = EMR_BITBLT PATCOPY)
     function BoxExclI(Box: TRect): TPdfBox;
     procedure DrawXObjectPrepare(const AXObjectName: PdfString);
+    procedure XObjectTextStateDefault;
     // wrappers about offset calculation
     function ViewOffsetX(X: single): single;
     function ViewOffsetY(Y: single): single;
@@ -2603,9 +2604,12 @@ type
     procedure MultilineTextRect(ARect: TPdfRect; const Text: PdfString;
       WordWrap: boolean);
     /// draw the specified object (typicaly an image) with stretching
+    // - a form is drawn with the default Tc, Tw, Tz and TL, which its own
+    // canvas assumed, whatever this canvas has set (Ts and Tr: inherited)
     procedure DrawXObject(X, Y, AWidth, AHeight: single;
       const AXObjectName: PdfString);
     /// draw the specified object (typicaly an image) with stretching and clipping
+    // - a form is drawn with the default Tc, Tw, Tz and TL, as by DrawXObject
     procedure DrawXObjectEx(X, Y, AWidth, AHeight: single;
       ClipX, ClipY, ClipWidth, ClipHeight: single; const AXObjectName: PdfString);
     /// draw an ellipse
@@ -12347,6 +12351,25 @@ begin
   EndText;
 end;
 
+// a form inherits the text state at Do (ISO 32000-1 8.10.1), but its canvas
+// skipped Tc/Tw/Tz/TL equal to the defaults: reset what differs here, inside
+// the q/Q of the caller, so the cache of this canvas stays true after Q
+procedure TPdfCanvas.XObjectTextStateDefault;
+begin
+  if (fContents = nil) or
+     (fPage = nil) then
+    exit;
+  if fPage.CharSpace <> 0 then
+    fContents.Writer.Add('0 Tc'#10);
+  if fPage.WordSpace <> 0 then
+    fContents.Writer.Add('0 Tw'#10);
+  if (fPage.HorizontalScaling <> 0) and
+     (fPage.HorizontalScaling <> 100) then
+    fContents.Writer.Add('100 Tz'#10);
+  if fPage.Leading <> 0 then
+    fContents.Writer.Add('0 TL'#10);
+end;
+
 procedure TPdfCanvas.DrawXObjectPrepare(const AXObjectName: PdfString);
 var
   x: TPdfXObject;
@@ -12377,6 +12400,7 @@ begin
   DrawXObjectPrepare(AXObjectName);
   ExtendFigure(X, Y, X + AWidth, Y + AHeight);
   GSave;
+  XObjectTextStateDefault;
   ConcatToCTM(AWidth, 0, 0, AHeight, X, Y);
   ExecuteXObject(AXObjectName);
   GRestore;
@@ -12391,6 +12415,7 @@ begin
   Rectangle(ClipX, ClipY, ClipWidth, ClipHeight);
   Clip;
   NewPath;
+  XObjectTextStateDefault;
   ConcatToCTM(AWidth, 0, 0, AHeight, X, Y);
   ExecuteXObject(AXObjectName);
   GRestore;

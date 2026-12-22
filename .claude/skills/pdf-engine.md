@@ -477,6 +477,13 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
   (the base of `TPdfForm`) into the font list of the page: `AddItem` wraps an
   indirect font in a new `TPdfVirtualObject`, so nothing is shared - a direct
   value would be (no form adds one). `TPdfImageRawTests.FormFonts` covers it
+- A form inherits the text state at `Do` (ISO 32000-1 8.10.1), but the
+  canvas of a form starts from the defaults and skips a `SetCharSpace`,
+  `SetWordSpace`, `SetHorizontalScaling` or `SetLeading` equal to its cached
+  value. So `DrawXObject`/`DrawXObjectEx` write `0 Tc`, `0 Tw`, `100 Tz`,
+  `0 TL` inside their `q` for each value the drawing canvas holds apart from
+  the default; nothing at the defaults, the cache stays true after `Q`.
+  `TestFormTextStateDefault` covers it
 - `TPdfDocumentVcl.Create` takes the `AEncryption` of `TPdfDocument.Create`:
   `mormot.pdf.canvas` includes `mormot.pdf.defines.inc`, so `USE_PDFSECURITY`
   is the same there as in `mormot.pdf` (`TestVclCanvasEncryption`)
