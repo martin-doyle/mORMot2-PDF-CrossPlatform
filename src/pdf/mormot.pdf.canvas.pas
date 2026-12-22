@@ -818,11 +818,21 @@ begin
 end;
 
 procedure TPdfVclCanvas.FillRect(const ARect: TRect);
+var
+  brushStyle: TBrushStyle;
+  penStyle: TPenStyle;
 begin
+  // the caller's styles survive: the next shape or LineTo is drawn with them
+  brushStyle := Brush.Style;
+  penStyle := Pen.Style;
   Brush.Style := bsSolid;
   Pen.Style := psClear;
-  Rectangle(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom);
-  Pen.Style := psSolid;
+  try
+    Rectangle(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom);
+  finally
+    Pen.Style := penStyle;
+    Brush.Style := brushStyle;
+  end;
 end;
 
 // --- Lines ---
@@ -871,9 +881,8 @@ begin
     exit;
   SyncPen;
   SyncBrush;
-  // TPdfCanvas.RoundRect(x1, y1, x2, y2, cx, cy) where y1=bottom, y2=top in PDF coords
-  // X3, Y3 are the corner ellipse dimensions (GDI convention); pass them directly
-  // as cx/cy - this matches the existing EMF handler (TPdfCanvas.RoundRectI) behavior
+  // bottom-left and top-right in PDF coordinates, the corner ellipse X3 x Y3
+  // as a positive cx/cy: TPdfCanvas.RoundRect clamps it per axis
   fPdfCanvas.RoundRect(
     PxToPtX(X1), PxToPtY(Y2),
     PxToPtX(X2), PxToPtY(Y1),

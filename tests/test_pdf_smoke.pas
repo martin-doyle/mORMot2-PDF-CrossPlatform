@@ -61,6 +61,8 @@ type
     procedure TestVclCanvasPageHeight;
     /// a hollow brush with a null pen draws nothing, a null pen no polyline
     procedure TestVclCanvasClearPenBrush;
+    /// FillRect leaves the caller's pen and brush styles as they were
+    procedure TestVclCanvasFillRectKeepsStyles;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestVclCanvasEncryption;
     {$endif NO_USE_PDFSECURITY}
@@ -4685,6 +4687,40 @@ begin
     CheckEqual(CountOccurrences(#10'S'#10, s), 1, 'only the control is stroked');
     CheckEqual(CountOccurrences(' c'#10, s), 0, 'no ellipse, no rounded corners');
     CheckEqual(CountOccurrences(' l'#10, s), 0, 'no polygon, no polyline');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasFillRectKeepsStyles;
+var
+  PDF: TPdfDocumentVcl;
+  c: TPdfVclCanvas;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      c := PDF.VclCanvas;
+      c.Pen.Style := psClear;
+      c.Brush.Style := bsClear;
+      c.FillRect(Rect(10, 10, 100, 50));
+      Check(c.Pen.Style = psClear, 'the pen style');
+      Check(c.Brush.Style = bsClear, 'the brush style');
+      // so a line after it draws nothing
+      c.MoveTo(10, 60);
+      c.LineTo(100, 60);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences(' l'#10, s), 0, 'no line under psClear');
   finally
     Stream.Free;
   end;

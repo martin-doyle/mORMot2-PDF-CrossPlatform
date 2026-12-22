@@ -549,8 +549,8 @@ already, and through the `TCanvas` reference the call reached the LCL
 widgetset with a DC that has no drawable (GTK2: `Gdk-CRITICAL` per page).
 
 `dckFillRect` is drawn as `Rectangle()` with `Pen.Style := psClear`, never
-`FillRect()`: `FillRect` does not trigger brush synchronisation in
-`TPdfVclCanvas`.
+`FillRect()`: the bridge's `FillRect` is reintroduced, so through the
+`TCanvas` reference it reaches the LCL/VCL, not the PDF.
 
 ---
 

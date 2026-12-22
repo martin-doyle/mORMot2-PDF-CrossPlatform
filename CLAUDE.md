@@ -156,7 +156,7 @@ Rendering only happens in `RenderPageToCanvas(ACanvas, PageIndex)`, called by pr
 
 New features: add a command, do not draw directly on canvas. Follow the pattern from existing Draw* methods.
 
-Important: `RenderPageToCanvas` uses `ACanvas.Rectangle()` instead of `FillRect()`, because `FillRect` does not trigger brush synchronisation in `TPdfVclCanvas`.
+Important: `RenderPageToCanvas` draws through `CanvasRectangle()` (the bridge's `Rectangle` when it renders to the PDF) instead of `FillRect()`, because the bridge's `FillRect` is reintroduced: through the `TCanvas` reference it reaches the LCL/VCL, not the PDF.
 
 ### Coordinate Systems
 

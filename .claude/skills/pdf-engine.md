@@ -736,7 +736,7 @@ VC.RectangleFrac(X, Y, X + VC.TextWidthFrac(S), Y + VC.TextHeightFrac(S));
 ### Available TCanvas Methods
 
 Text: `TextOut`, `TextWidth`, `TextHeight`, `TextExtent`
-Shapes: `Rectangle`, `Ellipse`, `RoundRect`, `FillRect`
+Shapes: `Rectangle`, `Ellipse`, `RoundRect`, `FillRect` (fills with the brush color, no border; leaves `Pen.Style` and `Brush.Style` as they were)
 Sub-pixel (TPdfVclCanvas only, `single` instead of `integer`):
 `TextOutFrac`, `TextWidthFrac`, `TextHeightFrac`, `RectangleFrac`
 UTF-8 (TPdfVclCanvas only, `RawUtf8` instead of `string`): `TextOutUtf8`, `TextWidthUtf8` — the same on every compiler, while the `string` methods read `string` as the compiler holds it (UTF-8 under FPC, the ANSI code page under Delphi 7, UTF-16 under Unicode Delphi) through `StringToSynUnicode`/`StringToUtf8`. Under FPC both read the same UTF-8 whatever the unit order and the Windows code page: `mormot.core.os` calls `SetMultiByteConversionCodePage(CP_UTF8)` before `mormot.core.unicode` sets `CurrentAnsiConvert`

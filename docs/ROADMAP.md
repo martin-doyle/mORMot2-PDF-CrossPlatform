@@ -704,6 +704,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** the TCanvas bridge's `FillRect` left `Brush.Style` at `bsSolid`
+  and `Pen.Style` at `psSolid`, so the next shape or line was drawn with
+  styles the caller had not set; it restores them now
 - **Fixed:** the TCanvas bridge stroked a shape with `Pen.Style = psClear`
   when the brush was `bsClear`, and drew a `Polyline` under `psClear`; it
   draws nothing then, as `LineTo` already did
