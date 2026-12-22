@@ -33,7 +33,7 @@ bypass the bridge: nothing reaches the PDF.
 |---|---|
 | `C.Rectangle(X1, Y1, X2, Y2)` | Rectangle with pen and brush |
 | `C.Ellipse(X1, Y1, X2, Y2)` | Ellipse with pen and brush |
-| `C.RoundRect(X1, Y1, X2, Y2, RX, RY)` | Rounded rectangle |
+| `C.RoundRect(X1, Y1, X2, Y2, X3, Y3)` | Rounded rectangle; X3, Y3 are the width and height of the corner ellipse, as `TCanvas.RoundRect` (twice the radius) |
 | `C.FillRect(Rect)` | Fill rectangle only (no border) |
 
 ### Lines & Polygons
@@ -73,6 +73,8 @@ Available on `TPdfDocumentVcl` (delegates to `TPdfCanvas`):
 Doc.BeginStructContent(psrH1);           // open a structure element
 Doc.EndStructContent;                    // close it
 Doc.BeginStructContent(psrFigure, 'Company logo');  // /Alt text for figures
+// draw the logo
+Doc.EndStructContent;                    // every element is closed
 
 // Transparency (PDF 1.4+)
 Doc.SetFillAlpha(0.5);    // fill opacity 0..1
@@ -92,7 +94,7 @@ Doc.SetStrokeAlpha(0.8);  // stroke opacity 0..1
 | `PdfA` | `TPdfALevel` | pdfaNone, pdfa1A, pdfa1B, pdfa2A, pdfa2B, pdfa3A, pdfa3B, pdfa3U — pass it to the constructor: the setter calls `NewDoc` |
 | `FileFormat` | `TPdfFileFormat` | pdf13 (default) … pdf17; auto-raised by PdfA / Tagged / encryption / optional content, and never set below what they need |
 | `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); auto-raises `FileFormat` to pdf17; a character no font has raises `EPdfInvalidOperation` |
-| `DefaultLanguage` | string | BCP-47 language tag for `/Lang` (default `'en'`); when tagged, a change after the first page still reaches the catalog |
+| `DefaultLanguage` | `RawUtf8` | BCP-47 language tag for `/Lang` (default `'en'`); when tagged, a change after the first page still reaches the catalog |
 | `Info.Title` | string | PDF metadata |
 | `Info.Author` | string | PDF metadata |
 | `Info.Subject` | string | PDF metadata |
@@ -151,11 +153,14 @@ Structure roles defined in `mormot.pdf.pas`:
 ```pascal
 TPdfStructRole = (
   psrDocument,                                    // root (implicit)
-  psrH1, psrH2, psrH3, psrH4, psrH5, psrH6,    // headings
+  psrH1, psrH2, psrH3, psrH4, psrH5, psrH6,       // headings
   psrP,                                           // paragraph
   psrSpan,                                        // inline span
   psrFigure,                                      // image / graphic
-  psrTable, psrTR, psrTH, psrTD);                // table structure
+  psrTable, psrTR, psrTH, psrTD,                  // table structure
+  psrL, psrLI, psrLbl, psrLBody,                  // list, item, label, body
+  psrTHead, psrTBody, psrTFoot,                   // table row groups
+  psrTHRow);                                      // a TH heading its row (/Scope /Row)
 ```
 
 Low-level usage via `TPdfCanvas` or `TPdfDocumentVcl`:
@@ -175,13 +180,17 @@ C.StretchDraw(Rect(...), Bitmap);
 Doc.EndStructContent;
 
 Doc.BeginStructContent(psrTable);
-  Doc.BeginStructContent(psrTR);
-    Doc.BeginStructContent(psrTH); C.TextOut(..., 'Date');   Doc.EndStructContent;
-    Doc.BeginStructContent(psrTH); C.TextOut(..., 'Amount'); Doc.EndStructContent;
+  Doc.BeginStructContent(psrTHead);
+    Doc.BeginStructContent(psrTR);
+      Doc.BeginStructContent(psrTH); C.TextOut(..., 'Date');   Doc.EndStructContent;
+      Doc.BeginStructContent(psrTH); C.TextOut(..., 'Amount'); Doc.EndStructContent;
+    Doc.EndStructContent;
   Doc.EndStructContent;
-  Doc.BeginStructContent(psrTR);
-    Doc.BeginStructContent(psrTD); C.TextOut(..., '2026-01'); Doc.EndStructContent;
-    Doc.BeginStructContent(psrTD); C.TextOut(..., '1,500');   Doc.EndStructContent;
+  Doc.BeginStructContent(psrTBody);
+    Doc.BeginStructContent(psrTR);
+      Doc.BeginStructContent(psrTD); C.TextOut(..., '2026-01'); Doc.EndStructContent;
+      Doc.BeginStructContent(psrTD); C.TextOut(..., '1,500');   Doc.EndStructContent;
+    Doc.EndStructContent;
   Doc.EndStructContent;
 Doc.EndStructContent;
 ```
@@ -230,8 +239,8 @@ Table colours are fields of `TTableLayout`, not of a format.
 | `H5` | Minor heading | 39% of H1 | 100 before, 200 after |
 | `H6` | Smallest heading | 36% of H1 | 100 before, 100 after |
 | `P` | Paragraph | body font | 0 before, 300 after |
-| `Strong` | Bold inline | body font, bold | 0 before/after |
-| `Em` | Italic inline | body font, italic | 0 before/after |
+| `Strong` | defined, read by nothing: `DrawStrong` adds bold to the current font | body font, bold | 0 before/after |
+| `Em` | defined, read by nothing: `DrawEm` adds italic to the current font | body font, italic | 0 before/after |
 | `Code` | Monospace inline | 90% mono font, dark red | 0 before/after |
 | `Quote` | Block quote | body font, italic, grey | 200 before, 300 after |
 | `LI` | List item | body font | 0 before, 100 after |
@@ -319,7 +328,9 @@ Empty `FontName` and `FontSize = 0` inherit the current document font. The table
 
 ## Spacing Units
 
-All spacing and position values in `TGDIPages` use **1/100 millimetre**:
+All spacing and position values in `TGDIPages` use **1/100 millimetre**,
+except `AddVerticalSpace(mm)`, which takes whole millimetres
+(`MoveToNextLine` takes 1/100 mm):
 
 | Value | Equals |
 |---|---|
@@ -348,6 +359,9 @@ procedure GetReportFonts(Embedded: boolean;
 | Windows | Calibri | Cambria | Consolas |
 | macOS | Trebuchet MS | Georgia | Andale Mono |
 | Linux | Liberation Sans | Liberation Serif | Liberation Mono |
+
+On Android, where `TGDIPages` is not built (layer 1 only), `GetPdfFonts`
+of `mormot.pdf` gives Roboto, Noto Serif and Droid Sans Mono.
 
 `Embedded = False` → PDF standard fonts (all platforms): Helvetica, Times, Courier
 

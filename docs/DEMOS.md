@@ -180,8 +180,10 @@ Shows `TGDIPages` with a Lazarus GUI: WYSIWYG preview, print and PDF export via 
 **What you learn:**
 - Create and configure `TGDIPages`
 - Set `SetFont`, `FontStyle`, `TextColor`
-- Position text with `DrawText`, `DrawTextCenter`, `DrawTextRight`
-- `DrawLine`, `DrawFilledRect` for graphics
+- Position text with `DrawText`
+- `DrawLine` for graphics (`DrawTextCenter`, `DrawTextRight` and
+  `DrawFilledRect`, which the demo does not call, are in
+  `.claude/skills/report-engine.md`)
 - `Columns2` for two-column text
 - `DrawHeading(1..2, ...)` for headings with PDF bookmarks — PDF/UA expects one
   bookmark per heading, and a plain `DrawTextCenter` would only be a paragraph
@@ -448,7 +450,7 @@ end;
 ```
 
 **Database initialisation:**
-The SQLite database is created automatically (`CreateMissingTables`). Demo data must be inserted separately — the app also starts with an empty database (shows a placeholder row).
+The SQLite database is created automatically (`CreateMissingTables`), and a fresh one gets 200 sample orders (`AddSampleData`, when both tables are empty). The placeholder row appears only for a database without orders.
 
 **File structure:**
 ```
@@ -869,4 +871,4 @@ bin\d7\layer1_demo\layer1_demo.exe
 | 5 chinese_demo | `TPdfDocumentVcl` | pixels, Y=0 top | mORMot2 + LCL + CJK font |
 | 6 rtl_demo | `TPdfDocumentVcl` | pixels, Y=0 top | mORMot2 + LCL + Arabic font + HarfBuzz (Linux/macOS) |
 | 7 zugferd_demo | `TGDIPages` | 1/100mm, Y=0 top | mORMot2 + LCL |
-| 8 layer1_demo | `TPdfDocument` | PDF points, Y=0 bottom | mORMot2 + LCL (FPC) or VCL (Delphi 7) |
+| 8 layer1_demo | `TPdfDocument` | PDF points, Y=0 bottom | mORMot2 only (no LCL or VCL) |

@@ -358,7 +358,7 @@ C.CurveToV(x2, y2, x3, y3);          // Bézier with first CP = current point
 C.CurveToY(x1, y1, x3, y3);          // Bézier with last CP = end point
 C.Rectangle(x, y, w, h: single);
 C.Ellipse(x, y, w, h: single);
-C.RoundRect(x1, y1, x2, y2, cx, cy: single); // corner clamped to the box
+C.RoundRect(x1, y1, x2, y2, cx, cy: single); // cx, cy: the corner ellipse's width and height (twice the radius), clamped to the box
 C.Closepath;
 C.NewPath;                            // discard current path without drawing
 ```
@@ -675,7 +675,7 @@ its own matrix, (eM11, -eM12, -eM21, eM22) as GDI's Y goes down and PDF's up;
 a shear is not applied at all, to text neither. They
 kept the scale and move of the transform before (`MetaFileWorldRotation`: the
 turned text of `emf_world` twice its size). A full transform of the geometry
-would map each point pair, as LibreOffice's emfio does: after the freeze.
+would map each point pair: a feature for after the freeze.
 The path and its text are converted while recorded, as GDI keeps a path in
 device units: a world transform set before the painting record moves
 neither, only what follows (`MetaFileTransformAfterPath`). A layer comment

@@ -5,7 +5,9 @@ and `src/ui/mormot.ui.report.pas`, and move to this engine. The trunk units go
 at the 2.5 merge (docs/REFACTORING.md, Phase 4); there is no compatibility unit.
 
 - **`mormot.ui.pdf`:** a change of `uses` and a few calls. Every public class,
-  type and routine of the trunk unit exists under its old name.
+  type and routine of the trunk unit exists under its old name, except the
+  PDF 2.0 output: `pdf20` and `GeneratePdf20File` are not supported (see
+  "Calls That Change").
 - **`mormot.ui.report`:** a port. This `TGDIPages` is another class with the
   same name, and most of the trunk's methods have no counterpart.
 
@@ -69,6 +71,7 @@ subsetting). See the README, "Runtime dependencies".
 | `Doc.CreateOrGetImage(Bitmap, DrawAt, ClipRc)` | `CreateOrGetBitmapImage(Doc, Bitmap, DrawAt, ClipRc)` of `mormot.pdf.canvas`; `Doc.CreateOrGetImage` takes a `TPdfImagePixels` now |
 | `TPdfImage.Create(Doc, Graphic, DontAddToFXref)` | `CreateGraphicImage(Doc, Graphic, DontAddToFXref)` of `mormot.pdf.canvas`; without the VCL/LCL `TPdfImage.CreatePixels`, `CreateJpeg` or `CreateJpegDirect` |
 | an empty `TGraphic` | raises `EPdfInvalidValue` |
+| `FileFormat := pdf20`, `GeneratePdf20File := true` | not supported: `TPdfFileFormat` ends at `pdf17` and there is no `GeneratePdf20File`; AES-256 writes PDF 1.7 with the Adobe extension level 8, as in the trunk |
 
 Unchanged, but Windows only: the `TLogFontW` constructor of
 `TPdfFontTrueType` (beside a portable `TFontRequest` one) and
@@ -118,9 +121,10 @@ protected font DC (`GetDCWithFont`): fonts are `TFontRequest`,
   fallback font has raises `EPdfInvalidOperation`, as under PDF/A
 - **New: fonts from memory** with `RegisterFontData`, before the document is
   created
-- **New: `elAES_128` and `elAES_256`** encryption, AES-128 (revision 4) and
-  AES-256 (revision 6), in the order of synopse/mORMot2#690: `elAES_128`
-  before `elAES_256`
+- **New: `elAES_128`** encryption, AES-128 (revision 4), which the trunk
+  reserves and refuses; `elAES_256`, AES-256 (revision 6), exists in the
+  trunk with the same PDF 1.7 and extension level 8 output. The order is
+  that of synopse/mORMot2#690: `elAES_128` before `elAES_256`
 
 ### Output That Differs
 
@@ -212,7 +216,8 @@ millimetres.
 
 New, with no trunk counterpart: tagged PDF (`ExportPdfTagged`, before the
 first `NewPage`), PDF/A-3 attachments (`AddExportPdfAttachment`), named
-formats (`DefineFormat`: H1 to H6, P, Strong, Em, Code), lists, quotes,
+formats (`DefineFormat`: H1 to H6, P, Code - Strong and Em are defined
+but read by nothing), lists, quotes,
 captions, `Columns2`.
 
 **Gone, to be rewritten in the program:**
