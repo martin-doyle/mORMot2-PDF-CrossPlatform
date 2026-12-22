@@ -655,8 +655,9 @@ begin
     exit;
   end;
   SetLength(junk, 4096);
+  // a fixed pattern: a failure has to be reproducible from the log
   for i := 1 to length(junk) do
-    junk[i] := AnsiChar(Random32 and 255);
+    junk[i] := AnsiChar((i * 151 + i shr 5) and 255);
   PCardinal(junk)^ := $00000100; // looks like a TrueType sfnt header
   ClearRequest(req);
   SetLength(req.Unicodes, 1);
@@ -666,11 +667,10 @@ begin
     font := fFont
   else
     font := nil;
-  // must not crash; whatever comes back, it must not claim to hold glyph A
-  if FontSubsetter.Subset(junk, req, FaceHandle(font), sub) then
-    Check(SfntGlyphLength(sub, 1) <= 0, 'garbage produced a glyph')
-  else
-    CheckEqual(sub, '', 'failure must not return data');
+  // must not crash, and must not hand junk on as a font to embed
+  Check(not FontSubsetter.Subset(junk, req, FaceHandle(font), sub),
+    'garbage accepted as a font');
+  CheckEqual(sub, '', 'failure must not return data');
   {$ifdef OSWINDOWS}
   // FontSub resolves the code points through the font: it needs the handle
   if font <> nil then
