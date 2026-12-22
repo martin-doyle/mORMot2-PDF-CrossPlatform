@@ -833,6 +833,10 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed:** `TextWidth` and `MeasureText` added `Tc` and `Tw` unscaled by
+  the horizontal scaling (`Tz`), which scales them as the glyphs, and an
+  empty text measured `-Tc`; `MultilineTextRect` drew the CRLF that ends
+  the whole text as two characters of the last line
 - **Fixed (EMF):** a pixel set with `SetPixelV` (`Canvas.Pixels[]`) after
   a pen change took the colour or width of the line drawn before it, as
   it compared with the pen selected, not with what was written last

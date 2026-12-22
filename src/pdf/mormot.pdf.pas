@@ -11669,14 +11669,16 @@ begin
 end;
 
 // summed in font units and counted spacings, not in rounded points: a long
-// line of a row that fits exactly would otherwise not
+// line of a row that fits exactly would otherwise not; no Tc after the last
+// character, and Tz scales Tc and Tw as the glyphs (ISO 32000-1 9.4.4)
 function TPdfPage.SpacedWidth(Units: Int64; Chars, Spaces: integer): double;
 begin
-  result := Units * fFontSize / 1000;
+  result := Units * fFontSize / 1000 + Spaces * fWordSpace;
+  if Chars > 1 then
+    result := result + (Chars - 1) * fCharSpace;
   if (fHorizontalScaling <> 0) and
      (fHorizontalScaling <> 100) then
     result := result * fHorizontalScaling / 100;
-  result := result + Chars * fCharSpace + Spaces * fWordSpace;
 end;
 
 constructor TPdfPage.Create(ADoc: TPdfDocument);
@@ -11744,7 +11746,7 @@ begin
     AddCharWidth(Text, next, utf8, units, chars);
     // the prefix fits when its TextWidth does - no Tc and no Tw after its
     // last character - computed the same way, 0.001 pt for the rounding
-    fit := SpacedWidth(units, chars, spaces) - fCharSpace;
+    fit := SpacedWidth(units, chars, spaces);
     if fit <= Width + 0.001 then
       result := next - 1 // the bytes of the characters that fit
     else if fCharSpace >= 0 then
@@ -11842,7 +11844,7 @@ begin
       inc(spaces);
     i := next;
   end;
-  result := SpacedWidth(units, chars, spaces) - fCharSpace;
+  result := SpacedWidth(units, chars, spaces);
 end;
 
 
@@ -12594,6 +12596,11 @@ begin
     end;
     s2 := s2 + s1;
   end;
+  ln := Length(s2); // the CRLF that ends the text ends no line to draw
+  if (ln >= 2) and
+     (s2[ln] = #10) and
+     (s2[ln - 1] = #13) then
+    s2 := copy(s2, 1, ln - 2);
   if s2 <> '' then
     ShowText(copy(s2, 1, MeasureText(s2, width)));
   EndText;

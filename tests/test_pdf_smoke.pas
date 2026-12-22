@@ -5534,8 +5534,40 @@ begin
     PDF.Canvas.SetWordSpace(2);
     CheckSame(PDF.Canvas.TextWidth('A '), 12, 1E-4, 'A space with Tw 2');
     CheckEqual(PDF.Canvas.MeasureText('A B', 12), 2, 'A space fits');
+    // an empty text is no width, whatever Tc is
+    PDF.Canvas.SetWordSpace(0);
+    PDF.Canvas.SetCharSpace(2);
+    CheckSame(PDF.Canvas.TextWidth(''), 0, 1E-4, 'empty with Tc 2');
+    // Tz scales Tc and Tw as the glyphs: (6 + 6 + 2) * 2 and (18 + 2) * 2
+    PDF.Canvas.SetHorizontalScaling(200);
+    CheckSame(PDF.Canvas.TextWidth('AB'), 28, 1E-4, 'AB with Tc 2, Tz 200');
+    CheckEqual(PDF.Canvas.MeasureText('AB', 27.9), 1, 'AB not in 27.9 pt');
+    PDF.Canvas.SetCharSpace(0);
+    PDF.Canvas.SetWordSpace(2);
+    CheckSame(PDF.Canvas.TextWidth('A B'), 40, 1E-4, 'A B with Tw 2, Tz 200');
   finally
     PDF.Free;
+  end;
+  // a CRLF that ends the text is not drawn
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 10, []);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 200, 0),
+        'AB'#13#10'CD'#13#10, true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(CD) Tj', drawn) > 0, 'the last line without its CRLF');
+  finally
+    Stream.Free;
   end;
   // MultilineTextRect wraps with the Tc after each word: 'A B' is 20 pt
   // wide with Tc 1, so B goes to the next line of a 19 pt box, not lost
