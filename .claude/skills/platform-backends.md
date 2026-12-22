@@ -35,9 +35,11 @@ What stays Windows-only in `mormot.pdf`:
   and `TPdfDocumentGdi` set `GdiScreenLogPixels` (`GetDeviceCaps(LOGPIXELSY)`
   of a compatible DC) on Windows - no font service. It follows the process's
   DPI awareness: a program whose `.res` carries the Lazarus DPI-aware
-  manifest gets the real DPI (144 at 150 % scaling), and `TGDIPages` lays its
-  pages out with it - compare demo PDFs only between builds with the same
-  `.res`
+  manifest gets the real DPI (144 at 150 % scaling). `TGDIPages.ExportPdfStream`
+  sets its document to 96: the text baseline the bridge adds in pixels and
+  the pen widths would move with the DPI (`TestExportIndependentOfScreenDpi`,
+  a DPI-aware thread); a `TPdfDocumentVcl` of the program's own keeps the
+  screen's
 - `TPdfDocument.EmfDC` (`USE_METAFILE`), a compatible DC made when first
   needed - it stays in the engine, protected; the EMF renderer that uses it
   (`TMetaFileCanvas`, `EnumEnhMetaFile`, `TPdfEnum`'s own fonts,

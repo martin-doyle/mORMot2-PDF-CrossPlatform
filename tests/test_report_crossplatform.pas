@@ -9,6 +9,9 @@ interface
 {$I mormot.defines.inc}
 
 uses
+  {$ifdef OSWINDOWS}
+  Windows,      // GetProcAddress, GetDeviceCaps: the DPI of a thread
+  {$endif OSWINDOWS}
   {$ifdef FPC}
   Interfaces,   // registers the widgetset (Win32 on Windows, GTK2/Cocoa on Unix)
   {$endif FPC}
@@ -90,6 +93,8 @@ type
     procedure TestTableBandingAcrossPageBreak;
     /// an outline destination uses the bottom margin of its own page
     procedure TestOutlinePerPageMargin;
+    /// the PDF export is the same whatever the DPI of the screen
+    procedure TestExportIndependentOfScreenDpi;
     /// a call out of order or with a wrong argument raises EPdfReport
     procedure TestMisuseRaises;
     /// PDF/A and Tagged keep the base-14 replacement off, in any order
@@ -2054,6 +2059,79 @@ begin
         (PosEx(' ', same, sp + 1) > sp + 1), 'two destinations written');
   CheckEqual(copy(changed, 1, cp - 1), copy(same, 1, sp - 1),
     'the first heading keeps its destination');
+end;
+
+{ a heading, text and a rule, exported: normalized, and the DPI the screen had
+  while it was laid out and exported - in a thread of DPI awareness Context
+  (-1 unaware: 96, -2 system aware: the real one) }
+function DpiReportPdf(Context: PtrInt; out Dpi: integer): RawUtf8;
+{$ifdef OSWINDOWS}
+type
+  TSetThreadDpiAwarenessContext = function(Context: PtrInt): PtrInt; stdcall;
+var
+  setctx: TSetThreadDpiAwarenessContext;
+  dc: HDC;
+{$endif OSWINDOWS}
+var
+  old: PtrInt;
+  Report: TGDIPages;
+  MS: TMemoryStream;
+  s: RawByteString;
+  err: RawUtf8;
+begin
+  old := 0;
+  {$ifdef OSWINDOWS}
+  @setctx := nil;
+  @setctx := GetProcAddress(GetModuleHandle('user32.dll'),
+    'SetThreadDpiAwarenessContext');
+  if Assigned(setctx) then
+    old := setctx(Context);
+  {$endif OSWINDOWS}
+  try
+    {$ifdef OSWINDOWS}
+    dc := CreateCompatibleDC(0);
+    Dpi := GetDeviceCaps(dc, LOGPIXELSY);
+    DeleteDC(dc);
+    {$else}
+    Dpi := 96;
+    {$endif OSWINDOWS}
+    Report := TGDIPages.Create(nil);
+    MS := TMemoryStream.Create;
+    try
+      Report.NewPage;
+      Report.DrawHeading(1, 'Heading');
+      Report.DrawText('Some text under it');
+      Report.DrawLine(2000, 6000, 12000, 6000, 1, clBlack);
+      Report.EndDoc;
+      Report.ExportPdfStream(MS);
+      SetString(s, PAnsiChar(MS.Memory), MS.Size);
+    finally
+      MS.Free;
+      Report.Free;
+    end;
+  finally
+    {$ifdef OSWINDOWS}
+    if old <> 0 then
+      setctx(old);
+    {$endif OSWINDOWS}
+  end;
+  result := NormalizePdf(s, err);
+end;
+
+procedure TReportTests.TestExportIndependentOfScreenDpi;
+var
+  ref, aware: RawUtf8;
+  refdpi, dpi: integer;
+begin
+  { the export took the screen DPI for its canvas: the text baseline (the
+    font size added in pixels) and the pen widths moved with it }
+  ref := DpiReportPdf(-1, refdpi);
+  aware := DpiReportPdf(-2, dpi);
+  if (refdpi <> 96) or
+     (dpi = 96) then
+    Check(true, 'SKIP: the screen has 96 dpi, or no DPI-aware thread')
+  else
+    Check(aware = ref, 'the same PDF at the screen DPI as at 96');
 end;
 
 end.

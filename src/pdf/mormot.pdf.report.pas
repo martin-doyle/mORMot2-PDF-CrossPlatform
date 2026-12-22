@@ -3051,6 +3051,9 @@ begin
   try
     PDF := TPdfDocumentVcl.Create(fUseOutlines, 0, fExportPdfLevel);
     try
+      // the layout is in 1/100 mm: the canvas at 96 dpi, not the screen's,
+      // so the text baseline and the pen widths do not move with it
+      PDF.ScreenLogPixels := 96;
       // Resolve author/subject: use dedicated export fields when set,
       // otherwise fall back to the report-level Author/Subject properties.
       PdfAuthor := fExportPdfAuthor;
