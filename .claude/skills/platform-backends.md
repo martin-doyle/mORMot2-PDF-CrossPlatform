@@ -558,6 +558,8 @@ GDI API mapping:
 | `EnumTrueTypeFonts` | `EnumFontFamiliesExW` (`DEFAULT_CHARSET`, TrueType and device fonts, no `@` vertical names) on a DC of its own, plus `AddRegisteredFontNames` |
 | `GdiScreenLogPixels` (no interface) | `GetDeviceCaps(CreateCompatibleDC(0), LOGPIXELSY)` |
 
+**Variable fonts.** A named instance GDI lists as a family of its own (`Bahnschrift Condensed`) is measured as the default instance: `GetFontData` gives the whole variable file (with `fvar`), its `hmtx` the default advances, not those GDI reports for the instance (its `A` narrower in GDI than measured; `TestVariableInstanceIsDefault`, ROADMAP "Named Instances of Variable Fonts").
+
 No additional runtime dependency — GDI is part of Windows.
 
 ---

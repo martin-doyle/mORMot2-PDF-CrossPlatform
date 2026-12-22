@@ -17,6 +17,9 @@ uses
   mormot.core.text,
   mormot.core.test,
   mormot.lib.core,
+  {$ifdef OSWINDOWS}
+  Windows,
+  {$endif OSWINDOWS}
   {$ifndef OSWINDOWS}
   mormot.lib.freetype,  // FreeType face validation
   {$endif OSWINDOWS}
@@ -71,6 +74,11 @@ type
     /// byte 173 of a simple font is measured, by the document and by the
     // measurer, and written to /Widths with the advance of the hyphen
     procedure TestSoftHyphenWidth;
+    {$ifdef OSWINDOWS}
+    /// a named instance of a variable font is measured as the default
+    // instance: the program GDI hands over is the whole variable file
+    procedure TestVariableInstanceIsDefault;
+    {$endif OSWINDOWS}
   end;
 
 /// the full name of a font of tests/fonts, '' if it is not found
@@ -122,10 +130,11 @@ const
   /// the system faces this OS is expected to have: the extras that run here
   // - with --require-fonts a missing one fails (SystemFaceExtra)
   {$ifdef OSWINDOWS}
-  REQUIRED_SYSTEM_FACES: array[0..12] of RawUtf8 = (
+  REQUIRED_SYSTEM_FACES: array[0..14] of RawUtf8 = (
     'Microsoft YaHei', 'Tahoma', 'MS Gothic', 'Nirmala UI', 'Verdana',
     'Gabriola', 'MS UI Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI',
-    'Microsoft JhengHei UI', 'Times New Roman', 'Arial', 'Courier New');
+    'Microsoft JhengHei UI', 'Times New Roman', 'Arial', 'Courier New',
+    'Bahnschrift', 'Bahnschrift Condensed');
   {$else}
   {$ifdef OSDARWIN}
   REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (
@@ -1797,6 +1806,94 @@ begin
     UnregisterFontData; // all of them: EnsureTestFonts registers again
   end;
 end;
+
+{$ifdef OSWINDOWS}
+procedure TPdfCrossPlatTests.TestVariableInstanceIsDefault;
+const
+  FVAR: array[0..3] of AnsiChar = 'fvar';
+var
+  faces: array[0..1] of IFontFace;
+  sizes: array[0..1] of cardinal;
+
+  // the advance of 'A' at -1000, -1 if the face cannot be created
+  function AdvanceOfA(const Family: RawUtf8; Index: integer): integer;
+  var
+    req: TFontRequest;
+    abc: TFontCharAbcArray;
+  begin
+    result := -1;
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(Family);
+    req.Height := -1000;
+    req.CharSet := TEST_FONT_CHARSET;
+    req.Weight := 400;
+    faces[Index] := FontProvider.CreateFace(req);
+    sizes[Index] := 0;
+    if faces[Index] = nil then
+      exit;
+    sizes[Index] := faces[Index].GetFontData(0, 0, nil, 0);
+    if faces[Index].GetCharAbcWidths(ord('A'), ord('A'), abc) and
+       (length(abc) = 1) then
+      result := abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC;
+  end;
+
+  // the advance GDI reports for 'A' in the face's own font, -1 on failure
+  function DrawnAdvanceOfA(const Face: IFontFace): integer;
+  var
+    dc: HDC;
+    old: HGDIOBJ;
+    w: integer;
+  begin
+    result := -1;
+    dc := CreateCompatibleDC(0);
+    old := SelectObject(dc, HFONT(Face.Handle));
+    if GetCharWidth32W(dc, ord('A'), ord('A'), w) then
+      result := w;
+    SelectObject(dc, old);
+    DeleteDC(dc);
+  end;
+
+var
+  regular, condensed, drawn: integer;
+  fvarsize: cardinal;
+  doc: TPdfDocument;
+begin
+  // documented limit (platform-backends skill): the font data and its hmtx
+  // are those of the default instance, so the widths are too
+  if not SystemFaceExtra(self, 'Bahnschrift') or
+     not SystemFaceExtra(self, 'Bahnschrift Condensed') then
+    exit;
+  regular := AdvanceOfA('Bahnschrift', 0);
+  condensed := AdvanceOfA('Bahnschrift Condensed', 1);
+  Check(regular > 0, 'Bahnschrift A');
+  if not Check(faces[1] <> nil, 'Bahnschrift Condensed face') then
+    exit;
+  // the face is the instance: GDI reports its 'A' narrower
+  drawn := DrawnAdvanceOfA(faces[1]);
+  CheckUtf8((drawn > 0) and (drawn < regular - 100),
+    'GDI reports Bahnschrift Condensed A as % (regular %)', [drawn, regular]);
+  // its font data is the whole variable file
+  fvarsize := faces[1].GetFontData(PCardinal(@FVAR)^, 0, nil, 0);
+  CheckUtf8((fvarsize > 0) and (fvarsize <> FONT_DATA_ERROR),
+    'Bahnschrift Condensed fvar: %', [fvarsize]);
+  CheckUtf8(sizes[1] = sizes[0], 'Bahnschrift Condensed data: % instead of %',
+    [sizes[1], sizes[0]]);
+  // measured with the advances of the default instance, by the face and the
+  // document
+  CheckUtf8(condensed = regular, 'Bahnschrift Condensed A: % instead of %',
+    [condensed, regular]);
+  doc := TPdfDocument.Create;
+  try
+    doc.EmbeddedTtf := true;
+    doc.AddPage;
+    doc.Canvas.SetFont('Bahnschrift Condensed', 1000, []);
+    CheckSame(doc.Canvas.TextWidth('A'), regular, 1E-3,
+      'Bahnschrift Condensed A in the document');
+  finally
+    doc.Free;
+  end;
+end;
+{$endif OSWINDOWS}
 
 procedure TPdfCrossPlatTests.TestSoftHyphenWidth;
 const

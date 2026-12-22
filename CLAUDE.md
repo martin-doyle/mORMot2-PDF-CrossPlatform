@@ -427,6 +427,8 @@ knowledge in the skills.
   Android64 layer 1 only: no VCL), not the preview
 - **Table pagination:** no row break within a cell (R-10)
 - **Symbol fonts on POSIX:** embedded whole, not subset (R-15b)
+- **Variable fonts on Windows:** a named instance (`Bahnschrift Condensed`)
+  is measured with the advances of the default instance
 - **TTC collections:** FreeType's lookup by name reaches only face 0 of a
   system `.ttc` (R-11); a registered collection takes a face index, and
   Windows resolves every face

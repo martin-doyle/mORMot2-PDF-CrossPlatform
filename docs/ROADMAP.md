@@ -1802,6 +1802,18 @@ face index. Add one so the remaining faces can be selected by name. The
 FreeType backend already extracts a single face as a standalone sfnt
 (`ExtractSfntFromTtc`), so the embedding side needs no change.
 
+### Named Instances of Variable Fonts (Windows) — unprioritised
+
+GDI offers a named instance of a variable font as a family of its own
+(`Bahnschrift Condensed`) and reports the instance's advances for it, but
+`GetFontData` returns the whole variable file (with `fvar`), whose `hmtx`
+holds the advances of the default instance. The engine measures with
+those: the widths are those of the default instance, not of the one asked
+for - GDI reports the condensed `A` narrower than the engine measures it
+(`TestVariableInstanceIsDefault`). What the embedded program shows is not
+measured. A fix needs a static instance of the
+font - a feature, not before R-28. The POSIX backend was not measured.
+
 ### R-30 — Rebuild the Published Accessibility References — after R-28 and the merge of R-29
 
 **Why.** The tagged output is checked by validators, not against examples
