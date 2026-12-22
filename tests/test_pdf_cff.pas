@@ -559,6 +559,19 @@ begin
     result.Seal(#0#1#0#0);
 end;
 
+// the font file of FakeFace, the face freed
+function FakeFaceBytes(const Chars, Glyphs: array of integer;
+  const Cff: RawByteString; const Marker: RawByteString = '';
+  const PostScript: RawByteString = ''): RawByteString;
+var
+  face: TFakeFace;
+  owner: IFontFace;
+begin
+  face := FakeFace(Chars, Glyphs, Cff, Marker, PostScript);
+  owner := face; // frees it on return
+  result := face.fWhole;
+end;
+
 const
   // Greek, Cyrillic and Latin Extended, out of the glyph order of most faces
   MIXED_TEXT: RawUtf8 = {$ifdef HASCODEPAGE}
@@ -1432,9 +1445,9 @@ var
   keep: IFontSubsetter;
 begin
   // a subset whose charset gives the glyphs the CIDs of the face is embedded
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
-    'SUBSET-SAME-CIDS')).fWhole);
+    'SUBSET-SAME-CIDS')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -1444,9 +1457,9 @@ begin
   Check(PosEx('SUBSET-SAME-CIDS', s) > 0, 'the subset embedded');
   Check(PosEx('THE-WHOLE-FACE', s) = 0, 'not the face');
   // other CIDs: the content would draw other glyphs - the face is embedded
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset(142), 391, 392, '', true, 0,
-    'SUBSET-OTHER-CIDS')).fWhole);
+    'SUBSET-OTHER-CIDS')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -1456,9 +1469,9 @@ begin
   Check(PosEx('SUBSET-OTHER-CIDS', s) = 0, 'not the subset');
   Check(PosEx('THE-WHOLE-FACE', s) > 0, 'the face embedded');
   // a subset that is no CID-keyed CFF any more
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(false, FAKE_GLYPHS, '', 391, 392, '', true, 0,
-    'SUBSET-NAME-KEYED')).fWhole);
+    'SUBSET-NAME-KEYED')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -1467,9 +1480,9 @@ begin
   Check(PosEx('SUBSET-NAME-KEYED', s) = 0, 'not the name-keyed subset');
   Check(PosEx('THE-WHOLE-FACE', s) > 0, 'the face embedded instead');
   // the same CIDs, but glyph 41 left out: CID 100 would draw nothing
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, 8, FakeCidCharset(141, 8), 391, 392, '', true, 0,
-    'SUBSET-TOO-SHORT')).fWhole);
+    'SUBSET-TOO-SHORT')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -2477,9 +2490,9 @@ var
   raised: boolean;
 begin
   // a CID-keyed face: its bare 'CFF ' table as CIDFontType0C, its ROS
-  keep := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  keep := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
-    'CID-KEYED', 'Japan1', 6)).fWhole);
+    'CID-KEYED', 'Japan1', 6)));
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
     'CID-KEYED', 'Japan1', 6)), ALIAS_TEXT, keep);
@@ -2497,9 +2510,9 @@ begin
   Check(PosEx(FAKE_FACE, s) = 0, 'not the family name');
   // a space in it is #20 in a PDF name; the PostScript name of the sfnt is
   // not the bare CFF's
-  keep := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  keep := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
-    'CID KEYED'), '', 'Other-PS').fWhole);
+    'CID KEYED'), '', 'Other-PS'));
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
     'CID KEYED'), '', 'Other-PS'), ALIAS_TEXT, keep);
