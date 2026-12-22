@@ -39,6 +39,9 @@ type
     procedure SystemFaces;
     procedure Type0Codes;
     procedure Type0CodesOfAFace;
+    /// a character only measured does not take the /ToUnicode value of a
+    // drawn one of the same glyph
+    procedure Type0AliasMeasuredOnly;
     /// U+FEFF in the text, mapped by the face, is neither drawn nor written
     // to /ToUnicode, and measures nothing
     procedure ByteOrderMarkNotDrawn;
@@ -1112,6 +1115,33 @@ begin
     '<0007> <0100>'#10'<0029> <0104>'#10'endbfchar', s) > 0,
     '/ToUnicode: sorted, the smaller character of code 7');
   Check(PosEx('<00290007000200070003>', s) > 0, 'the text in glyph codes');
+end;
+
+procedure DrawAliasMeasuredOnly(Pdf: TPdfDocument);
+const
+  // U+0100 and U+0103: both glyph 7 of the fake face
+  SMALLER: RawUtf8 = {$ifdef HASCODEPAGE} #$0100 {$else} #$C4#$80 {$endif};
+  LARGER: RawUtf8 = {$ifdef HASCODEPAGE} #$0103 {$else} #$C4#$83 {$endif};
+var
+  w: SynUnicode;
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  w := Utf8ToSynUnicode(SMALLER);
+  Pdf.Canvas.UnicodeTextWidth(pointer(w)); // measured, as a line break does
+  DrawUtf8Text(Pdf, 40, 700, LARGER);
+end;
+
+procedure TPdfCffTests.Type0AliasMeasuredOnly;
+var
+  s: RawUtf8;
+begin
+  { the smaller code point of a glyph wins its /ToUnicode value: one only
+    measured - a word MultilineTextRect measured and did not draw - took it
+    from the character drawn }
+  s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS, ''), '', nil,
+    DrawAliasMeasuredOnly);
+  Check(PosEx('<0007> <0103>', s) > 0, 'the drawn character');
+  Check(PosEx('<0007> <0100>', s) = 0, 'not the measured one');
 end;
 
 procedure TPdfCffTests.Type0CidCodes;

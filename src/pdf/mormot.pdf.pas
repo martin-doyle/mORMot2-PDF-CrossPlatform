@@ -3057,6 +3057,9 @@ type
     // collided with each other and with real characters
     fShapedGlyph: TSortedWordArray;
     fShapedWidth: TWordDynArray;
+    // the code points of fUsedWideChar[] drawn, on the WinAnsi font - the
+    // others were only measured, and give way in /ToUnicode (PdfUsedCodes)
+    fDrawnCode: TSortedIntegerArray;
     // shared with the Unicode instance, released by reference counting
     fFace: IFontFace;
     fFixedWidth: boolean;
@@ -3115,6 +3118,8 @@ type
     function GetSubset: PPdfFontSubset;
     // low level add glyph (returns the real glyph index found, aGlyph if none)
     function GetAndMarkGlyphAsUsed(aGlyph: word): word;
+    // mark the registered code points of aGlyph as drawn (fDrawnCode)
+    procedure MarkGlyphDrawn(aGlyph: word);
     // register a glyph without a code point, see fShapedGlyph
     procedure AddShapedGlyph(aGlyph: word; aWidth: integer);
     // the glyphs used by this WinAnsi font, as /W and /ToUnicode list them
@@ -5917,6 +5922,7 @@ begin
       'fallback font - set FontFallBackName to a font that has it', [
       Canvas.fDoc.NotdefRefusedBy, IntToHex(ord(Char), 4),
       Canvas.fDoc.fTrueTypeFonts[Ttf.fTrueTypeFontsIndex - 1]]);
+  fnt.fDrawnCode.Add(ord(Char)); // not only measured: its /ToUnicode value
   if (Canvas.fPage.Font <> fnt.UnicodeFont) and
      (fnt.UnicodeFont = nil) then
     fnt.CreateAssociatedUnicodeFont;
@@ -7058,6 +7064,16 @@ begin
   fUsedWide[result].Used := i; // update Width and Glyph
 end;
 
+procedure TPdfFontTrueType.MarkGlyphDrawn(aGlyph: word);
+var
+  i: PtrInt;
+begin
+  if aGlyph <> 0 then
+    for i := 0 to fUsedWideChar.Count - 1 do
+      if fUsedWide[i].Glyph = aGlyph then
+        fDrawnCode.Add(fUsedWideChar.Values[i]);
+end;
+
 function TPdfFontTrueType.GetAndMarkGlyphAsUsed(aGlyph: word): word;
 var
   i: PtrInt;
@@ -7069,7 +7085,10 @@ begin
   wa := WinAnsiFont; // wa.fUsedWide[] = glyphs used by ShowText
   for i := 0 to wa.fUsedWideChar.Count - 1 do
     if wa.fUsedWide[i].Glyph = aGlyph then
+    begin
+      wa.MarkGlyphDrawn(aGlyph); // perhaps only measured so far
       exit; // fast return already existing glyph index
+    end;
   if wa.fShapedGlyph.IndexOf(aGlyph) >= 0 then
     exit;
   // 2. register this glyph, and return Ttf glyph - the index is one of the
@@ -7086,6 +7105,7 @@ begin
       // pointer before the call would leave a stale reference
       idx := uni.WinAnsiFont.FindOrAddUsedCodePoint(uni.fUsedWideChar.Values[i]);
       result := uni.WinAnsiFont.fUsedWide[idx].Glyph;
+      uni.WinAnsiFont.MarkGlyphDrawn(result);
       exit; // result may be 0 if this glyph doesn't exist in the CMAP content
     end;
   // 3. GSUB-substituted glyph (Arabic contextual form, ligature, etc.):
@@ -7232,10 +7252,13 @@ var
   idx: integer;
   w: integer;
 begin
-  // Step 1: already registered in WinAnsi tracking arrays - nothing to do
+  // Step 1: already registered in WinAnsi tracking arrays - drawn now
   for i := 0 to fUsedWideChar.Count - 1 do
     if fUsedWide[i].Glyph = aGlyph then
+    begin
+      MarkGlyphDrawn(aGlyph);
       exit;
+    end;
   if fShapedGlyph.IndexOf(aGlyph) >= 0 then
     exit;
   // Step 2: reverse CMAP lookup (same logic as GetAndMarkGlyphAsUsed Step 2)
@@ -7246,6 +7269,7 @@ begin
          (uni.fUsedWideChar.Values[i] <> $feff) then // as GetAndMarkGlyphAsUsed
       begin
         idx := uni.WinAnsiFont.FindOrAddUsedCodePoint(uni.fUsedWideChar.Values[i]);
+        uni.WinAnsiFont.MarkGlyphDrawn(uni.WinAnsiFont.fUsedWide[idx].Glyph);
         exit; // width from CMAP hmtx data
       end;
   // Step 3: GSUB-only glyph not in CMAP - register it by its index.
@@ -8090,13 +8114,15 @@ begin
     'can be read%', [fDoc.fTrueTypeFonts[fTrueTypeFontsIndex - 1], style, hint]);
 end;
 
-// the used glyphs of a Type0 font as GlyphCode() shl 37 + code point shl 16
-// + width, sorted, one entry per code - the smallest code point wins
+// the used glyphs of a Type0 font as GlyphCode() shl 38 + code point shl 16
+// + width, sorted, one entry per code - a drawn code point before one only
+// measured (bit 37), then the smallest wins
 function PdfUsedCodes(WinAnsi: TPdfFontTrueType): TInt64DynArray;
 var
   keys: TIntegerDynArray;
   used: TUsedWide;
   i, n: PtrInt;
+  measured: Int64;
 begin
   WinAnsi.GetUsedGlyphs(keys, used);
   SetLength(result, length(keys));
@@ -8104,7 +8130,12 @@ begin
   for i := 0 to high(keys) do
     if used[i].Used <> 0 then
     begin
-      result[n] := Int64(WinAnsi.GlyphCode(used[i].Glyph)) shl 37 +
+      if (WinAnsi.fUsedWideChar.IndexOf(keys[i]) >= 0) and
+         (WinAnsi.fDrawnCode.IndexOf(keys[i]) < 0) then
+        measured := Int64(1) shl 37
+      else
+        measured := 0; // drawn, or a shaped glyph without a code point
+      result[n] := Int64(WinAnsi.GlyphCode(used[i].Glyph)) shl 38 + measured +
                    Int64(keys[i]) shl 16 + used[i].Width;
       inc(n);
     end;
@@ -8114,7 +8145,7 @@ begin
   n := 0;
   for i := 0 to high(result) do
     if (n = 0) or
-       (result[i] shr 37 <> result[n - 1] shr 37) then
+       (result[i] shr 38 <> result[n - 1] shr 38) then
     begin
       result[n] := result[i];
       inc(n);
@@ -8194,9 +8225,9 @@ begin
       // one c [w1 w2 ...] per run of consecutive codes
       for i := 0 to n - 1 do
       begin
-        code := cardinal(codes[i] shr 37);
+        code := cardinal(codes[i] shr 38);
         if (i = 0) or
-           (code <> cardinal(codes[i - 1] shr 37) + 1) then
+           (code <> cardinal(codes[i - 1] shr 38) + 1) then
         begin
           if i > 0 then
             WR.Add(']');
@@ -8233,7 +8264,7 @@ begin
           L := n;
         tounicode.Writer.Add(L).Add(' beginbfchar'#10);
         for i := ndx to ndx + L - 1 do
-          tounicode.Writer.Add('<').AddHex4(cardinal(codes[i] shr 37)).
+          tounicode.Writer.Add('<').AddHex4(cardinal(codes[i] shr 38)).
             Add('> <').AddHex4(cardinal(codes[i] shr 16) and $1fffff).
             Add('>'#10);
         dec(n, L);

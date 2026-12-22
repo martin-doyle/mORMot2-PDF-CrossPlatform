@@ -577,7 +577,8 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
       PdfUsedCodes ← WinAnsiFont.GetUsedGlyphs(keys, used): fUsedWide[] and
         fShapedGlyph merged in key order (a shaped glyph under $E000 + gid
         mod 4096); per used entry GlyphCode(Glyph) (the CID of a CID-keyed
-        CFF face), sorted, one entry per code (the smallest code point wins)
+        CFF face), sorted, one entry per code (a drawn code point before one
+        only measured - fDrawnCode - then the smallest wins)
       /W array from the codes, for every face (a fixed-pitch one too):
         c [w1 w2 ...] per run of consecutive codes
       ToUnicode codespace = <0000> <FFFF>, bfchar sorted by code, 99 per block

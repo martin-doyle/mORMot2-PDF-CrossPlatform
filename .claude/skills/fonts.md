@@ -697,10 +697,16 @@ PdfUsedCodes(WinAnsiFont)   GetUsedGlyphs: characters (fUsedWide[]) and
                             glyphs without a code point (fShapedGlyph),
                             merged in key order (§8); each glyph's code
                             GlyphCode() (the CID of a CID-keyed CFF face),
-                            sorted by code, one entry per code - the
-                            smallest code point wins (packed as GlyphCode
-                            shl 37 + code point shl 16 + width: 16 + 21 +
-                            16 bits)
+                            sorted by code, one entry per code - a drawn
+                            code point before one only measured
+                            (fDrawnCode, set by AddGlyphFromChar; a shaped
+                            or glyph-index lookup marks every code point
+                            registered for its glyph so far, as it cannot
+                            tell which one the run held),
+                            then the smallest wins (packed
+                            as GlyphCode shl 38 + measured-only bit 37 +
+                            code point shl 16 + width: 16 + 1 + 21 + 16
+                            bits; Type0AliasMeasuredOnly)
 /W array construction, for every face (a fixed-pitch one too: a viewer
 draws a code missing from /W at /DW, the space width):
   c [w1 w2 ...] per run of consecutive codes

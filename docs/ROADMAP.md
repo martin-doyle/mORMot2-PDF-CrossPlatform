@@ -704,6 +704,12 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** of two characters of one glyph (a Latin and a Cyrillic
+  letter alike), the smaller gave the glyph's `/ToUnicode` value even when it was
+  only measured - a word `MultilineTextRect` measured and did not draw -
+  and the other one drawn. A character drawn unshaped wins now; a shaped
+  run or glyph-index text marks every character registered for its glyph
+  so far as drawn, so there the smaller still gives the value
 - **Fixed:** a byte order mark (U+FEFF) inside a text was drawn by a face
   that maps it and written as its `/ToUnicode` value, which PDF/A-2/3
   forbids; in unshaped text it is neither drawn nor written now. A
