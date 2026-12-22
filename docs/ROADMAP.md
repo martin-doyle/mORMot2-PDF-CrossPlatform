@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** streamed page by page (`SaveToStreamDirectBegin`), a file
+  attached after a page flush was missing from the catalog's `/AF` array
+  (PDF/A-3 6.8) when an earlier file had been attached before that flush:
+  the array was written at the flush; it is written at the end now
 - **Fixed:** the `/EmbeddedFiles` name tree kept the attachments in the
   order they were added; ISO 32000-1 7.9.6 wants its keys sorted, and a
   reader may look a file up by them. It is sorted by the bytes of the keys

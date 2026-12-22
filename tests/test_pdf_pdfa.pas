@@ -35,6 +35,9 @@ type
     /// the EmbeddedFiles name tree is sorted by its keys, whatever order the
     // files were attached in
     procedure TestAttachmentsSorted;
+    /// streamed page by page: an attachment added after a page flush is in
+    // the catalog's /AF array too
+    procedure TestAttachmentAfterFlushInAF;
     procedure TestXmpExtensionSchemas;
     procedure TestFacturXMetadata;
     procedure TestPdfA3UToUnicodeForEveryFont;
@@ -184,6 +187,56 @@ begin
   e := PosEx('bersicht.xml)', s, i);
   Check((i > 0) and (a > i) and (b > a) and (c > b) and (d > c) and (e > d),
     'sorted by key bytes');
+end;
+
+procedure TPdfATests.TestAttachmentAfterFlushInAF;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s, num: RawByteString;
+  i, n, e: integer;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Info.Title := 'PDF/A test';
+      PDF.SaveToStreamDirectBegin(Stream);
+      PDF.AddPage;
+      PDF.CreateFileAttachmentFrom('<a/>', 'a.xml', 'first', 'text/xml',
+        0, 0, nil, afrData);
+      PDF.SaveToStreamDirectPageFlush;
+      PDF.AddPage;
+      PDF.CreateFileAttachmentFrom('<b/>', 'b.xml', 'second', 'text/xml',
+        0, 0, nil, afrSupplement);
+      PDF.SaveToStreamDirectEnd;
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  // the catalog's '/AF n 0 R', then the references of that array
+  num := '';
+  i := PosEx('/AF ', s);
+  if i > 0 then
+  begin
+    n := i + 4;
+    while s[n] in ['0'..'9'] do
+      inc(n);
+    num := copy(s, i + 4, n - i - 4);
+  end;
+  i := 0;
+  if num <> '' then
+    i := PosEx(#10 + num + ' 0 obj', s);
+  e := PosEx(']', s, i + 1);
+  Check((i > 0) and (e > i), 'the /AF array');
+  CheckEqual(CountOccurrences(' R', copy(s, i, e - i)), 2,
+    'both files associated');
 end;
 
 procedure TPdfATests.TestAttachmentFromFile;

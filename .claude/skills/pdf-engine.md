@@ -228,6 +228,9 @@ Doc.PdfAMetadaExtension := PdfMetadataFacturX('EN 16931');  // ZUGFeRD/Factur-X 
 Doc.SaveToStreamDirectBegin(Stream, ForceModDate)
 Doc.SaveToStreamDirectPageFlush(FlushCurrentPageNow)
 Doc.SaveToStreamDirectEnd
+// what is still open is written at the end, so later additions count -
+// among them the catalog with its /Names tree, the struct tree and the
+// catalog's /AF array (a file attached after a page flush)
 ```
 
 Callers of the trunk's `Doc.CreateOrGetImage(Bitmap)` and

@@ -11086,6 +11086,7 @@ begin
     begin
       af := TPdfArray.Create(fXRef);
       fxRef.AddObject(af);
+      af.fSaveAtTheEnd := true; // streamed: a file added after a page flush
       fRoot.Data.AddItem('AF', af);
     end;
     af.AddItem(fs);
