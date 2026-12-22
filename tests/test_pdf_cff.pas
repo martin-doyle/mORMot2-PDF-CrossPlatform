@@ -92,6 +92,8 @@ type
     procedure CffFontSet;
     /// a PostScript name past 127 bytes: /FontName and /BaseFont cut there
     procedure LongPostScriptName;
+    /// a (3,1) record outside the cmap table is no simple cmap
+    procedure BrokenSimpleCmapRecord;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -2874,6 +2876,24 @@ begin
   CheckEqual(length(fontname), 127, '/FontName cut at 127 bytes');
   Check(NameAfter(s, '/BaseFont/') = fontname, '/BaseFont the same');
   Check(PosEx(copy(long, 1, 128), s) = 0, 'no name past 127 bytes');
+end;
+
+procedure TPdfCffTests.BrokenSimpleCmapRecord;
+var
+  ttf: TPdfTtf;
+begin
+  // a (3,1) record far past the table, a (3,10) format 12 one after the
+  // directory: no simple cmap a viewer could use
+  ttf := CmapOf(Card16(0) + Card16(2) +
+    Card16(3) + Card16(1) + Card32($100000) +
+    Card16(3) + Card16(10) + Card32(20) +
+    Format12Subtable([$41, $41, 1]));
+  try
+    Check(ttf.HasCmap, 'the format 12 one read');
+    Check(ttf.NoSimpleCmap, 'the (3,1) outside the table not counted');
+  finally
+    ttf.Free;
+  end;
 end;
 
 end.

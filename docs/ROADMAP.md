@@ -774,6 +774,9 @@ v0.10.0 (2026-09-30).
   (fonts.md, "Not conforming")
 - **Fixed:** a PostScript or CFF name longer than 127 bytes went into
   `/FontName` and `/BaseFont` whole; it is cut at 127 bytes with its tag
+- **Fixed:** a face with a (3,1) cmap record pointing outside its cmap
+  table and a format 12 cmap was written as a simple TrueType font no
+  viewer could map; the broken record no longer counts as a simple cmap
 - **Fixed:** saving a tagged document took time quadratic in its size: the
   `/ParentTree` searched every struct element for each marked-content slot,
   and each array of the struct tree searched itself before every append.

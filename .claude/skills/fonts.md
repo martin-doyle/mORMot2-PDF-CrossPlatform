@@ -426,7 +426,8 @@ Preference order, in `TPdfTtf.LoadCmap`:
    character beyond the BMP is unsupported in the plain path for every
    face (ROADMAP "Supplementary-Plane Text"). Groups out of order or
    overlapping, or a glyph beyond 65535, make the cmap unreadable rather
-   than guessed. Sets `NoSimpleCmap` unless a (3,0)/(3,1) record exists;
+   than guessed. Sets `NoSimpleCmap` unless a (3,0)/(3,1) record exists
+   whose offset lies in the table (`BrokenSimpleCmapRecord`);
    leaves `Symbol` as `LoadCmap` set it, so a face with a (3,0) of another
    format stays a symbol font. Apple Color Emoji (format 12 under `(0,4)`)
    is read too, and still draws no emoji: its pictures are `sbix` bitmaps,

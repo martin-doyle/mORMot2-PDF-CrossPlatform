@@ -6813,8 +6813,9 @@ begin
     enc := U16(6 + i * 8);
     off := U32(8 + i * 8);
     if (plat = TTFCFP_MS_PLATFORMID) and
-       (enc <= TTFCFP_UNICODE_CHAR_SET) then
-      NoSimpleCmap := false; // a (3,0) or (3,1) of another format
+       (enc <= TTFCFP_UNICODE_CHAR_SET) and
+       (off + 4 <= L) then
+      NoSimpleCmap := false; // a (3,0) or (3,1) of another format, in the table
     if (off + 16 > L) or
        (U16(PtrInt(off)) <> 12) then
       continue;
