@@ -1401,6 +1401,12 @@ test that fails before its fix. Item 1 is also in the trunk's
    first column's paragraph in the tagged reading order (the renderer
    continues a block only from the command before): it needs the structure
    elements kept by block, decided with the tagging
+
+Left as it is (decided 2026-12-22, review of 2026-12): a cross-reference
+stream (PDF 1.5 and later, PDF/A-2 and A-3) gives the free object 0
+generation 255, the largest value of its one-byte field; ISO 32000-1
+7.5.4 asks 65535 of a cross-reference table, 7.5.8.3 names no value for a
+stream. Object 0 is never reused, so the field has no effect.
 ### Underline and Strike-Out Are Not Drawn — bug, fix after R-28
 
 Found on 2026-10-10 in `invoice_demo` (branch `feature/invoice-demo`), whose

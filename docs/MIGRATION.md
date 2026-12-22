@@ -111,6 +111,10 @@ protected font DC (`GetDCWithFont`): fonts are `TFontRequest`,
   the objects the first save had written. A save refused before it began
   writing (a struct element left open, a face excluded after its text was
   drawn) leaves the document as it was: fix the cause and save again
+- **The default `/CreationDate` and `/ModDate` are UTC**, as the `Z` they
+  end with says; the trunk wrote the local time with a `Z`. A
+  `CreationDate` set through `Info` is written as given: pass `NowUtc`, not
+  `Now`. `ModDate` is set by the save, or from its `ForceModDate`, also UTC
 - **`MeasureText` returns the byte count** of the characters that fit, so
   `copy(Text, 1, result)` is the text that fits; the trunk returned the
   index after them, one more whenever anything fits
