@@ -4146,6 +4146,9 @@ begin
   PathOut;
   fPathRecording := false;
   fCanvas.fNewPath := false;
+  // the m of the bracket went with the path: a line drawn before the
+  // painting record starts with its own m from the position
+  fDC[fDCIndex].Moved := false;
   if fPathStream = nil then
     exit;
   fPathBuf := fPathStream.Writer.ToPdfString;

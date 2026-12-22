@@ -758,6 +758,10 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed (EMF):** a `LineTo` or `ArcTo` between `EndPath` and the painting
+  record, with no `MoveTo` after the path, was written as `l` with no `m`
+  before it - the `m` of the path had gone with the path; it starts with
+  its own `m` at the current position now
 - **Fixed:** a form XObject (`TPdfFormWithCanvas`, `TPdfForm`) drawn on a
   page that had set `SetCharSpace`, `SetWordSpace`, `SetHorizontalScaling`
   or `SetLeading` took that spacing for its own text, which its canvas had

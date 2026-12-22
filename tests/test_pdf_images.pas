@@ -100,6 +100,9 @@ type
     /// a line after a record that ended its path with n is drawn: the n
     // left the renderer as if inside a path
     procedure MetaFileLineAfterEndedPath;
+    /// a line right after EndPath starts with its own m: the m of the path
+    // went with the path, not to the page
+    procedure MetaFileLineAfterPathBracket;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -2593,6 +2596,73 @@ begin
   end;
 end;
 
+// a line drawn between EndPath and StrokePath, with no MoveTo after the
+// path: Kind 0 after a shape, 1 after a MoveTo inside the path
+function LineAfterPathBracketEmf(Kind: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      MoveToEx(mc.Handle, 20, 20, nil);
+      BeginPath(mc.Handle);
+      if Kind = 0 then
+        Rectangle(mc.Handle, 250, 250, 300, 300)
+      else
+      begin
+        MoveToEx(mc.Handle, 10, 10, nil);
+        LineTo(mc.Handle, 50, 10);
+        MoveToEx(mc.Handle, 20, 150, nil);
+      end;
+      EndPath(mc.Handle);
+      LineTo(mc.Handle, 200, 350);
+      StrokePath(mc.Handle);
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
+var
+  k: integer;
+  txt, line: RawUtf8;
+  p, q, r: PtrInt;
+begin
+  for k := 0 to 1 do
+  begin
+    txt := LineAfterPathBracketEmf(k);
+    Check(txt <> '', 'rendered');
+    Check(ValidPaths(txt), 'every l after an m');
+    // the line right before the first l is the m of the line's own start,
+    // the position GDI draws it from: x = 20 px, 15 pt
+    p := PosEx(' l'#10, txt);
+    while (p > 1) and
+          (txt[p - 1] <> #10) do
+      dec(p);
+    q := p - 1; // the #10 ending the line before
+    Check((q > 2) and
+          (txt[q - 1] = 'm') and
+          (txt[q - 2] = ' '), 'an m right before the line');
+    r := q;
+    while (r > 1) and
+          (txt[r - 1] <> #10) do
+      dec(r);
+    line := copy(txt, r, q - r);
+    CheckSame(GetExtended(pointer(GetCsvItem(pointer(line), 0, ' '))), 15,
+      0.01, 'from x = 20 px');
+  end;
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterEndedPath;
 const
   STROKES: array[0..5] of integer = (1, 0, 1, 1, 2, 1);
@@ -4966,6 +5036,14 @@ var
   i: integer;
 begin
   for i := 1 to 24 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
+var
+  i: integer;
+begin
+  for i := 1 to 8 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
