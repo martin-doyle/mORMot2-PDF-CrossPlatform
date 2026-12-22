@@ -6496,52 +6496,36 @@ end;
 constructor TPdfFontType1.Create(AXref: TPdfXref; const AName: PdfString;
   WidthArray: PSmallIntArray);
 var
-  i: integer;
   c: AnsiChar;
-  defwidth: cardinal;
-  widths: TPdfArray;
 begin
   inherited Create(AXref, AName);
-  // adding standard element to the font definition
+  // adding standard element to the font definition - no FirstChar, LastChar,
+  // Widths or FontDescriptor: for the standard 14 fonts all four or none
+  // (ISO 32000-1 table 111), and the widths below are the reader's own
   Data.AddItem('Type', 'Font');
   Data.AddItem('Subtype', 'Type1');
   Data.AddItem('Encoding', 'WinAnsiEncoding');
-  Data.AddItem('FirstChar', 32);
-  Data.AddItem('LastChar', 255);
   Data.AddItem('BaseFont', FName);
-  // register font
+  FFirstChar := 32;
+  FLastChar := 255;
+  GetMem(fWinAnsiWidth, SizeOf(fWinAnsiWidth^));
   if WidthArray = nil then
   begin
      // [] -> Courier fixed-width font
     fDefaultWidth := DEFAULT_PDF_WIDTH;
     fAscent := 833;
     fDescent := -300;
+    for c := low(TPdfWinAnsiWidth) to high(TPdfWinAnsiWidth) do
+      fWinAnsiWidth^[c] := fDefaultWidth;
   end
   else
   begin
     // WidthArray[0]=Ascent, WidthArray[1]=Descent, WidthArray[2..]=Width(#32..)
     fAscent := WidthArray^[0];
     fDescent := WidthArray^[1];
-    // create "Width" table of the font  (256-32=224)
-    Data.AddItem('Widths', TPdfArray.Create(AXref, @WidthArray^[2], 224), true);
+    for c := low(TPdfWinAnsiWidth) to high(TPdfWinAnsiWidth) do
+      fWinAnsiWidth^[c] := WidthArray^[ord(c) - 30];
   end;
-  // initialize char widths array by default value (if missing width parameter
-  // is defined, use it as default value.)
-  if Data.PdfNumberByName('MissingWidth') <> nil then
-    defwidth := Data.PdfNumberByName('MissingWidth').Value
-  else
-    defwidth := fDefaultWidth; // typicaly 600 for Times
-  GetMem(fWinAnsiWidth, SizeOf(fWinAnsiWidth^));
-  for c := low(TPdfWinAnsiWidth) to high(TPdfWinAnsiWidth) do
-    fWinAnsiWidth^[c] := defwidth;
-  FFirstChar := Data.PdfNumberByName('FirstChar').Value;
-  FLastChar := Data.PdfNumberByName('LastChar').Value;
-  // fill width array with "Widths" table values.
-  widths := Data.PdfArrayByName('Widths');
-  if widths <> nil then
-    for i := 0 to widths.ItemCount - 1 do
-      if FFirstChar + i >= 32 then
-        fWinAnsiWidth^[AnsiChar(FFirstChar + i)] := TPdfNumber(widths[i]).Value;
 end;
 
 

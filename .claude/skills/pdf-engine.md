@@ -153,7 +153,7 @@ document.
 | `EmbeddedTtf` | boolean | True = embed TrueType fonts (a subset unless `EmbeddedWholeTtf`); default false - a Type0 font selected on a page (text beyond WinAnsi, any text of a CFF face or of a face without a (3,1)/(3,0) cmap) embeds its face anyway: `/Identity-H` needs the program |
 | `EmbeddedWholeTtf` | boolean | True = embed the whole face instead of a subset; default false |
 | `EmbeddedTtfIgnore` | `TRawUtf8List` | Font names excluded from optional embedding, also the one a used Type0 font asks for (its `/Identity-H` is then non-conforming); ignored for PDF/A and tagged output |
-| `StandardFontsReplace` | boolean | True = Arial/Times New Roman/Courier New (and Helvetica/Times/Courier) drawn as the base-14 Type1 fonts, WinAnsi text only; default false |
+| `StandardFontsReplace` | boolean | True = Arial/Times New Roman/Courier New (and Helvetica/Times/Courier) drawn as the base-14 Type1 fonts, WinAnsi text only; default false. Their dictionaries have no `/FirstChar`, `/LastChar`, `/Widths` or `/FontDescriptor` (ISO 32000-1 table 111: all four or none): a reader uses its own metrics of the standard font |
 | `DefaultPaperSize` | `TPdfPaperSize` | psA4 (default), psLetter, etc.; resets the orientation to portrait |
 | `DefaultPageWidth` | cardinal | Page width in PDF points (overrides PaperSize) |
 | `DefaultPageHeight` | cardinal | Page height in PDF points |

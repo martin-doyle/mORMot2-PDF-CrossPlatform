@@ -155,6 +155,9 @@ type
     procedure TestType0EmbedsProgram;
     /// a fallback face only measured, never drawn, does not fail the save
     procedure TestMeasuredFallbackSaves;
+    /// a standard 14 font has none of FirstChar, LastChar, Widths and
+    // FontDescriptor, and is measured with its widths all the same
+    procedure TestStandardFontsNoMetricKeys;
     /// MeasureText counts the bytes of the characters that fit
     procedure TestMeasureTextCount;
   private
@@ -1388,6 +1391,47 @@ begin
   s := OmegaPdf(true);
   Check(PosEx('/FontFile2', s) > 0, 'embedded: the program');
   Check(PosEx('/CIDToGIDMap/Identity', s) > 0, 'embedded: CIDToGIDMap Identity');
+end;
+
+procedure TPdfSmokeTests.TestStandardFontsNoMetricKeys;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { ISO 32000-1 table 111: "For the standard 14 fonts, the entries FirstChar,
+    LastChar, Widths, and FontDescriptor shall either all be present or all
+    be absent" - every standard font had /FirstChar and /LastChar alone (its
+    /Widths was an internal item, never written) }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 10, [], PDF_DEFAULT_CHARSET);
+      // the AFM widths of Helvetica: A 667, i 222, W 944
+      CheckSame(PDF.Canvas.TextWidth('AiW'), (667 + 222 + 944) / 100, 0.001,
+        'Helvetica measured with its widths');
+      PDF.Canvas.TextOut(40, 700, 'Helvetica');
+      PDF.Canvas.SetFont('Courier New', 10, [], PDF_DEFAULT_CHARSET);
+      CheckSame(PDF.Canvas.TextWidth('AiW'), 3 * 6, 0.001,
+        'Courier measured fixed-pitch');
+      PDF.Canvas.TextOut(40, 680, 'Courier');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  CheckEqual(CountOccurrences('/Subtype/Type1', s), 2, 'two standard fonts');
+  Check(PosEx('/FirstChar', s) = 0, 'no FirstChar');
+  Check(PosEx('/LastChar', s) = 0, 'no LastChar');
+  Check(PosEx('/Widths', s) = 0, 'no Widths');
+  Check(PosEx('/FontDescriptor', s) = 0, 'no FontDescriptor');
 end;
 
 procedure TPdfSmokeTests.TestMeasuredFallbackSaves;

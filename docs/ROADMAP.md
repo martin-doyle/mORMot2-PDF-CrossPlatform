@@ -704,6 +704,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** a standard 14 font (`StandardFontsReplace`) had `/FirstChar`
+  and `/LastChar` without `/Widths` and `/FontDescriptor`, which ISO
+  32000-1 wants all or none; it has none of them now
 - **Fixed:** with `EmbeddedTtf` off, text beyond WinAnsi was written
   through `/Identity-H` as glyph indexes of a face that was not in the
   file, which ISO 32000-1 forbids. A Type0 font selected on a page embeds
