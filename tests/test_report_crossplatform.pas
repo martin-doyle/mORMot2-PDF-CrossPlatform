@@ -1315,6 +1315,17 @@ begin
         Report.ExportPdfStandardFonts := false; // the same
       18, 19: // a title of spaces only: no bookmark text, no H element
         Report.DrawHeading(1, '  ');
+      20: // at the page bottom: the automatic page break must not reopen it
+        begin
+          Report.AddVerticalSpace(Report.PageHeight);
+          Report.EndDoc;
+          Report.DrawText('x');
+        end;
+      21:
+        begin
+          Report.EndDoc;
+          Report.NewPage;
+        end;
     end;
   finally
     MS.Free;
@@ -1832,7 +1843,7 @@ end;
 
 procedure TReportTests.TestMisuseRaises;
 const
-  MISUSE: array[0..19] of RawUtf8 = (
+  MISUSE: array[0..21] of RawUtf8 = (
     'drawing before NewPage', 'drawing after EndDoc', 'heading level 0',
     'heading level 7', 'empty heading', 'EndTable without BeginTable',
     'DrawTableHeader without BeginTable', 'DrawTableRow without BeginTable',
@@ -1842,7 +1853,8 @@ const
     'ExportPDF with Protect', 'ExportPDF without a page',
     'ExportPdfLevel after the first page',
     'ExportPdfStandardFonts changed after the first page',
-    'blank heading', 'blank heading before NewPage');
+    'blank heading', 'blank heading before NewPage',
+    'drawing after EndDoc at the page bottom', 'NewPage after EndDoc');
 var
   i: integer;
 begin

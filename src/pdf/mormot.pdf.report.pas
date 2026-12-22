@@ -274,6 +274,8 @@ type
     fBitmaps: TObjectList; // owns TBitmap objects
     fPageCount: integer;
     fCurrCmds: ^TDrawCommandList; // points to current page's command list
+    // set by EndDoc: NewPage, an automatic page break too, raises then
+    fDocEnded: boolean;
 
     { --- current layout state --- }
     fFontName: RawUtf8;
@@ -1204,6 +1206,9 @@ end;
 
 procedure TGDIPages.NewPage;
 begin
+  if fDocEnded then
+    EPdfReport.RaiseUtf8('%.NewPage: called after EndDoc - a new report ' +
+      'is a new instance', [self]);
   { close an open list on the page it started on, so L/LI never span pages }
   if not fRecordingListItem then
     CloseOpenList;
@@ -1233,6 +1238,7 @@ procedure TGDIPages.EndDoc;
 begin
   CloseOpenList;
   fCurrCmds := nil; // seal: catch stray drawing calls early
+  fDocEnded := true;
 end;
 
 procedure TGDIPages.SaveLayout;

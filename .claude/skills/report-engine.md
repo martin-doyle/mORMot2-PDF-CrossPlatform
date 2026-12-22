@@ -84,7 +84,7 @@ keeps the size and margins it was created with (`TPageData`).
 |---|---|
 | `NewPage` | Begin a new page - always, there is no check for content; `CurrentX`/`CurrentY` back to 0 |
 | `ForceNewPage` | the same as `NewPage` (it sets Y to the top again) |
-| `EndDoc` | Finalise document: closes an open list, then any further drawing raises; call it before export |
+| `EndDoc` | Finalise document: closes an open list, then any further drawing raises - `NewPage` too, also an automatic page break; call it before export |
 | `CurrentY` | Current Y position (read-only) |
 | `CurrentX` | Current X position (read/write) |
 | `PageWidth` | Content width (read-only) |
@@ -347,7 +347,7 @@ the header repeated, so the footer is never orphaned on a page of its own.
 - `LineHeightMM` is `FontSize * LineHeightFactor` converted to 1/100 mm — no canvas involved, identical on every platform.
 - Column loop in every row method: `for i := 0 to Min(High(Cells), High(fTableColWidths))` — extra cells are dropped, missing ones leave their columns empty.
 - `fTableColWidths`/`fTableColAligns` are populated from `Length(Layout.ColumnWidths)` / `Length(Layout.ColumnAligns)`: an empty `ColumnWidths` draws no cell at all. `DefaultColAligns` then gives every column an alignment, `tcaLeft` for the missing ones, in both `BeginTable` overloads: the cell code indexes `fTableColAligns` by column (`TestTableFewerAligns`).
-- `AddCommand` raises `EPdfReport` ("call NewPage before drawing") if `fCurrCmds = nil` — i.e. if `NewPage` was not called before any draw method, or after `EndDoc`.
+- `AddCommand` raises `EPdfReport` ("call NewPage before drawing") if `fCurrCmds = nil` — i.e. if `NewPage` was not called before any draw method, or after `EndDoc`. `NewPage` raises after `EndDoc` (`fDocEnded`), so a draw call at the page bottom cannot reopen the report through its automatic page break.
 
 ### Legacy API — ColWidths / ColAligns Arrays
 
