@@ -195,6 +195,8 @@ Doc.CreateBookMark(TopY, 'name')           // /XYZ destination, TopY in PDF poin
                                            // the name must be unique and not empty
 Doc.CreateOutline(Title, Level, TopY)      // Level 1=H1, 2=H2 etc. (0 = root); nil without UseOutlines;
                                            // closed unless .Opened := true, read when saved
+Doc.CreateOutlineUtf8(Title, Level, TopY)  // the same from RawUtf8: CreateOutline's string is ANSI on Delphi 7;
+                                           // TPdfOutlineEntry.TitleUtf8 beside .Title
 
 // Links & annotations
 Doc.CreateLink(Rect, 'bookmark')           // internal link; the bookmark may be created later
@@ -214,6 +216,7 @@ Doc.CreateOptionalContentRadioGroup(Groups)
 Doc.CreateFileAttachment(FileName, Description, MimeType, Relationship)
 Doc.CreateFileAttachmentFrom(Buffer, Title, Description, MimeType,
   CreationDate, ModDate, Stream, Relationship)
+Doc.CreateFileAttachmentFromUtf8(...)      // the same with RawUtf8 texts (any character on Delphi 7)
 // Relationship: afrUnspecified, afrSource, afrData, afrAlternative (default), afrSupplement
 // the /EmbeddedFiles name tree is kept sorted by the bytes of its keys (7.9.6):
 // 'Anlage.xml' < 'Zeitnachweis.xml' < 'factur-x.xml', in any order of the calls
@@ -878,7 +881,7 @@ When `Tagged = true`:
   forbids `.notdef` (`NotdefRefusedBy`)
 - Each page gains `/StructParents N`
 - A `StructTreeRoot` with `Document` root, leaf StructElems, and `ParentTree` number tree is serialized at `SaveToStreamDirectEnd`
-- The catalog gets `/ViewerPreferences <</DisplayDocTitle true>>`, and the XMP packet (`pdfuaid:part` 1, `dc:title` = `Info.Title`) is written at `SaveToStreamDirectEnd`. Set `Info.Title`: PDF/UA needs one
+- The catalog gets `/ViewerPreferences <</DisplayDocTitle true>>`, and the XMP packet (`pdfuaid:part` 1, `dc:title` = the UTF-8 `/Title` of `Info.Data`) is written at `SaveToStreamDirectEnd`. Set `Info.Title`: PDF/UA needs one
 - Every `TH` gets `/A <</O/Table/Scope/Column>>`; a `psrTHRow` element
   (also `/S /TH`) gets `/A <</O/Table/Scope/Row>>`. The role is appended to
   `TPdfStructRole` instead of a scope parameter on `BeginStructContent`, so

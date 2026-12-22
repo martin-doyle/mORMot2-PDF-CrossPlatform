@@ -1788,8 +1788,13 @@ type
     /// create an Outline entry at a specified position of the current page
     // - the outline tree is created from the specified numerical level (0=root),
     // just after the item added via the previous CreateOutline call
-    // - the title is a RTL string, to handle fully Unicode support
+    // - the title is a RTL string: on Delphi 7 an ANSI string, so
+    // CreateOutlineUtf8 is the call for any character
     function CreateOutline(const Title: string; Level: integer;
+      TopPosition: single): TPdfOutlineEntry;
+    /// create an Outline entry from an UTF-8 title
+    // - as CreateOutline, without a conversion through the RTL string
+    function CreateOutlineUtf8(const Title: RawUtf8; Level: integer;
       TopPosition: single): TPdfOutlineEntry;
     /// create a Destination
     // - the current PDF Canvas page is associated with this destination object
@@ -1844,8 +1849,15 @@ type
     // - Title is typically the file name (without any path)
     // - Description is a human readable description of the file content
     // - MimeType could be '' so it would be guessed from Title and Buffer
+    // - the texts are RTL strings: on Delphi 7 ANSI strings, so
+    // CreateFileAttachmentFromUtf8 is the call for any character
     function CreateFileAttachmentFrom(const Buffer: RawByteString;
       const Title, Description, MimeType: string; CreationDate, ModDate: TDateTime;
+      Stream: TStream = nil; Relationship: TPdfAFRelationship = afrAlternative): TPdfDictionary;
+    /// create an attached file from a buffer and/or a TStream, with UTF-8 texts
+    // - as CreateFileAttachmentFrom, without a conversion through the RTL string
+    function CreateFileAttachmentFromUtf8(const Buffer: RawByteString;
+      const Title, Description, MimeType: RawUtf8; CreationDate, ModDate: TDateTime;
       Stream: TStream = nil; Relationship: TPdfAFRelationship = afrAlternative): TPdfDictionary;
     /// retrieve the current PDF Canvas, associated to the current page
     property Canvas: TPdfCanvas
@@ -3303,11 +3315,13 @@ type
     fLast: TPdfOutlineEntry;
     fDest: TPdfDestination;
     fDoc: TPdfDocument;
-    fTitle: string;
+    fTitle: RawUtf8;
     fOpened: boolean;
     fReference: TObject;
     fLevel: integer;
   protected
+    function GetTitle: string;
+    procedure SetTitle(const Value: string);
     procedure Save; virtual;
   public
     /// create the Outline entry instance
@@ -3341,9 +3355,12 @@ type
     /// the associated destination
     property Dest: TPdfDestination
       read fDest write fDest;
-    /// the associated title
-    // - is a RTL string, so is Unicode ready
+    /// the associated title, as a RTL string
+    // - on Delphi 7 an ANSI string: TitleUtf8 keeps every character
     property Title: string
+      read GetTitle write SetTitle;
+    /// the associated title, as UTF-8
+    property TitleUtf8: RawUtf8
       read fTitle write fTitle;
     /// if the outline must be opened
     property Opened: boolean
@@ -8844,6 +8861,16 @@ begin
   result := false;
 end;
 
+function TPdfOutlineEntry.GetTitle: string;
+begin
+  result := Utf8ToString(fTitle);
+end;
+
+procedure TPdfOutlineEntry.SetTitle(const Value: string);
+begin
+  fTitle := StringToUtf8(Value);
+end;
+
 procedure TPdfOutlineEntry.Save;
 begin
   Data.AddItem('Parent', fParent.Data);
@@ -8852,7 +8879,7 @@ begin
     Data.AddItem('Count', OutlineVisible(self))
   else
     Data.AddItem('Count', -OutlineVisible(self));
-  Data.AddItemTextString('Title', fTitle);
+  Data.AddItemTextUtf8('Title', fTitle);
   if fDest <> nil then
     Data.AddItem('Dest', fDest.GetValue);
   if fFirst <> nil then
@@ -9622,15 +9649,6 @@ const
   // PDF/A conformation requires at least four binary (>#128) characters
   PDFA_MARKER: array[0..5] of byte = (ord('%'), 237, 238, 239, 240, 10);
 
-// the /Info text fields as XMP element content: a title such as 'R&D' would
-// otherwise make the whole packet unparsable
-function XmpText(const Value: string): RawUtf8;
-begin
-  // '&' first, so the entities added next are not escaped a second time
-  result := StringReplaceAll(StringToUtf8(Value),
-    ['&', '&amp;', '<', '&lt;', '>', '&gt;']);
-end;
-
 const
   // the namespaces of a PDF/A extension schema description (ISO 19005-1 6.7.8)
   XMP_PDFA_EXTENSION_NS =
@@ -9654,6 +9672,8 @@ const
     '</rdf:li></rdf:Seq></pdfaSchema:property></rdf:li>';
   XMP_FACTURX_NS = 'urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#';
 
+// text as XMP element content: a title such as 'R&D' would otherwise make the
+// whole packet unparsable - '&' first, so the entities added next stay single
 function XmpTextUtf8(const Value: RawUtf8): RawUtf8;
 begin
   result := StringReplaceAll(Value, ['&', '&amp;', '<', '&lt;', '>', '&gt;']);
@@ -9738,23 +9758,23 @@ begin
       Add('Z</xmp:CreateDate><xmp:ModifyDate>').
       AddIso8601(Info.ModDate).
       Add('Z</xmp:ModifyDate><xmp:CreatorTool>').
-      Add(XmpText(Info.Creator)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Creator'))).
       Add('</xmp:CreatorTool></rdf:Description>' +
       '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
       '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">').
-      Add(XmpText(Info.Title)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Title'))).
       Add('</rdf:li></rdf:Alt></dc:title>' +
       '<dc:creator><rdf:Seq><rdf:li xml:lang="x-default">').
-      Add(XmpText(Info.Author)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Author'))).
       Add('</rdf:li></rdf:Seq></dc:creator>' +
       '<dc:description><rdf:Alt><rdf:li xml:lang="x-default">').
-      Add(XmpText(Info.Subject)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Subject'))).
       Add('</rdf:li></rdf:Alt></dc:description>' +
       '</rdf:Description>').
       Add(Info.CustomMetadata).
       Add('<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">' +
       '<pdf:Keywords>').
-      Add(XmpText(Info.Keywords)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Keywords'))).
       Add('</pdf:Keywords>' +
       '<pdf:Producer>' + PDF_PRODUCER + '</pdf:Producer></rdf:Description>' +
       '<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">' +
@@ -9808,12 +9828,15 @@ begin
     '<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/">' +
     '<xmp:CreateDate>').AddIso8601(Info.CreationDate).
     Add('Z</xmp:CreateDate><xmp:ModifyDate>').AddIso8601(Info.ModDate).
-    Add('Z</xmp:ModifyDate><xmp:CreatorTool>').Add(XmpText(Info.Creator)).
+    Add('Z</xmp:ModifyDate><xmp:CreatorTool>').
+    Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Creator'))).
     Add('</xmp:CreatorTool></rdf:Description>' +
     '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
-    '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">').Add(XmpText(Info.Title)).
+    '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">').
+    Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Title'))).
     Add('</rdf:li></rdf:Alt></dc:title>' +
-    '<dc:creator><rdf:Seq><rdf:li>').Add(XmpText(Info.Author)).
+    '<dc:creator><rdf:Seq><rdf:li>').
+    Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Author'))).
     Add('</rdf:li></rdf:Seq></dc:creator></rdf:Description>' +
     '<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">' +
     '<pdf:Producer>' + PDF_PRODUCER + '</pdf:Producer></rdf:Description>' +
@@ -10738,6 +10761,12 @@ end;
 function TPdfDocument.CreateOutline(const Title: string; Level: integer;
   TopPosition: single): TPdfOutlineEntry;
 begin
+  result := CreateOutlineUtf8(StringToUtf8(Title), Level, TopPosition);
+end;
+
+function TPdfDocument.CreateOutlineUtf8(const Title: RawUtf8; Level: integer;
+  TopPosition: single): TPdfOutlineEntry;
+begin
   result := nil;
   if self = nil then
     exit;
@@ -10755,7 +10784,7 @@ begin
       result := result.Parent;
   end;
   result := result.AddChild(trunc(TopPosition));
-  result.Title := Title;
+  result.TitleUtf8 := Title;
   result.Level := Level;
   fLastOutline := result;
 end;
@@ -11062,11 +11091,20 @@ end;
 function TPdfDocument.CreateFileAttachmentFrom(const Buffer: RawByteString;
   const Title, Description, MimeType: string; CreationDate, ModDate: TDateTime;
   Stream: TStream; Relationship: TPdfAFRelationship): TPdfDictionary;
+begin
+  result := CreateFileAttachmentFromUtf8(Buffer, StringToUtf8(Title),
+    StringToUtf8(Description), StringToUtf8(MimeType), CreationDate, ModDate,
+    Stream, Relationship);
+end;
+
+function TPdfDocument.CreateFileAttachmentFromUtf8(const Buffer: RawByteString;
+  const Title, Description, MimeType: RawUtf8; CreationDate, ModDate: TDateTime;
+  Stream: TStream; Relationship: TPdfAFRelationship): TPdfDictionary;
 var
   fs, ef, ndic, efdic, parms: TPdfDictionary;
   arr, af: TPdfArray;
   str: TPdfStream;
-  txt: TPdfTextString;
+  txt: TPdfTextUtf8;
   mime: RawUtf8;
   key: RawByteString;
   i: integer;
@@ -11079,9 +11117,9 @@ begin
     str.Writer.AddFrom(Stream);
   str.Attributes.AddItem('Type', 'EmbeddedFile');
   if MimeType <> '' then
-    StringToUtf8(MimeType, mime)
-  else if Pos('.', Title) <> 0 then
-    mime := GetMimeContentType(Buffer, Title)
+    mime := MimeType
+  else if PosExChar('.', Title) <> 0 then
+    mime := GetMimeContentType(Buffer, Utf8ToString(Title))
   else
     mime := GetMimeContentType(Buffer);
   str.Attributes.AddItem('Subtype', mime);
@@ -11099,9 +11137,9 @@ begin
   fs := TPdfDictionary.Create(fXref);
   fXref.AddObject(fs);
   fs.AddItem('Type', 'Filespec');
-  fs.AddItemTextString('F', Title);
-  fs.AddItemTextString('UF', Title);
-  fs.AddItemTextString('Desc', Description);
+  fs.AddItemTextUtf8('F', Title);
+  fs.AddItemTextUtf8('UF', Title);
+  fs.AddItemTextUtf8('Desc', Description);
   fs.AddItem('AFRelationship', AFRelationshipNames[Relationship]);
   ef := TPdfDictionary.Create(fXref);
   ef.AddItem('F', str);
@@ -11125,8 +11163,8 @@ begin
   else
     arr := efdic.PdfArrayByName('Names');
   // add title and Filespec in Names array, sorted by the key bytes (7.9.6)
-  txt := TPdfTextString.Create(Title);
-  key := PdfTextBytes(TPdfTextUtf8(txt).Value); // UTF-8, not the RTL string
+  txt := TPdfTextUtf8.Create(Title);
+  key := PdfTextBytes(txt.Value);
   i := 0;
   while (i < arr.ItemCount) and
         (CompareBuf(PdfTextBytes(TPdfTextUtf8(arr.Items[i]).Value), key) <= 0) do

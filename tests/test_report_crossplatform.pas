@@ -57,6 +57,9 @@ type
     procedure TestListItemBullet;
     procedure TestParagraphKeepsQuotes;
     procedure TestExportPdfAttachment;
+    /// title, author, subject, outline and attachment names beyond the ANSI
+    // code page reach /Info, the outline, the file spec and the XMP as written
+    procedure TestExportUnicodeMetadata;
     procedure TestTableFooterRowHeader;
     procedure TestExportPdfPageMode;
     procedure TestExportPdfFile;
@@ -923,6 +926,61 @@ begin
   finally
     MS.Free;
     Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestExportUnicodeMetadata;
+const
+  // U+0416, outside every ANSI code page of Delphi 7's Latin systems
+  ZH: RawUtf8 = {$ifdef HASCODEPAGE} #$0416 {$else} #$D0#$96 {$endif};
+var
+  Report: TGDIPages;
+  MS: TMemoryStream;
+  s: RawUtf8;
+  pdfa: boolean;
+begin
+  // both XMP writers: the PDF/A packet and the PDF/UA one without PDF/A
+  for pdfa := false to true do
+  begin
+    Report := TGDIPages.Create(nil);
+    MS := TMemoryStream.Create;
+    try
+      if pdfa then
+        Report.ExportPdfLevel := pdfa3U;
+      Report.ExportPdfTagged := true;
+      Report.UseOutlines := true;
+      Report.Title := ZH + '-Title';
+      Report.Author := ZH + '-Author';
+      Report.Subject := ZH + '-Subject';
+      Report.ExportPdfCreator := ZH + '-Creator';
+      Report.NewPage;
+      Report.DrawHeading(1, ZH + '-Head');
+      Report.EndDoc;
+      Report.AddExportPdfAttachment('<x/>', ZH + '.xml', ZH + '-Desc',
+        'text/xml', afrAlternative);
+      Check(Report.ExportPdfStream(MS), 'export');
+      FastSetString(s, MS.Memory, MS.Size);
+      s := InflatePdf(s);
+      // U+0416 and '-T', '-A', '-S', '-H', '.x', '-D' as UTF-16BE
+      Check(PosEx('/Title<FEFF0416002D0054', s) > 0, '/Info /Title');
+      Check(PosEx('/Author<FEFF0416002D0041', s) > 0, '/Info /Author');
+      Check(PosEx('/Subject<FEFF0416002D0053', s) > 0, '/Info /Subject');
+      Check(PosEx('/Creator<FEFF0416002D0043', s) > 0, '/Info /Creator');
+      Check(PosEx('/Title<FEFF0416002D0048', s) > 0, 'outline /Title');
+      Check(PosEx('/F<FEFF0416002E0078', s) > 0, 'file spec /F');
+      Check(PosEx('/UF<FEFF0416002E0078', s) > 0, 'file spec /UF');
+      Check(PosEx('/Desc<FEFF0416002D0044', s) > 0, 'file spec /Desc');
+      Check(PosEx('>' + ZH + '-Title</rdf:li>', s) > 0, 'dc:title in the XMP');
+      Check(PosEx('>' + ZH + '-Author</rdf:li>', s) > 0, 'dc:creator in the XMP');
+      Check(PosEx('>' + ZH + '-Creator</xmp:CreatorTool>', s) > 0,
+        'xmp:CreatorTool');
+      if pdfa then // the PDF/A packet alone carries the subject
+        Check(PosEx('>' + ZH + '-Subject</rdf:li>', s) > 0,
+          'dc:description in the XMP');
+    finally
+      MS.Free;
+      Report.Free;
+    end;
   end;
 end;
 

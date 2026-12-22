@@ -1355,7 +1355,7 @@ begin
       fPages[HeadingRec.PageNum].MarginBottom - HeadingRec.Y) * 72 / 2540;
 
     { Create outline entry for this heading }
-    PDF.CreateOutline(Utf8ToString(HeadingRec.Title), HeadingRec.Level, YInPoints);
+    PDF.CreateOutlineUtf8(HeadingRec.Title, HeadingRec.Level, YInPoints);
   end;
 end;
 
@@ -3017,7 +3017,7 @@ var
   i: integer;
   PageW, PageH: integer;
   PdfAuthor,
-  PdfSubject: RawUtf8;
+  PdfSubject, PdfTitle: RawUtf8;
 begin
   result := false;
   if fPageCount = 0 then
@@ -3039,23 +3039,25 @@ begin
       PdfSubject := fExportPdfSubject;
       if PdfSubject = '' then
         PdfSubject := fSubject;
-      PDF.Info.Title := Utf8ToString(TrimU(fTitle));
+      // the /Info texts as UTF-8: the RTL string of Delphi 7 is ANSI
+      PdfTitle := TrimU(fTitle);
       { PDF/UA needs a title (dc:title, DisplayDocTitle): without one, the
         first H1 names the document }
       if fExportPdfTagged and
-         (PDF.Info.Title = '') then
+         (PdfTitle = '') then
         for i := 0 to fHeadingCount - 1 do
           if fHeadings[i].Level = 1 then
           begin
-            PDF.Info.Title := Utf8ToString(TrimU(fHeadings[i].Title));
+            PdfTitle := TrimU(fHeadings[i].Title);
             break;
           end;
+      PDF.Info.Data.AddItemTextUtf8('Title', PdfTitle);
       if fExportPdfCreator <> '' then
-        PDF.Info.Creator := Utf8ToString(TrimU(fExportPdfCreator))
+        PDF.Info.Data.AddItemTextUtf8('Creator', TrimU(fExportPdfCreator))
       else
-        PDF.Info.Creator := Utf8ToString(Executable.ProgramName);
-      PDF.Info.Author := Utf8ToString(PdfAuthor);
-      PDF.Info.Subject := Utf8ToString(PdfSubject);
+        PDF.Info.Data.AddItemTextUtf8('Creator', Executable.ProgramName);
+      PDF.Info.Data.AddItemTextUtf8('Author', PdfAuthor);
+      PDF.Info.Data.AddItemTextUtf8('Subject', PdfSubject);
       PDF.FileFormat := fExportPdfFileFormat;
       { Tagged first: TPdfDocument.SetTagged picks the PDF/UA font mode, and
         SetExportPdfTagged has already aligned our own flags with it }
@@ -3102,10 +3104,9 @@ begin
       if fHeadingCount > 0 then
         AddHeadingsToOutline(PDF);
       for i := 0 to high(fExportPdfAttachments) do
-        PDF.CreateFileAttachmentFrom(fExportPdfAttachments[i].Content,
-          Utf8ToString(fExportPdfAttachments[i].Title),
-          Utf8ToString(fExportPdfAttachments[i].Description),
-          Utf8ToString(fExportPdfAttachments[i].MimeType), Now, Now, nil,
+        PDF.CreateFileAttachmentFromUtf8(fExportPdfAttachments[i].Content,
+          fExportPdfAttachments[i].Title, fExportPdfAttachments[i].Description,
+          fExportPdfAttachments[i].MimeType, Now, Now, nil,
           fExportPdfAttachments[i].Relationship);
 
       PDF.SaveToStreamDirectEnd;

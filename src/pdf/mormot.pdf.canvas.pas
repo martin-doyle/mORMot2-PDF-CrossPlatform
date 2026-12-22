@@ -3509,7 +3509,7 @@ begin
         if Len > 4 then
         begin
           FastSetString(Text, P + 4, Len - 4);
-          fCanvas.Doc.CreateOutline(Utf8ToString(Trim(Text)), PInteger(P)^,
+          fCanvas.Doc.CreateOutlineUtf8(TrimU(Text), PInteger(P)^,
             fCanvas.I2Y(fDC[fDCIndex].position.Y));
         end;
       pgcBookmark: // pgcBookmark, nil, 0, aBookMarkName

@@ -734,6 +734,13 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed (Delphi 7):** an export of `TGDIPages` wrote its title, author,
+  subject, creator, outline entries and attachment names through the ANSI
+  `string`, so a character outside the code page arrived as `?` in `/Info`,
+  the XMP, the outline and the file spec; they go through as UTF-8 now. New
+  beside the `string` calls: `TPdfDocument.CreateOutlineUtf8`,
+  `CreateFileAttachmentFromUtf8` and `TPdfOutlineEntry.TitleUtf8`; the XMP
+  reads the UTF-8 value of `/Info`
 - **Fixed:** `AddPage` or `SetPage` inside an open struct region,
   `BeginArtifact` or layer split its BDC/BMC and EMC over two content
   streams, both unbalanced; they raise `EPdfInvalidOperation` now (a struct

@@ -321,8 +321,8 @@ TGDIPages.ExportPdfStream(aDest: TStream; aRaiseException = false): boolean
   │    fActivePdfDoc := nil
   │    Doc.SaveToStreamDirectPageFlush
   │
-  │  AddHeadingsToOutline(Doc)   ← fHeadings → Doc.CreateOutline (Path 7)
-  │  Doc.CreateFileAttachmentFrom(...)  per AddExportPdfAttachment entry
+  │  AddHeadingsToOutline(Doc)   ← fHeadings → Doc.CreateOutlineUtf8 (Path 7)
+  │  Doc.CreateFileAttachmentFromUtf8(...)  per AddExportPdfAttachment entry
   │  Doc.SaveToStreamDirectEnd    ← fonts, StructTreeRoot + ParentTree,
   │                                 catalog (/AF, /EmbeddedFiles), xref
   └─ true on success; an exception → false, or re-raised with aRaiseException
@@ -775,7 +775,7 @@ TGDIPages.DrawHeading(1, 'Title')  → THeadingInfo in fHeadings
   → ExportPdfStream, after all pages: AddHeadingsToOutline(Doc)
     per heading: Doc.Canvas.SetPage(its page); Y in points from the page
     bottom: (page height + bottom margin - heading Y) * 72 / 2540
-    TPdfDocument.CreateOutline('Title', 1, Y_pdf)
+    TPdfDocument.CreateOutlineUtf8(Title, 1, Y_pdf)   (CreateOutline: the same from a string)
     │  nothing without UseOutlines
     │  creates a TPdfOutlineEntry below the last one of a lower level
     └─ linked into the /Outlines tree at SaveToStream; /Count from the
@@ -965,7 +965,7 @@ SaveToStreamDirectEnd (called by ExportPdfStream):
     SerializeStructTree, then WriteTaggedMetadata:
       if fMetaData <> nil and fPdfA=pdfaNone:
         fMetaData filled with PDF/UA-1 XMP (pdfuaid:part=1, dc:title from
-        Info.Title, XML-escaped) — here, not in SaveToStreamDirectBegin,
+        the UTF-8 /Title of Info, XML-escaped) — here, not in SaveToStreamDirectBegin,
         because a streamed export creates fMetaData on its first AddPage
       (PDF/A writes its packet in SaveToStreamDirectBegin, plus pdfuaid when
        tagged)

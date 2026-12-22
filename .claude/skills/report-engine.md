@@ -4,7 +4,7 @@ Source: `src/pdf/mormot.pdf.report.pas`, preview and printing in `src/pdf/mormot
 
 `TGDIPages` is a high-level layout engine for multi-page documents. All drawing commands are recorded as a `TDrawCommand` array; actual rendering to canvas or PDF only happens when `RenderPageToCanvas()` is called.
 
-**Strings:** all text, font and format names are `RawUtf8` — parameters, records, `TDrawCommand`, the format registry; file names are `TFileName`. Conversion happens only at the boundaries: `Utf8ToString` for LCL fonts, captions, the preview's `TextOut` and layer 1's `string` API (`Info.*`, `CreateOutline`, `GetPdfFonts`); the PDF bridge gets `TextOutUtf8`. Words are split with `CsvToRawUtf8DynArray` at spaces only, so a `"` in the text stays text — `TStringList.DelimitedText` would take it as a quote and drop it.
+**Strings:** all text, font and format names are `RawUtf8` — parameters, records, `TDrawCommand`, the format registry; file names are `TFileName`. Conversion happens only at the boundaries: `Utf8ToString` for LCL fonts, captions, the preview's `TextOut` and layer 1's `string` API (`GetPdfFonts`); the PDF bridge gets `TextOutUtf8`, the export writes `/Info` through `Info.Data.AddItemTextUtf8` and calls `CreateOutlineUtf8` and `CreateFileAttachmentFromUtf8` - a `string` would narrow to ANSI on Delphi 7. Words are split with `CsvToRawUtf8DynArray` at spaces only, so a `"` in the text stays text — `TStringList.DelimitedText` would take it as a quote and drop it.
 
 ---
 
@@ -477,7 +477,7 @@ written in place, not as a temporary file renamed over the target:
 read-only file, and a rename on Windows does not overwrite.
 
 `ExportPdfStream` owns its `TPdfDocumentVcl`, so these are the only way to
-reach `CreateFileAttachmentFrom` and `PdfAMetadaExtension`. The extension is
+reach `CreateFileAttachmentFromUtf8` and `PdfAMetadaExtension`. The extension is
 assigned **before** `SaveToStreamDirectBegin` — PDF/A writes its XMP packet
 there; the attachments are created after the outlines, before
 `SaveToStreamDirectEnd`, which works in the direct streaming mode
