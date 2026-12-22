@@ -2997,7 +2997,7 @@ begin
         // prepare pixel size and color
         if st^.pen.width <> 1 then
         begin
-          E.fPenWidth := Abs(E.fCanvas.fWorldFactorX) * E.fCanvas.fDevScaleX;
+          E.fPenWidth := Abs(E.fCanvas.fWorldFactorX * E.fCanvas.fDevScaleX);
           E.fCanvas.SetLineWidth(E.fPenWidth * E.fCanvas.fFactorX);
         end;
         if PEMRSetPixelV(R)^.crColor <> cardinal(st^.pen.color) then
@@ -3595,12 +3595,12 @@ begin
       end;
       fPenStyle := fDC[fDCIndex].pen.style;
     end;
-    if fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX) * fCanvas.fDevScaleX <> fPenWidth then
+    if fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX * fCanvas.fDevScaleX) <> fPenWidth then
     begin
       if fDC[fDCIndex].pen.width = 0 then
-        fPenWidth := Abs(fCanvas.fWorldFactorX) * fCanvas.fDevScaleX
+        fPenWidth := Abs(fCanvas.fWorldFactorX * fCanvas.fDevScaleX)
       else
-        fPenWidth := fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX) * fCanvas.fDevScaleX;
+        fPenWidth := fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX * fCanvas.fDevScaleX);
       fCanvas.SetLineWidth(fPenWidth * fCanvas.fFactorX);
     end;
   end

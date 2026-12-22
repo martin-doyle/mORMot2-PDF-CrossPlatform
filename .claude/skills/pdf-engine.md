@@ -540,7 +540,8 @@ or the world scale, and on the page's left or top for a negative render
 scale of `RenderMetaFile`. A mirroring world transform - a scale with a
 negative factor, no shear - is a scale of the canvas too (`fWorldFactorX/Y`
 negative): shapes and positions are mirrored, the line width taken with
-`Abs`; a glyph is not mirrored but placed upright in the box GDI's mirrored
+`Abs` (of the world factor times the render scale, so a negative render
+scale writes no negative `w` either); a glyph is not mirrored but placed upright in the box GDI's mirrored
 one takes (`TextOut`: `w - ww` for X, the ascent and descent swapped for Y;
 its underline, strike-out and path frame start where the glyphs start and go
 along and across them turned by the font's angle, then times `sx` and `sy`,

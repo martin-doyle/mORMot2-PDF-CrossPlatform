@@ -758,6 +758,9 @@ v0.10.0 (2026-09-30).
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,
   partly off the page; it takes the page's own height now
+- **Fixed (EMF):** `RenderMetaFile` with a negative `ScaleX` wrote a
+  negative line width (`-1.5 w`), which ISO 32000-1 does not allow; the
+  width is taken from the size of the scale now
 - **Fixed (EMF):** after a `SetPixelV`, the lines of a pen of width 0 were
   stroked at `0 w`, the thinnest line the device can draw; they get the
   width written for that pen without the pixel again

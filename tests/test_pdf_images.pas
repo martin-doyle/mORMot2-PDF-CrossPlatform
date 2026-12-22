@@ -113,6 +113,8 @@ type
     /// after SetPixelV, a line of a pen of width 0 is stroked one pixel wide,
     // not 0 w
     procedure MetaFileSetPixelWidth0Pen;
+    /// a metafile rendered with a negative scale writes a positive line width
+    procedure MetaFileNegativeScalePen;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -2885,6 +2887,59 @@ begin
   CheckSame(GetExtended(pointer(w)), 0.75, 0.01, 'one pixel');
 end;
 
+procedure TPdfImageGoldenTests.MetaFileNegativeScalePen;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pen: HPEN;
+  txt, line: RawUtf8;
+  p: PUtf8Char;
+  negative: boolean;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      pen := CreatePen(PS_SOLID, 2, 0);
+      SelectObject(mc.Handle, pen);
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Rectangle(mc.Handle, 20, 20, 120, 120);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+      pen := CreatePen(PS_SOLID, 0, 0);
+      SelectObject(mc.Handle, pen);
+      SetPixelV(mc.Handle, 200, 200, 0);
+      MoveToEx(mc.Handle, 20, 200, nil);
+      LineTo(mc.Handle, 150, 200);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcAlwaysClip, -1, -1);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  CheckEqual(OperandsBefore(txt, ' re', ' w'), '1.5', 'the 2 px pen');
+  CheckEqual(OperandsBefore(txt + '#end', '#end', ' w'), '0.75',
+    'the pen of width 0');
+  // the pixel and the pen of width 0: no w operand below 0
+  negative := false;
+  p := pointer(txt);
+  while p <> nil do
+  begin
+    line := GetNextLine(p, p);
+    if (length(line) > 2) and
+       (line[1] = '-') and
+       (copy(line, length(line) - 1, 2) = ' w') then
+      negative := true;
+  end;
+  Check(not negative, 'no negative w');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
 var
   k: integer;
@@ -5293,6 +5348,14 @@ begin
 end;
 
 procedure TPdfImageGoldenTests.MetaFileSetPixelWidth0Pen;
+var
+  i: integer;
+begin
+  for i := 1 to 4 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileNegativeScalePen;
 var
   i: integer;
 begin
