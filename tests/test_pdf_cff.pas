@@ -94,6 +94,8 @@ type
     procedure LongPostScriptName;
     /// a family name beyond ASCII gets the same /BaseFont everywhere
     procedure NonAsciiFamilyName;
+    /// a PostScript name of a styled face gets no suffix of that style
+    procedure PostScriptNameStyle;
     /// a (3,1) record outside the cmap table is no simple cmap
     procedure BrokenSimpleCmapRecord;
   end;
@@ -2913,6 +2915,55 @@ begin
   // behind a subset tag where a subsetter takes the Type0 font
   Check((PosEx('/BaseFont/Cff25c89bf6', s) > 0) or
         (PosEx('+Cff25c89bf6', s) > 0), 'the CRC-32C of the family');
+end;
+
+// a face named FakeFace-Bold in name ID 6, its head.macStyle bold if Bold
+function StyledNameFace(Bold: boolean): IFontFace;
+var
+  fake: TFakeFace;
+  head: RawByteString;
+begin
+  head := FakeHead;
+  if Bold then
+    head[46] := #1; // macStyle, big-endian at offset 44: bit 0 bold
+  fake := TFakeFace.Create;
+  result := fake;
+  fake.AddTable('name', FakeNameTable('FakeFace-Bold'));
+  fake.AddTable('cmap', FakeCmap(ALIAS_CHARS, ALIAS_GLYPHS));
+  fake.AddTable('head', head);
+  fake.AddTable('hhea', FakeHhea);
+  fake.AddTable('hmtx', FakeHmtx);
+  fake.AddTable('maxp', FakeMaxp);
+  fake.Seal(#0#1#0#0);
+end;
+
+procedure DrawBold(Pdf: TPdfDocument);
+begin
+  Pdf.Canvas.SetFont(FakeFaceName, 12, [pfsBold], PDF_DEFAULT_CHARSET);
+  DrawUtf8Text(Pdf, 40, 700, ALIAS_TEXT);
+end;
+
+procedure TPdfCffTests.PostScriptNameStyle;
+const
+  CJK_FACE: RawUtf8 = {$ifdef HASCODEPAGE} 'Cff'#$5FAE#$8F6F
+    {$else} 'Cff'#$E5#$BE#$AE#$E8#$BD#$AF {$endif};
+var
+  styled, plain: RawUtf8;
+begin
+  { a family beyond ASCII takes the face's PostScript name, which names the
+    style of a bold face (MicrosoftYaHei-Bold): ',Bold' after it named it
+    twice; a face without the style keeps the suffix of the requested one }
+  FakeFaceName := CJK_FACE;
+  try
+    styled := FakeFacePdf(StyledNameFace(true), ALIAS_TEXT, nil, DrawBold);
+    plain := FakeFacePdf(StyledNameFace(false), ALIAS_TEXT, nil, DrawBold);
+  finally
+    FakeFaceName := FAKE_FACE;
+  end;
+  Check(PosEx('FakeFace-Bold,Bold', styled) = 0, 'no second Bold');
+  Check(PosEx('/BaseFont/FakeFace-Bold', styled) > 0, 'the PostScript name');
+  Check(PosEx('/BaseFont/FakeFace-Bold,Bold', plain) > 0,
+    'the suffix of a requested bold the face lacks');
 end;
 
 procedure TPdfCffTests.BrokenSimpleCmapRecord;

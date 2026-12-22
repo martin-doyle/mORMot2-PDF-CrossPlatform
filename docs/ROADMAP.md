@@ -844,6 +844,10 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed:** a family name beyond ASCII drawn bold or italic took the
+  PostScript name of the styled face and added the style again
+  (`MicrosoftYaHei-Bold,Bold`); the suffix now names only a style the face
+  lacks
 - **Fixed:** a TrueType family name beyond ASCII without an English
   PostScript name got a `/BaseFont` suffix that changed with the CPU and,
   with AES-NI, from run to run; it is the name's CRC-32C now

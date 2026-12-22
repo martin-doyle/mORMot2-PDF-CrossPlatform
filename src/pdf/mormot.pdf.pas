@@ -10934,8 +10934,9 @@ function TPdfDocument.TtfFontPostcriptName(aFontIndex: integer;
 const
   NAME_POSTCRIPT = 6;
 var
-  fName: TWordDynArray;
+  fName, fHead: TWordDynArray;
   name: ^TNameFmt4;
+  head: ^TCmapHEAD;
   aFontName: RawUtf8;
   i, L: integer;
   Rec: ^TNameRecord;
@@ -10968,7 +10969,18 @@ begin
         bswap16array(PW, L);     // convert from big-endian at correct odd offset
       end;
       RawUnicodeToUtf8(PW, L, aFontName);
-      result := TrueTypeFontName(aFontName, AStyle); // adjust name and style
+      // the name of a styled face names its style (MicrosoftYaHei-Bold):
+      // a suffix only for a requested style the face lacks
+      head := GetTtfData(AFont.fFace, 'head', fHead);
+      if (head <> nil) and
+         (length(fHead) * 2 >= SizeOf(TCmapHEAD)) then
+      begin
+        if head^.macStyle and 1 <> 0 then
+          exclude(AStyle, pfsBold);
+        if head^.macStyle and 2 <> 0 then
+          exclude(AStyle, pfsItalic);
+      end;
+      result := TrueTypeFontName(aFontName, AStyle);
       exit;
     end
     else
