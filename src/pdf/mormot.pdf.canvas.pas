@@ -2256,6 +2256,84 @@ end;
 
 /// EMF enumeration callback function, called from GDI
 // - draw most content on PDF canvas (do not render 100% GDI content yet)
+// false for a poly record whose point counts do not fit its size, or a
+// bezier record without whole curves: its handler would read past it
+function EmfPolyFits(R: PEnhMetaRecord): boolean;
+var
+  head, n, sum: Int64;
+  i, polys: PtrInt;
+  counts: PCardinalArray;
+begin
+  result := true;
+  case R^.iType of
+    EMR_POLYGON, EMR_POLYLINE, EMR_POLYBEZIER, EMR_POLYBEZIERTO,
+    EMR_POLYLINETO:
+      begin
+        n := PEMRPolyline(R)^.cptl;
+        head := PtrUInt(@PEMRPolyline(R)^.aptl) - PtrUInt(R);
+        result := (n > 0) and
+                  (head + n * SizeOf(TPointL) <= R^.nSize);
+      end;
+    EMR_POLYGON16, EMR_POLYLINE16, EMR_POLYBEZIER16, EMR_POLYBEZIERTO16,
+    EMR_POLYLINETO16:
+      begin
+        n := PEMRPolyline16(R)^.cpts;
+        head := PtrUInt(@PEMRPolyline16(R)^.apts) - PtrUInt(R);
+        result := (n > 0) and
+                  (head + n * SizeOf(TSmallPoint) <= R^.nSize);
+      end;
+    EMR_POLYDRAW:
+      begin
+        n := PEMRPolyDraw(R)^.cptl;
+        head := PtrUInt(@PEMRPolyDraw(R)^.aptl) - PtrUInt(R);
+        result := head + n * (SizeOf(TPointL) + 1) <= R^.nSize;
+      end;
+    EMR_POLYDRAW16:
+      begin
+        n := PEMRPolyDraw16(R)^.cpts;
+        head := PtrUInt(@PEMRPolyDraw16(R)^.apts) - PtrUInt(R);
+        result := head + n * (SizeOf(TSmallPoint) + 1) <= R^.nSize;
+      end;
+    EMR_POLYPOLYGON, EMR_POLYPOLYLINE, EMR_POLYPOLYGON16, EMR_POLYPOLYLINE16:
+      begin
+        // the same layout but the point size: nPolys, cptl, counts, points
+        n := PEMRPolyPolyline(R)^.nPolys;
+        head := PtrUInt(@PEMRPolyPolyline(R)^.aPolyCounts) - PtrUInt(R);
+        sum := PEMRPolyPolyline(R)^.cptl;
+        if R^.iType in [EMR_POLYPOLYGON, EMR_POLYPOLYLINE] then
+          result := head + n * 4 + sum * SizeOf(TPointL) <= R^.nSize
+        else
+          result := head + n * 4 + sum * SizeOf(TSmallPoint) <= R^.nSize;
+        result := result and
+                  (n > 0);
+        if result then
+        begin
+          // each polygon reads its count of points, at least one
+          counts := @PEMRPolyPolyline(R)^.aPolyCounts;
+          polys := n; // fits: n * 4 is within the record
+          for i := 0 to polys - 1 do
+          begin
+            if counts^[i] = 0 then
+            begin
+              result := false;
+              exit;
+            end;
+            dec(sum, counts^[i]);
+          end;
+          result := sum = 0;
+        end;
+      end;
+  end;
+  // whole curves: a start and three points each, or three points each
+  if result then
+    case R^.iType of
+      EMR_POLYBEZIER, EMR_POLYBEZIER16:
+        result := n mod 3 = 1;
+      EMR_POLYBEZIERTO, EMR_POLYBEZIERTO16:
+        result := n mod 3 = 0;
+    end;
+end;
+
 function EnumEMFFunc(DC: HDC; var Table: THandleTable; R: PEnhMetaRecord;
   NumObjects: DWord; E: TPdfEnum): LongBool; stdcall;
 var
@@ -2276,6 +2354,8 @@ var
   polytypes: PByteArray;
 begin
   result := true;
+  if not EmfPolyFits(R) then
+    exit; // a malformed record is skipped, as a whole
   st := @E.fDC[E.fDCIndex];
   if E.fPathRecording then
     case R^.iType of

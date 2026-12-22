@@ -124,6 +124,9 @@ type
     /// StretchDIBits with PATCOPY, which needs no source, fills the
     // destination with the brush instead of drawing an image
     procedure MetaFileStretchDIBitsPatCopy;
+    /// poly records whose point counts do not fit their size are skipped,
+    // never read past the record
+    procedure MetaFileMalformedPolyCounts;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1593,6 +1596,9 @@ const
   // the record types, by number: the windows unit of FPC lacks some names
   R_POLYPOLYLINE = 7;
   R_POLYDRAW = 56;
+  R_POLYBEZIER16 = 85;
+  R_POLYGON16 = 86;
+  R_POLYDRAW16 = 92;
   R_SAVEDC = 33;
   R_SELECTOBJECT = 37;
   R_EXTCREATEFONTINDIRECTW = 82;
@@ -3135,6 +3141,79 @@ begin
   Check(PosEx(#10'1 0 0 rg'#10, txt) > 0, 'in the brush colour');
   // (10,10)-(74,74) px
   Check(PosEx(#10'7.5 786.5 48 48 re'#10'f'#10, txt) > 0, 'the destination filled');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedPolyCounts;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pts: array[0..3] of Windows.TPoint;
+  types: array[0..2] of byte;
+  counts: array[0..1] of integer;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+  txt: RawUtf8;
+  raised: boolean;
+begin
+  pts[0].X := 10;
+  pts[0].Y := 10;
+  pts[1].X := 50;
+  pts[1].Y := 10;
+  pts[2].X := 50;
+  pts[2].Y := 50;
+  pts[3].X := 10;
+  pts[3].Y := 50;
+  types[0] := PT_LINETO;
+  types[1] := PT_LINETO;
+  types[2] := PT_LINETO;
+  counts[0] := 2;
+  counts[1] := 2;
+  txt := '';
+  raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Polygon(mc.Handle, pts, 3);
+      PolyPolygon(mc.Handle, pts, counts, 2);
+      PolyBezier(mc.Handle, pts, 4);
+      MoveToEx(mc.Handle, 10, 10, nil);
+      GdiPolyDraw(mc.Handle, @pts, @types, 3);
+      Rectangle(mc.Handle, 100, 100, 150, 150); // drawn after them
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    // the counts after EMR and rclBounds (24 bytes)
+    recs := EmfRecords(bytes, R_POLYGON16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYGON16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 100000000;
+    recs := EmfRecords(bytes, R_POLYPOLYGON16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYPOLYGON16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 32])^ := $7FFFFFFF; // aPolyCounts[0]
+    recs := EmfRecords(bytes, R_POLYBEZIER16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYBEZIER16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 3; // not 3n+1
+    recs := EmfRecords(bytes, R_POLYDRAW16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYDRAW16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 100000000;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      txt := RenderedEmf(mf);
+    except
+      raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+  Check(not raised, 'rendered without an exception');
+  Check(PosEx(' l'#10, txt) = 0, 'no line of the skipped records');
+  Check(PosEx(' c'#10, txt) = 0, 'no curve of the skipped records');
+  Check(PosEx(' re'#10, txt) > 0, 'the rectangle after them drawn');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
@@ -5581,6 +5660,14 @@ var
   i: integer;
 begin
   for i := 1 to 5 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedPolyCounts;
+var
+  i: integer;
+begin
+  for i := 1 to 8 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

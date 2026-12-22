@@ -792,6 +792,11 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** a poly record (`Polygon`, `Polyline`, `PolyBezier`,
+  `PolyPolygon`, `PolyDraw` and their 16-bit and `To` forms) of a metafile
+  from outside whose point counts do not fit its size read past the record,
+  up to an access violation out of `RenderMetaFile`; such a record, and a
+  bezier record without whole curves, is skipped now
 - **Fixed (EMF):** `StretchDIBits` with a raster operation that needs no
   source, as `PATCOPY`, drew an image read from past its record instead of
   the fill; the record's source is used only when it lies within the
