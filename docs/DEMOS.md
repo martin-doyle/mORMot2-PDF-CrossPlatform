@@ -355,8 +355,8 @@ begin
   Report.EndDoc;
 
   MS := TMemoryStream.Create;
-  if Report.ExportPdfStream(MS) then
-    MS.SaveToFile(PdfFileName); // markdown_demo_<os>_<cpu>_<compiler>.pdf
+  Report.ExportPdfStream(MS, {aRaiseException=}true); // raises with the reason
+  MS.SaveToFile(PdfFileName); // markdown_demo_<os>_<cpu>_<compiler>.pdf
 end;
 ```
 

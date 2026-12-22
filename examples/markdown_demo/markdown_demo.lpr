@@ -403,19 +403,18 @@ begin
 
     Report.EndDoc;
 
-    { Export to PDF - ExportPdfTagged was set before drawing, see above. }
+    { Export to PDF - ExportPdfTagged was set before drawing, see above.
+      A failed export raises with its reason: no PDF, an exit code <> 0 }
     MS := TMemoryStream.Create;
     try
-      if Report.ExportPdfStream(MS) then
-      begin
-        FS := TFileStream.Create(PdfFileName, fmCreate);
-        try
-          MS.Position := 0;
-          FS.CopyFrom(MS, MS.Size);
-          WriteLn('PDF exported to: ', PdfFileName);
-        finally
-          FS.Free;
-        end;
+      Report.ExportPdfStream(MS, {aRaiseException=}true);
+      FS := TFileStream.Create(PdfFileName, fmCreate);
+      try
+        MS.Position := 0;
+        FS.CopyFrom(MS, MS.Size);
+        WriteLn('PDF exported to: ', PdfFileName);
+      finally
+        FS.Free;
       end;
     finally
       MS.Free;
