@@ -1456,6 +1456,8 @@ var
   fnt: TPdfFontTrueTypeAccess;
   i: integer;
 begin
+  // registered before the document reads its font list
+  Check(EnsureTestFonts, 'the test fonts registered');
   PDF := TPdfDocument.Create;
   try
     PDF.EmbeddedTTF := true;
@@ -1464,6 +1466,7 @@ begin
       PDF_DEFAULT_CHARSET));
     if not Check(fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
       exit;
+    Check(PosEx('mORMotTestSans', fnt.Name) > 0, 'the test font, not a fallback');
     fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
     CheckEqual(fnt.FindOrAddUsedWideChar('A'), fnt.FindOrAddUsedCodePoint(65),
       'the WideChar method is the code point one');
@@ -2192,7 +2195,9 @@ procedure TPdfSubsetEngineTests.TestTaggedAlwaysEmbeds;
   var
     PDF: TPdfDocument;
     Stream: TMemoryStream;
+    sans: RawUtf8;
   begin
+    sans := StringToUtf8(SansFont); // registered before the document is made
     Stream := TMemoryStream.Create;
     try
       PDF := TPdfDocument.Create(false, 0, pdfaNone);
@@ -2200,12 +2205,12 @@ procedure TPdfSubsetEngineTests.TestTaggedAlwaysEmbeds;
         PDF.CompressionMethod := cmNone;
         PDF.Tagged := true;
         if Ignore then
-          PDF.EmbeddedTtfIgnore.Add(StringToUtf8(SansFont))
+          PDF.EmbeddedTtfIgnore.Add(sans)
         else
           PDF.EmbeddedTTF := false;
         PDF.AddPage;
         PDF.Canvas.BeginStructContent(psrP);
-        PDF.Canvas.SetFont(StringToUtf8(SansFont), 12, []);
+        PDF.Canvas.SetFont(sans, 12, [], PDF_DEFAULT_CHARSET);
         DrawUtf8Text(PDF, 15, 800, 'Hello');
         PDF.Canvas.EndStructContent;
         PDF.SaveToStream(Stream);
@@ -2220,9 +2225,13 @@ procedure TPdfSubsetEngineTests.TestTaggedAlwaysEmbeds;
     end;
   end;
 
+var
+  pdf: RawByteString;
 begin
   // PDF/UA needs the font file, whatever is set after Tagged
-  Check(FirstFontFile(TaggedPdf(false)) <> '', 'EmbeddedTTF off after Tagged');
+  pdf := TaggedPdf(false);
+  Check(FirstFontFile(pdf) <> '', 'EmbeddedTTF off after Tagged');
+  Check(PosEx('mORMotTestSans', pdf) > 0, 'the test font, not a fallback');
   Check(FirstFontFile(TaggedPdf(true)) <> '', 'EmbeddedTtfIgnore after Tagged');
 end;
 
