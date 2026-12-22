@@ -214,6 +214,8 @@ Doc.CreateFileAttachment(FileName, Description, MimeType, Relationship)
 Doc.CreateFileAttachmentFrom(Buffer, Title, Description, MimeType,
   CreationDate, ModDate, Stream, Relationship)
 // Relationship: afrUnspecified, afrSource, afrData, afrAlternative (default), afrSupplement
+// the /EmbeddedFiles name tree is kept sorted by the bytes of its keys (7.9.6):
+// 'Anlage.xml' < 'Zeitnachweis.xml' < 'factur-x.xml', in any order of the calls
 
 // XMP extension for PDF/A (raw XML, appended to the packet)
 Doc.PdfAMetadaExtension := PdfMetadataFacturX('EN 16931');  // ZUGFeRD/Factur-X fx: + schema

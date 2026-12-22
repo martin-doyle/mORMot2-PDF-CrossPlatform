@@ -704,6 +704,10 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** the `/EmbeddedFiles` name tree kept the attachments in the
+  order they were added; ISO 32000-1 7.9.6 wants its keys sorted, and a
+  reader may look a file up by them. It is sorted by the bytes of the keys
+  now
 - **Fixed:** the outline `/Count` counted every descendant, those under
   a closed entry too: the root of `markdown_demo` said 26 for two closed
   entries. It counts the entries a reader shows now (ISO 32000-1 Table

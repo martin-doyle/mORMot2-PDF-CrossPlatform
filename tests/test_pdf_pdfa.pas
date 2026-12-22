@@ -32,6 +32,9 @@ type
     procedure TestPdfA3UIdentification;
     procedure TestPdfA3AssociatedFile;
     procedure TestAttachmentFromFile;
+    /// the EmbeddedFiles name tree is sorted by its keys, whatever order the
+    // files were attached in
+    procedure TestAttachmentsSorted;
     procedure TestXmpExtensionSchemas;
     procedure TestFacturXMetadata;
     procedure TestPdfA3UToUnicodeForEveryFont;
@@ -129,6 +132,58 @@ begin
   Check(Pos(RawByteString('/Params<</Size ' + IntToStr(length(XML))), s) > 0,
     'Params/Size is the length of the file');
   Check(Pos(RawByteString(XML), s) > 0, 'the file itself is embedded');
+end;
+
+procedure TPdfATests.TestAttachmentsSorted;
+const
+  // U+00DC 'bersicht.xml' and U+00C4 'rzte.xml': the bytes DC and C4 of
+  // their literals sort after 'f', C4 first
+  UEBERSICHT: RawUtf8 = {$ifdef HASCODEPAGE} #$00DC'bersicht.xml' {$else}
+    #$C3#$9C'bersicht.xml' {$endif};
+  AERZTE: RawUtf8 = {$ifdef HASCODEPAGE} #$00C4'rzte.xml' {$else}
+    #$C3#$84'rzte.xml' {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  i, a, b, c, d, e: integer;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Info.Title := 'PDF/A test';
+      PDF.AddPage;
+      PDF.CreateFileAttachmentFrom('<e/>', Utf8ToString(UEBERSICHT), 'summary',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.CreateFileAttachmentFrom('<d/>', Utf8ToString(AERZTE), 'letter',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.CreateFileAttachmentFrom('<b/>', 'factur-x.xml', 'invoice',
+        'text/xml', 0, 0, nil, afrData);
+      PDF.CreateFileAttachmentFrom('<c/>', 'Zeitnachweis.xml', 'times',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.CreateFileAttachmentFrom('<a/>', 'Anlage.xml', 'annex',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  // ISO 32000-1 7.9.6: the keys of /Names in lexical order of their bytes
+  i := PosEx('/EmbeddedFiles', s);
+  a := PosEx('(Anlage.xml)', s, i);
+  b := PosEx('(Zeitnachweis.xml)', s, i);
+  c := PosEx('(factur-x.xml)', s, i);
+  d := PosEx('rzte.xml)', s, i);
+  e := PosEx('bersicht.xml)', s, i);
+  Check((i > 0) and (a > i) and (b > a) and (c > b) and (d > c) and (e > d),
+    'sorted by key bytes');
 end;
 
 procedure TPdfATests.TestAttachmentFromFile;

@@ -10979,6 +10979,31 @@ const
   AFRelationshipNames: array[TPdfAFRelationship] of PDFString = (
     'Unspecified', 'Source', 'Data', 'Alternative', 'Supplement');
 
+// the bytes TPdfTextUtf8 writes for Value: a name tree is sorted by them
+// (ISO 32000-1 7.9.6) - Latin-1, or a byte order mark and UTF-16BE
+function PdfTextBytes(const Value: RawUtf8): RawByteString;
+var
+  u: RawByteString;
+  i: PtrInt;
+begin
+  if PdfDocLiteral(pointer(Value)) then
+  begin
+    result := Utf8ToWinAnsi(Value);
+    exit;
+  end;
+  u := Utf8DecodeToUnicodeRawByteString(Value); // UTF-16LE
+  SetLength(result, length(u) + 2);
+  result[1] := AnsiChar($fe);
+  result[2] := AnsiChar($ff);
+  i := 1;
+  while i < length(u) do
+  begin
+    result[i + 2] := u[i + 1];
+    result[i + 3] := u[i];
+    inc(i, 2);
+  end;
+end;
+
 function TPdfDocument.CreateFileAttachmentFrom(const Buffer: RawByteString;
   const Title, Description, MimeType: string; CreationDate, ModDate: TDateTime;
   Stream: TStream; Relationship: TPdfAFRelationship): TPdfDictionary;
@@ -10988,6 +11013,8 @@ var
   str: TPdfStream;
   txt: TPdfTextString;
   mime: RawUtf8;
+  key: RawByteString;
+  i: integer;
 begin
   // create embedded file stream with main attributes
   str := TPdfStream.Create(self);
@@ -11042,10 +11069,15 @@ begin
   end
   else
     arr := efdic.PdfArrayByName('Names');
-  // add title and Filespec in Names array
+  // add title and Filespec in Names array, sorted by the key bytes (7.9.6)
   txt := TPdfTextString.Create(Title);
-  arr.AddItem(txt);
-  arr.AddItem(fs);
+  key := PdfTextBytes(TPdfTextUtf8(txt).Value); // UTF-8, not the RTL string
+  i := 0;
+  while (i < arr.ItemCount) and
+        (CompareBuf(PdfTextBytes(TPdfTextUtf8(arr.Items[i]).Value), key) <= 0) do
+    inc(i, 2);
+  arr.InsertItem(i, fs);
+  arr.InsertItem(i, txt);
   // PDF/A requires an AF (associated files) array at root
   if fPdfA >= pdfa2A then // no embedded file in PDF/A-1
   begin
