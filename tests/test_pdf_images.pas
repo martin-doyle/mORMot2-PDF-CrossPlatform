@@ -143,6 +143,8 @@ type
     /// ExcludeClipRect, ExtSelectClipRgn with RGN_AND and OffsetClipRgn
     // change the clip as GDI does
     procedure MetaFileClipRecords;
+    /// ScaleWindowExtEx and ScaleViewportExtEx draw as the extents they make
+    procedure MetaFileScaleExtents;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -1619,6 +1621,8 @@ const
   R_POLYGON16 = 86;
   R_POLYDRAW16 = 92;
   R_OFFSETCLIPRGN = 26;
+  R_SCALEVIEWPORTEXTEX = 31;
+  R_SCALEWINDOWEXTEX = 32;
   R_EXCLUDECLIPRECT = 29;
   R_CREATEMONOBRUSH = 93;
   R_CREATEDIBPATTERNBRUSHPT = 94;
@@ -5261,6 +5265,113 @@ begin
   end;
 end;
 
+// a square of 0,0-50,50 logical under MM_ANISOTROPIC, window and viewport
+// 100: Kind 0 as set, 1 window scaled 2/1, 2 window set to 200, 3 viewport
+// scaled 1/2, 4 viewport set to 50, 7 window scaled 2/3, 8 window set to
+// 66; under MM_LOMETRIC: 5 as set, 6 window scaled 2/1 - rendered, and as
+// GDI plays it back (Played)
+function ScaleExtentEmf(Kind: integer; out Records: integer;
+  out Played: TRect): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  bytes: RawByteString;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 200;
+    mf.Height := 200;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      dc := mc.Handle;
+      SelectObject(dc, GetStockObject(BLACK_PEN));
+      SelectObject(dc, GetStockObject(GRAY_BRUSH));
+      if Kind in [5, 6] then
+        SetMapMode(dc, MM_LOMETRIC)
+      else
+      begin
+        SetMapMode(dc, MM_ANISOTROPIC);
+        SetWindowExtEx(dc, 100, 100, nil);
+        SetViewportExtEx(dc, 100, 100, nil);
+      end;
+      case Kind of
+        1, 6:
+          ScaleWindowExtEx(dc, 2, 1, 2, 1, nil);
+        2:
+          SetWindowExtEx(dc, 200, 200, nil);
+        3:
+          ScaleViewportExtEx(dc, 1, 2, 1, 2, nil);
+        4:
+          SetViewportExtEx(dc, 50, 50, nil);
+        7:
+          ScaleWindowExtEx(dc, 2, 3, 2, 3, nil);
+        8:
+          SetWindowExtEx(dc, 66, 66, nil);
+      end;
+      if Kind in [5, 6] then
+        Rectangle(dc, 0, 0, 500, -500) // 50 mm
+      else
+        Rectangle(dc, 0, 0, 50, 50);
+      MoveToEx(dc, 50, 0, nil);
+      LineTo(dc, 0, 50);
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    Records := length(EmfRecords(bytes, R_SCALEWINDOWEXTEX)) +
+      length(EmfRecords(bytes, R_SCALEVIEWPORTEXTEX));
+    result := RenderedEmf(mf);
+    Played := PlayedBox(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileScaleExtents;
+var
+  plain, scaled, direct: RawUtf8;
+  pplain, pscaled, pdirect: TRect;
+  n: integer;
+
+  procedure Compare(const What: RawUtf8);
+  begin
+    // GDI plays both back alike: so does the renderer
+    Check((pscaled.Left = pdirect.Left) and (pscaled.Top = pdirect.Top) and
+      (pscaled.Right = pdirect.Right) and (pscaled.Bottom = pdirect.Bottom),
+      'GDI: ' + What);
+    CheckEqual(scaled, direct, What);
+  end;
+
+begin
+  plain := ScaleExtentEmf(0, n, pplain);
+  CheckEqual(n, 0, 'no scale record');
+  Check(PosEx(#10'37.5 842 m'#10, plain) > 0, 'unscaled: the line from 50');
+  // a window twice as wide maps 50 to 25 device units
+  scaled := ScaleExtentEmf(1, n, pscaled);
+  CheckEqual(n, 1, 'ScaleWindowExtEx recorded');
+  direct := ScaleExtentEmf(2, n, pdirect);
+  Check(PosEx(#10'18.75 842 m'#10, scaled) > 0, 'the line from 25 device units');
+  Check(pscaled.Right < pplain.Right, 'GDI: the window scale applied');
+  Compare('as SetWindowExtEx(200, 200)');
+  // a viewport half as wide: the same drawing
+  scaled := ScaleExtentEmf(3, n, pscaled);
+  CheckEqual(n, 1, 'ScaleViewportExtEx recorded');
+  direct := ScaleExtentEmf(4, n, pdirect);
+  Check(PosEx(#10'18.75 842 m'#10, scaled) > 0, 'the line from 25 device units');
+  Compare('as SetViewportExtEx(50, 50)');
+  // 100 * 2 / 3 truncated
+  scaled := ScaleExtentEmf(7, n, pscaled);
+  direct := ScaleExtentEmf(8, n, pdirect);
+  Compare('as SetWindowExtEx(66, 66)');
+  // a fixed map mode keeps its mapping
+  plain := ScaleExtentEmf(5, n, pdirect);
+  scaled := ScaleExtentEmf(6, n, pscaled);
+  CheckEqual(n, 1, 'ScaleWindowExtEx recorded under MM_LOMETRIC');
+  direct := plain;
+  Compare('MM_LOMETRIC not scaled');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileIsotropic;
 var
   i: integer;
@@ -6227,6 +6338,14 @@ var
   i: integer;
 begin
   for i := 1 to 8 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileScaleExtents;
+var
+  i: integer;
+begin
+  for i := 1 to 16 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

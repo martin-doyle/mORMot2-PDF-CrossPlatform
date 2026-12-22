@@ -2223,6 +2223,8 @@ type
     procedure ScaleMatrix(Custom: PXForm; iMode: integer);
     // the extents of a record, or of EMR_SETMAPMODE (Mode <> 0)
     procedure SetExtents(Window: boolean; const Size: TSize; Mode: integer = 0);
+    // EMR_SCALEWINDOWEXTEX/EMR_SCALEVIEWPORTEXTEX: xNum, xDenom, yNum, yDenom
+    procedure ScaleExtents(Window: boolean; Factors: PIntegerArray);
     procedure HandleComment(Kind: TPdfGdiComment; P: PAnsiChar; Len: integer);
     procedure CreateFont(ALogFont: PEMRExtCreateFontIndirect);
     // Source as the reference DC selects it: its pitch and metrics
@@ -2278,6 +2280,8 @@ type
 const
   ETO_PDY = $2000; // ExtTextOut: dx holds an x,y pair per glyph
   // record types the FPC windows unit does not declare
+  EMR_SCALEVIEWPORTEXTEX = 31;
+  EMR_SCALEWINDOWEXTEX = 32;
   EMR_CREATEMONOBRUSH = 93;
   EMR_CREATEDIBPATTERNBRUSHPT = 94;
   STOCKBRUSHCOLOR: array[WHITE_BRUSH..BLACK_BRUSH] of integer = (
@@ -2487,6 +2491,10 @@ begin
       st^.WinOrg := PEMRSetWindowOrgEx(R)^.ptlOrigin;
     EMR_SETVIEWPORTEXTEX:
       E.SetExtents(false, PEMRSetViewPortExtEx(R)^.szlExtent);
+    EMR_SCALEWINDOWEXTEX,
+    EMR_SCALEVIEWPORTEXTEX: // emr, then the four factors
+      E.ScaleExtents(R^.iType = EMR_SCALEWINDOWEXTEX,
+        pointer(PAnsiChar(R) + SizeOf(TEMR)));
     EMR_SETVIEWPORTORGEX:
       st^.ViewOrg := PEMRSetViewPortOrgEx(R)^.ptlOrigin;
     EMR_SETBKMODE:
@@ -3253,6 +3261,8 @@ begin
     EMR_SETWINDOWORGEX,
     EMR_SETVIEWPORTEXTEX,
     EMR_SETVIEWPORTORGEX,
+    EMR_SCALEWINDOWEXTEX,
+    EMR_SCALEVIEWPORTEXTEX,
     EMR_SETMAPMODE:
       E.ScaleMatrix(nil, MWT_SET); //recalc new transformation
   end;
@@ -3947,6 +3957,23 @@ begin
       c := -c;
     st^.ViewSize.cx := c;
   end;
+end;
+
+procedure TPdfEnum.ScaleExtents(Window: boolean; Factors: PIntegerArray);
+var
+  sz: TSize;
+begin
+  if (Factors[1] = 0) or
+     (Factors[3] = 0) or
+     not (fDC[fDCIndex].MappingMode in [MM_ISOTROPIC, MM_ANISOTROPIC]) then
+    exit; // no extent to divide by, or a fixed map mode: the mapping stays
+  if Window then
+    sz := fDC[fDCIndex].WinSize
+  else
+    sz := fDC[fDCIndex].ViewSize;
+  sz.cx := Int64(sz.cx) * Factors[0] div Factors[1];
+  sz.cy := Int64(sz.cy) * Factors[2] div Factors[3];
+  SetExtents(Window, sz); // refuses a zero extent, keeps one unit square
 end;
 
 procedure TPdfEnum.ScaleMatrix(Custom: PXForm; iMode: integer);

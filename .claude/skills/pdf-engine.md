@@ -569,6 +569,13 @@ no longer uses it for shapes, fills and those two rectangles. The corners of
 `RoundRectI` go through the mapping as the coordinates do. The metric map
 modes set the viewport from `fPrinterPxPerInch` (`TPdfEnum.ScaleMatrix`), not
 from the reference DC, so there the device pixel is an approximation.
+Under `MM_ISOTROPIC` and `MM_ANISOTROPIC`, `EMR_SCALEWINDOWEXTEX` and
+`EMR_SCALEVIEWPORTEXTEX` multiply the extent by `Num` and divide by
+`Denom`, truncated, then go through `SetExtents` as a set extent does and
+recompute the matrix (`ScaleExtents`); a fixed map mode keeps its mapping.
+`MetaFileScaleExtents` checks each against the extent set directly, both
+rendered and played back by GDI (`PlayedBox`): scaled 2/1, 1/2, 2/3 (100
+to 66) and under `MM_LOMETRIC`.
 
 The clip of `EMR_EXTSELECTCLIPRGN` is a `q ... W n` of the canvas: PDF can
 only narrow a clip, so a new one needs the `Q` of the one before. `TPdfEnum`
