@@ -126,6 +126,9 @@ type
     function SetupMeasureFace: boolean;
     /// apply the PDF fill+stroke operation based on current brush/pen
     procedure FillAndStroke;
+    /// true when a hollow brush and a null pen leave nothing to paint: no
+    // path is written at all
+    function Invisible: boolean;
     /// draw already decoded text at a sub-pixel position
     procedure TextOutDecoded(X, Y: single; const AText: SynUnicode);
   protected
@@ -663,6 +666,12 @@ begin
   fStateValid := true;
 end;
 
+function TPdfVclCanvas.Invisible: boolean;
+begin
+  result := (Brush.Style = bsClear) and
+            (Pen.Style = psClear);
+end;
+
 procedure TPdfVclCanvas.FillAndStroke;
 begin
   if Brush.Style = bsClear then
@@ -768,6 +777,8 @@ procedure TPdfVclCanvas.Rectangle(X1, Y1, X2, Y2: integer);
 var
   x, y, w, h: single;
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
   x := PxToPtX(X1);
@@ -782,6 +793,8 @@ procedure TPdfVclCanvas.RectangleFrac(X1, Y1, X2, Y2: single);
 var
   x, y, w, h: single;
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
   x := (X1 + fScale.OriginX) * fScale.ScaleX;
@@ -794,6 +807,8 @@ end;
 
 procedure TPdfVclCanvas.Ellipse(X1, Y1, X2, Y2: integer);
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
   // TPdfCanvas.Ellipse takes the box as Rectangle does: lower-left and size
@@ -852,6 +867,8 @@ end;
 
 procedure TPdfVclCanvas.RoundRect(X1, Y1, X2, Y2, X3, Y3: integer);
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
   // TPdfCanvas.RoundRect(x1, y1, x2, y2, cx, cy) where y1=bottom, y2=top in PDF coords
@@ -871,7 +888,8 @@ procedure TPdfVclCanvas.Polyline(const Points: array of TPoint);
 var
   i: integer;
 begin
-  if length(Points) < 2 then
+  if (length(Points) < 2) or
+     (Pen.Style = psClear) then // as DoLineTo
     exit;
   SyncPen;
   fPdfCanvas.MoveTo(PxToPtX(Points[0].X), PxToPtY(Points[0].Y));
@@ -884,7 +902,8 @@ procedure TPdfVclCanvas.Polygon(const Points: array of TPoint);
 var
   i: integer;
 begin
-  if length(Points) < 2 then
+  if (length(Points) < 2) or
+     Invisible then
     exit;
   SyncPen;
   SyncBrush;

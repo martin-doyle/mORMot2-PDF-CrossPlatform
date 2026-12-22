@@ -744,7 +744,7 @@ Lines: `MoveTo`, `LineTo`, `Polyline`, `Polygon` — `MoveTo` only moves `PenPos
 Images: `Draw`, `StretchDraw`
 Font: `Name`, `Size`, `Style` (fsBold/fsItalic/fsUnderline/fsStrikeOut), `Color`
 Pen: `Color`, `Width`, `Style` (psSolid/psClear)
-Brush: `Color`, `Style` (bsSolid/bsClear)
+Brush: `Color`, `Style` (bsSolid/bsClear) - with `bsClear` and a `psClear` pen, `Rectangle`, `Ellipse`, `RoundRect` and `Polygon` write nothing, and `Polyline` writes nothing under `psClear`, as `LineTo`
 
 ---
 

@@ -704,6 +704,9 @@ v0.10.0 (2026-09-30).
 - **Fixed:** a Unicode font whose program is not embedded had
   `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
   embedded program
+- **Fixed:** the TCanvas bridge stroked a shape with `Pen.Style = psClear`
+  when the brush was `bsClear`, and drew a `Polyline` under `psClear`; it
+  draws nothing then, as `LineTo` already did
 - **Fixed:** the TCanvas bridge flipped Y against `DefaultPageHeight`, not
   the page drawn on: on a page made landscape after `AddPage` (or resized,
   or with the default changed after it) the content was shifted vertically,

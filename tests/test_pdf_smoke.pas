@@ -59,6 +59,8 @@ type
     /// the bridge flips Y against the page being drawn: one made landscape
     // after AddPage, or a default changed after it
     procedure TestVclCanvasPageHeight;
+    /// a hollow brush with a null pen draws nothing, a null pen no polyline
+    procedure TestVclCanvasClearPenBrush;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestVclCanvasEncryption;
     {$endif NO_USE_PDFSECURITY}
@@ -4644,6 +4646,45 @@ begin
     // 642 = 792 - 150: the new default, which the page does not have
     Check(PosEx('165 642 120 60 re', s) = 0,
       'the page added before the default changed keeps its height');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasClearPenBrush;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.VclCanvas.Brush.Style := bsClear;
+      PDF.VclCanvas.Pen.Style := psClear;
+      PDF.VclCanvas.Rectangle(10, 10, 100, 50);
+      PDF.VclCanvas.Ellipse(10, 60, 100, 100);
+      PDF.VclCanvas.RoundRect(10, 110, 100, 150, 10, 10);
+      PDF.VclCanvas.Polygon([Point(10, 160), Point(100, 160), Point(50, 200)]);
+      PDF.VclCanvas.Brush.Style := bsSolid;
+      PDF.VclCanvas.Polyline([Point(10, 210), Point(100, 210), Point(50, 250)]);
+      // the control: the same rectangle with a pen is stroked
+      PDF.VclCanvas.Brush.Style := bsClear;
+      PDF.VclCanvas.Pen.Style := psSolid;
+      PDF.VclCanvas.Rectangle(10, 10, 100, 50);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences(' re'#10, s), 1, 'only the control rectangle');
+    CheckEqual(CountOccurrences(#10'S'#10, s), 1, 'only the control is stroked');
+    CheckEqual(CountOccurrences(' c'#10, s), 0, 'no ellipse, no rounded corners');
+    CheckEqual(CountOccurrences(' l'#10, s), 0, 'no polygon, no polyline');
   finally
     Stream.Free;
   end;
