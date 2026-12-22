@@ -824,7 +824,7 @@ begin
       if aBold then
       begin
         PDF.Canvas.SetFont(StringToUtf8(aFont), 12, [pfsBold], aCharSet);
-        DrawUtf8Text(PDF, 15, 770, aText + '!');
+        DrawUtf8Text(PDF, 15, 770, aText + 'Z');
       end;
       if aTagged then
         PDF.Canvas.EndStructContent;
@@ -888,6 +888,16 @@ begin
   Check(copy(FirstFontFile(sub), 1, 4) = #0#1#0#0, 'embedded subset is an sfnt');
 end;
 
+// a character the subset maps to a glyph with an outline: glyph 0, what
+// a dropped character maps to, has an outline (.notdef) and must not count
+function SfntCharKept(const Face: RawByteString; CodePoint: cardinal): boolean;
+var
+  g: integer;
+begin
+  g := SfntCmapLookup(Face, CodePoint);
+  result := (g > 0) and (SfntGlyphLength(Face, g) > 0);
+end;
+
 procedure TPdfSubsetEngineTests.TestSubsetSharedStreamAndTag;
 var
   pdf, ttf, tag: RawByteString;
@@ -908,9 +918,10 @@ begin
   CheckEqual(CountOccurrences('/' + tag, pdf), 4,
     'the same tag on all fonts and the descriptor');
   ttf := FirstFontFile(pdf);
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('H'))) > 0, 'H kept');
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, $03A9)) > 0, 'Omega kept');
+  Check(SfntCharKept(ttf, ord('H')), 'H kept');
+  Check(SfntCharKept(ttf, $03A9), 'Omega kept');
   CheckEqual(SfntCmapLookup(ttf, ord('Z')), 0, 'Z dropped from the cmap');
+  Check(not SfntCharKept(ttf, ord('Z')), 'a dropped character is not kept');
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetUnionOfStyles;
@@ -930,10 +941,11 @@ begin
   pdf := BuildPdf(SansFont, 'Hello ' + OMEGA, false, false, true);
   CheckEqual(CountOccurrences('/Length1 ', pdf), 1, 'Regular and Bold share one file');
   ttf := FirstFontFile(pdf);
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('H'))) > 0, 'H kept');
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, $03A9)) > 0, 'Omega kept');
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('!'))) > 0,
-    '! drawn only in Bold, yet kept in the shared subset');
+  Check(SfntCharKept(ttf, ord('H')), 'H kept');
+  Check(SfntCharKept(ttf, $03A9), 'Omega kept');
+  // Z: dropped from a subset of the regular run alone (see SharedStreamAndTag)
+  Check(SfntCharKept(ttf, ord('Z')),
+    'Z drawn only in Bold, yet kept in the shared subset');
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetTagIsDeterministic;
