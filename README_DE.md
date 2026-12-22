@@ -134,9 +134,10 @@ Report.GetExportFonts(SansFont, SerifFont, MonoFont);
 Report.PaperSize        := psA4;
 Report.MarginLeft       := 1500;   // 15 mm
 Report.LineHeightFactor := 1.3;    // Zeilenabstand (Standard 1.1)
+Report.UseOutlines      := True;   // ein PDF-Lesezeichen je Überschrift
 Report.NewPage;
 Report.SetFont(SansFont, 11);
-Report.DrawHeading(1, 'Report-Titel');          // automatisches PDF-Lesezeichen
+Report.DrawHeading(1, 'Report-Titel');          // ein Lesezeichen, mit UseOutlines
 Report.DrawParagraph('Text mit Zeilenumbruch...');
 Report.BeginTable(MyLayout);
 Report.DrawTableHeader(['Spalte 1', 'Spalte 2']);

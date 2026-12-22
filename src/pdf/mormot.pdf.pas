@@ -719,11 +719,11 @@ type
     // PDF_PERMISSION_NOMODIF / PDF_PERSMISSION_NOPRINT / PDF_PERMISSION_NOCOPY /
     // PDF_PERMISSION_NOCOPYNORPRINT set of options
     // - typical use may be:
-    // ! Doc := TPdfDocument.Create(false,0,false,
+    // ! Doc := TPdfDocument.Create(false,0,pdfaNone,
     // !   TPdfEncryption.New(elRC4_40,'','toto',PDF_PERMISSION_NOMODIF));
-    // ! Doc := TPdfDocument.Create(false,0,false,
+    // ! Doc := TPdfDocument.Create(false,0,pdfaNone,
     // !   TPdfEncryption.New(elAES_128,'','toto',PDF_PERMISSION_NOCOPYNORPRINT));
-    // ! Doc := TPdfDocument.Create(false,0,false,
+    // ! Doc := TPdfDocument.Create(false,0,pdfaNone,
     // !   TPdfEncryption.New(elAES_256,'user','owner',PDF_PERMISSION_NOMODIF));
     class function New(aLevel: TPdfEncryptionLevel;
       const aUserPassword, aOwnerPassword: string;

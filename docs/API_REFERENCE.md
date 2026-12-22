@@ -85,7 +85,7 @@ Doc.SetStrokeAlpha(0.8);  // stroke opacity 0..1
 
 | Property | Type | Description |
 |---|---|---|
-| `DefaultPaperSize` | `TPdfPaperSize` | psA4, psLetter, psA3, psA5, psA6, psB4, psB5 |
+| `DefaultPaperSize` | `TPdfPaperSize` | psA4, psA5, psA3, psA2, psA1, psA0, psLetter, psLegal, psUserDefined |
 | `DefaultPageLandscape` | boolean | Landscape orientation |
 | `EmbeddedTtf` | boolean | Embed TrueType fonts |
 | `StandardFontsReplace` | boolean | Use Type1 fonts instead of TTF |

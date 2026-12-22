@@ -62,11 +62,18 @@ Shows how to produce a 3-page PDF from TCanvas commands using `TPdfDocumentVcl` 
 **Core pattern:**
 
 ```pascal
-uses mormot.pdf, mormot.pdf.canvas;
+{$I mormot.defines.inc}  // HASCODEPAGE and the compiler switches of mORMot2
+
+uses
+  {$ifdef FPC} Interfaces, {$endif}  // the LCL widgetset
+  SysUtils, Graphics,                // fsBold, clBlack
+  mormot.core.base,                  // RawUtf8
+  mormot.pdf, mormot.pdf.canvas;
 
 var Doc: TPdfDocumentVcl; C: TPdfVclCanvas;
+  SansFont, SerifFont, MonoFont: string;
 begin
-  Doc := TPdfDocumentVcl.Create;
+  Doc := TPdfDocumentVcl.Create(true);   // true: with outlines (bookmarks)
   // Tagged PDF — must be set BEFORE AddPage and before the font names are
   // resolved. It auto-raises FileFormat to pdf17 (ISO 32000-1) and selects the
   // PDF/UA font mode: EmbeddedTTF on, StandardFontsReplace off.
@@ -82,14 +89,14 @@ begin
   C := Doc.VclCanvas;
 
   Doc.BeginStructContent(psrH1);
-  C.Font.Name  := 'Helvetica';
+  C.Font.Name  := SansFont;
   C.Font.Size  := 24;
   C.Font.Style := [fsBold];
   C.Font.Color := $800000;
   C.TextOut(40, 40, 'mORMot2 PDF Cross-Platform Test');
   Doc.EndStructContent;
-  // one bookmark per heading (PDF/UA); the document was created with
-  // TPdfDocumentVcl.Create(true), i.e. with outlines on
+  // one bookmark per heading (PDF/UA): CreateOutline needs the outlines
+  // of TPdfDocumentVcl.Create(true), and returns nil without them
   Doc.CreateOutline('mORMot2 PDF Cross-Platform Test', 1,
     Doc.DefaultPageHeight - 40 * 72 / 96);   // PDF points from the bottom
 
@@ -97,7 +104,7 @@ begin
   C.Font.Style := [];
   C.Font.Size  := 12;
   C.Font.Color := clBlack;
-  C.TextOut(40, 100, 'Helvetica 12pt: The quick brown fox...');
+  C.TextOut(40, 100, SansFont + ' 12pt: The quick brown fox...');
   // ... more TextOut calls ...
   Doc.EndStructContent;
 
@@ -123,16 +130,20 @@ begin
   Doc.AddPage;
   C := Doc.VclCanvas;
   Doc.BeginStructContent(psrTable);
-    Doc.BeginStructContent(psrTR);
-      Doc.BeginStructContent(psrTH); C.TextOut(45, 44, 'Article'); Doc.EndStructContent;
-      // ... more TH cells ...
-    Doc.EndStructContent; // TR
-    for Row := 0 to 4 do begin
+    Doc.BeginStructContent(psrTHead);
       Doc.BeginStructContent(psrTR);
-        Doc.BeginStructContent(psrTD); C.TextOut(x, y, Data[Row,0]); Doc.EndStructContent;
-        // ... more TD cells ...
+        Doc.BeginStructContent(psrTH); C.TextOut(45, 44, 'Article'); Doc.EndStructContent;
+        // ... more TH cells ...
       Doc.EndStructContent; // TR
-    end;
+    Doc.EndStructContent; // THead
+    Doc.BeginStructContent(psrTBody);
+      for Row := 0 to 4 do begin
+        Doc.BeginStructContent(psrTR);
+          Doc.BeginStructContent(psrTD); C.TextOut(x, y, Data[Row,0]); Doc.EndStructContent;
+          // ... more TD cells ...
+        Doc.EndStructContent; // TR
+      end;
+    Doc.EndStructContent; // TBody
   Doc.EndStructContent; // Table
 
   Doc.SaveToFile(PdfFileName); // pdf_demo_<os>_<cpu>_<compiler>.pdf next to the executable
@@ -256,7 +267,7 @@ bin\d7\report_demo\report_demo.exe --export
 Shows the full format system of `TGDIPages`: headings with PDF bookmarks, inline formatting, custom formats and type-safe tables — as a console app without GUI. Renders the same content twice with two different page configurations (margins, font family, font size) to demonstrate per-section layout changes within a single document.
 
 **What you learn:**
-- `DrawHeading(1..6, ...)` with automatic PDF bookmarks
+- `DrawHeading(1..6, ...)` with a PDF bookmark each (`UseOutlines`)
 - `DefineFormat` to override H1-H6, P, Code, Quote, LI, Caption
 - `DrawParagraph`, `DrawQuote`, `DrawListItem`, `DrawCaption` as block elements
 - Inline elements: `DrawStrong`, `DrawEm`, `DrawCode`, `DrawLink`
@@ -273,19 +284,34 @@ Shows the full format system of `TGDIPages`: headings with PDF bookmarks, inline
 **Core pattern:**
 
 ```pascal
-const TABLE: TTableLayout = (
-  ColumnWidths:      [2500, 5000, 5000, 2500];
-  ColumnAligns:      [tcaLeft, tcaLeft, tcaRight, tcaRight];
-  HeaderFontName:    '';        // inherits current document font
-  HeaderFontSize:    0;
-  HeaderFontStyle:   [fsBold];
-  HeaderBkColor:     $E0E0E0;
-  BodyFontName:      '';
-  BodyFontSize:      0;
-  BodyFontStyle:     [];
-  BodyBkColor:       $FFFFFF;
-  AlternateRowColor: $F5F5F5;
-);
+// the program starts with {$I mormot.defines.inc}, which defines HASCODEPAGE,
+// and uses Classes (TMemoryStream), Graphics, mormot.core.base (RawUtf8)
+// and mormot.pdf.report
+const
+  // no literal holds a character beyond ASCII: code points, or UTF-8 bytes
+  // for Delphi 7
+  EM_DASH: RawUtf8 = {$ifdef HASCODEPAGE} #$2014 {$else} #$E2#$80#$94 {$endif};
+
+// built at run time: Delphi 7 has no constants with dynamic array fields
+function ItemsLayout: TTableLayout;
+begin
+  Finalize(Result);
+  FillChar(Result, SizeOf(Result), 0);    // empty font names, size 0: current font
+  SetLength(Result.ColumnWidths, 4);
+  Result.ColumnWidths[0] := 2500;
+  Result.ColumnWidths[1] := 5000;
+  Result.ColumnWidths[2] := 5000;
+  Result.ColumnWidths[3] := 2500;
+  SetLength(Result.ColumnAligns, 4);
+  Result.ColumnAligns[0] := tcaLeft;
+  Result.ColumnAligns[1] := tcaLeft;
+  Result.ColumnAligns[2] := tcaRight;
+  Result.ColumnAligns[3] := tcaRight;
+  Result.HeaderFontStyle   := [fsBold];
+  Result.HeaderBkColor     := $E0E0E0;
+  Result.BodyBkColor       := $FFFFFF;
+  Result.AlternateRowColor := $F5F5F5;
+end;
 
 var Fmt: TReportFormat;
 begin
@@ -293,8 +319,10 @@ begin
   // LineHeightFactor controls vertical spacing (default 1.1).
   // Set per page config before NewPage for a visible contrast between sections.
   Report.LineHeightFactor := 1.1;   // page 1: standard spacing
+  Report.UseOutlines      := True;  // one PDF bookmark per heading
 
   Fmt.FontName  := SansFont;
+  Fmt.Color     := clBlack;         // a local record: set every field
   Fmt.FontSize  := 28;
   Fmt.FontStyle := [fsBold];
   Fmt.SpaceBefore := 600;  Fmt.SpaceAfter := 800;
@@ -307,7 +335,7 @@ begin
   Report.DrawHeading(1, 'Main Title');           // -> PDF bookmark
   Report.DrawParagraph('Introductory text...');
   Report.DrawHeading(2, 'Section');
-  Report.DrawQuote('"Quote" — Author');
+  Report.DrawQuote('"Quote" ' + EM_DASH + ' Author');
 
   // Inline formatting
   Report.CurrentX := 0;
@@ -319,7 +347,7 @@ begin
   Report.MoveToNextLine(800);
 
   // Table
-  Report.BeginTable(TABLE);
+  Report.BeginTable(ItemsLayout);
   Report.DrawTableHeader(['Date', 'Description', 'Quantity', 'Price']);
   Report.DrawTableRow(['2026-03-15', 'Consulting', '10', '1,500.00']);
   Report.EndTable;
@@ -391,6 +419,7 @@ procedure DrawInvoiceTable(Report: TGDIPages; const Options: TReportOptions;
   const Items: TDtoInvoiceRowDynArray);
 var i: integer; Total: Currency;
 begin
+  Total := 0;   // a local variable starts undefined
   Report.SetFont(SansFont, 9);
   Report.BeginTable(InvoiceTableLayout);
   Report.DrawTableHeader(['#', 'Order No.', 'Customer', 'Date', 'Amount']);
@@ -471,17 +500,37 @@ Shows how to render Chinese (CJK) text with `TPdfDocumentVcl`. CJK ideographs re
 **Core pattern:**
 
 ```pascal
-uses mormot.pdf, mormot.pdf.canvas;
+{$I mormot.defines.inc}  // HASCODEPAGE and the compiler switches of mORMot2
 
-const CJK_FONT = 'Microsoft YaHei'; // Windows example
+uses
+  {$ifdef FPC} Interfaces, {$endif}  // the LCL widgetset
+  SysUtils, Graphics,                // fsBold, clBlack
+  mormot.core.base,                  // RawUtf8
+  mormot.pdf, mormot.pdf.canvas;
+
+const
+  CJK_FONT = 'Microsoft YaHei'; // Windows example
+  // UTF-8 text goes through TextOutUtf8: TextOut reads a string as the
+  // compiler holds it, the ANSI code page on Delphi 7; and no literal holds
+  // a character beyond ASCII (code points, or UTF-8 bytes for Delphi 7)
+  HEADER_TEXT: RawUtf8 = {$ifdef HASCODEPAGE}
+    'Chinese PDF Demo  '#$2014'  Font: ' {$else}
+    'Chinese PDF Demo  '#$E2#$80#$94'  Font: ' {$endif};
+  CJK_TITLE: RawUtf8 = {$ifdef HASCODEPAGE}
+    #$4E2D#$6587#$6F14#$793A {$else}
+    #$E4#$B8#$AD#$E6#$96#$87#$E6#$BC#$94#$E7#$A4#$BA {$endif};
+  // CJK_NUMBERS: the numerals 1 to 10, declared the same way
 
 var Doc: TPdfDocumentVcl; C: TPdfVclCanvas;
+  SansFont, SerifFont, MonoFont: string;
 begin
   Doc := TPdfDocumentVcl.Create;
+  Doc.ScreenLogPixels  := 96;     // the layout is in 96-dpi pixels
   Doc.EmbeddedTTF      := True;
   Doc.EmbeddedWholeTtf := False;  // subset: only the glyphs actually drawn
   Doc.UseUniscribe     := False;  // CJK needs no contextual shaping
   Doc.Info.Title := 'Chinese PDF Demo';
+  GetPdfFonts(Doc.EmbeddedTTF, SansFont, SerifFont, MonoFont);
 
   Doc.AddPage;
   C := Doc.VclCanvas;
@@ -490,18 +539,18 @@ begin
   C.Font.Name  := SansFont;
   C.Font.Size  := 14;
   C.Font.Style := [fsBold];
-  C.TextOut(40, 30, 'Chinese PDF Demo  —  Font: ' + CJK_FONT);
+  C.TextOutUtf8(40, 30, HEADER_TEXT + CJK_FONT);
 
-  // Chinese title: 中文演示 (Chinese Demo)
+  // Chinese title (Chinese Demo)
   C.Font.Name  := CJK_FONT;
   C.Font.Size  := 36;
   C.Font.Style := [fsBold];
-  C.TextOut(40, 65, CJK_TITLE);
+  C.TextOutUtf8(40, 65, CJK_TITLE);
 
-  // Chinese numerals 1–10: 一二三四五六七八九十
+  // Chinese numerals 1 to 10
   C.Font.Size  := 22;
   C.Font.Style := [];
-  C.TextOut(40, 175, CJK_NUMBERS);
+  C.TextOutUtf8(40, 175, CJK_NUMBERS);
 
   Doc.SaveToFile(PdfFileName); // chinese_demo_<os>_<cpu>_<compiler>.pdf
   Doc.Free;
@@ -547,12 +596,22 @@ Shows Arabic right-to-left text in two sections: an unshared isolated-letter bas
 **Core pattern:**
 
 ```pascal
+{$I mormot.defines.inc}  // HASCODEPAGE and the compiler switches of mORMot2
+
 uses
+  {$ifdef FPC} Interfaces, {$endif}  // the LCL widgetset
+  SysUtils, Graphics,
+  mormot.core.base,                  // RawUtf8
   mormot.pdf, mormot.pdf.canvas;  // mormot.pdf brings backend and shaper
 
+const
+  ARABIC_FONT = 'Tahoma'; // Windows example
+// ARABIC_BA, ARABIC_HELLO...: RawUtf8 constants as in Demo 5, drawn with
+// TextOutUtf8 (code points, or UTF-8 bytes for Delphi 7)
 var Doc: TPdfDocumentVcl; C: TPdfVclCanvas; PdfC: TPdfCanvas;
 begin
   Doc := TPdfDocumentVcl.Create;
+  Doc.ScreenLogPixels  := 96;     // the layout is in 96-dpi pixels
   Doc.EmbeddedTTF      := True;
   Doc.EmbeddedWholeTtf := False;  // both subsetters keep the shaped glyph IDs
   Doc.UseUniscribe     := False;  // section 1 stays unshaped
@@ -565,21 +624,21 @@ begin
   PdfC.RightToLeftText := False;
   C.Font.Name := ARABIC_FONT;
   C.Font.Size := 48;
-  C.TextOut(40, 52, ARABIC_BA);   // U+0628 BA — single isolated letter
+  C.TextOutUtf8(40, 52, ARABIC_BA);   // U+0628 BA — single isolated letter
 
   // Multiple isolated letters — advance width test
   C.Font.Size := 24;
-  C.TextOut(40, 162, ARABIC_HELLO);   // مرحبا  (5 isolated chars)
+  C.TextOutUtf8(40, 162, ARABIC_HELLO);   // مرحبا  (5 isolated chars)
 
   // --- Section 2: Shaper path — contextual forms + RTL bidi ---
   Doc.UseUniscribe := True;         // Uniscribe or HarfBuzz - no {$ifdef}
   C.Font.Name  := ARABIC_FONT;
   C.Font.Size  := 36;
   PdfC.RightToLeftText := True;     // the direction
-  C.TextOut(500, 472, ARABIC_HELLO);   // مرحبا — connected contextual forms
-  C.TextOut(500, 516, ARABIC_BOOK);    // كتاب
-  C.TextOut(500, 560, ARABIC_SCHOOL);  // مدرسة
-  C.TextOut(500, 604, ARABIC_HOUSE);   // بيت
+  C.TextOutUtf8(500, 472, ARABIC_HELLO);   // مرحبا — connected contextual forms
+  C.TextOutUtf8(500, 516, ARABIC_BOOK);    // كتاب
+  C.TextOutUtf8(500, 560, ARABIC_SCHOOL);  // مدرسة
+  C.TextOutUtf8(500, 604, ARABIC_HOUSE);   // بيت
 
   PdfC.RightToLeftText := False;       // restore for Latin labels
   Doc.SaveToFile(PdfFileName); // rtl_demo_<os>_<cpu>_<compiler>.pdf

@@ -128,9 +128,10 @@ Report.GetExportFonts(SansFont, SerifFont, MonoFont);
 Report.PaperSize        := psA4;
 Report.MarginLeft       := 1500;   // 15 mm
 Report.LineHeightFactor := 1.3;    // line spacing (default 1.1)
+Report.UseOutlines      := True;   // one PDF bookmark per heading
 Report.NewPage;
 Report.SetFont(SansFont, 11);
-Report.DrawHeading(1, 'Report title');          // automatic PDF bookmark
+Report.DrawHeading(1, 'Report title');          // a bookmark, with UseOutlines
 Report.DrawParagraph('Text with line wrapping...');
 Report.BeginTable(MyLayout);
 Report.DrawTableHeader(['Column 1', 'Column 2']);
