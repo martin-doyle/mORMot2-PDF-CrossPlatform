@@ -1037,6 +1037,12 @@ Linux64 and Android64, `tests/delphi13/android` is the FMX host for Android
   there — an FMX adapter would be the way, feeding `TPdfImagePixels`
 - HarfBuzz and hb-subset on Android: not packaged, their tests skip;
   an NDK build as for FreeType would add shaping and subsetting
+- the test fonts on Android: `tests/delphi13/android` deploys the runner,
+  `libfreetype.so` and the manifest files, no font, and `TestFontFile`
+  looks for `tests/fonts` above the executable, so the suites on the test
+  fonts find none there;
+  deploy them (e.g. as assets) and look them up there - not checked on an
+  emulator yet
 - Delphi for macOS (OSX64/OSXARM64) untried
 
 ### R-22 — Source Comments Back to the Why — after R-28
