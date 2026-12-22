@@ -3147,7 +3147,7 @@ begin
           E.fObj[n].PenColor := PEmrExtCreatePen32(R)^.elpColor;
           E.fObj[n].PenWidth := PEmrExtCreatePen32(R)^.elpWidth;
           E.fObj[n].PenStyle := PEmrExtCreatePen32(R)^.elpPenStyle and
-            (PS_STYLE_MASK or PS_ENDCAP_MASK);
+            (PS_STYLE_MASK or PS_ENDCAP_MASK or PS_JOIN_MASK);
         end;
       end;
     EMR_SETMITERLIMIT:
@@ -3729,8 +3729,11 @@ begin
       WHITE_PEN,
       BLACK_PEN:
         begin
+          // solid and one pixel wide: not the width and join of the pen before
           fDC[fDCIndex].pen.color := STOCKPENCOLOR[iObject];
           fDC[fDCIndex].pen.null := false;
+          fDC[fDCIndex].pen.style := PS_SOLID;
+          fDC[fDCIndex].pen.width := 0;
         end;
     end;
   end
@@ -3894,6 +3897,15 @@ begin
           fCanvas.SetLineCap(lcProjectingSquareEnd);
         PS_ENDCAP_FLAT:
           fCanvas.SetLineCap(lcButt_End);
+      end;
+      // PS_JOIN_ROUND is 0: the join of a CreatePen pen as well
+      case fDC[fDCIndex].Pen.style and PS_JOIN_MASK of
+        PS_JOIN_ROUND:
+          fCanvas.SetLineJoin(ljRoundJoin);
+        PS_JOIN_BEVEL:
+          fCanvas.SetLineJoin(ljBevelJoin);
+        PS_JOIN_MITER:
+          fCanvas.SetLineJoin(ljMiterJoin);
       end;
       fPenStyle := fDC[fDCIndex].pen.style;
     end;

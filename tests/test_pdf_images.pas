@@ -147,6 +147,8 @@ type
     procedure MetaFileScaleExtents;
     /// SetDIBitsToDevice draws its bitmap as StretchDIBits at the same size
     procedure MetaFileSetDIBitsToDevice;
+    /// the line join of a pen: ExtCreatePen's join, round for CreatePen
+    procedure MetaFilePenJoin;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -5513,6 +5515,101 @@ begin
   Check(ImageAt(dev, 6, 6, 15, 776), 'mirrored: 6 pt at 15,776');
 end;
 
+// a sharp corner drawn with an 8 px pen: Kind 0 CreatePen, 1-3
+// ExtCreatePen with PS_JOIN_ROUND, PS_JOIN_BEVEL, PS_JOIN_MITER (round
+// ends), then a line with BLACK_PEN - Kind 4 as 2 with CreatePen(PS_SOLID,
+// 0) for that line; rendered, and as GDI plays it back
+function PenJoinEmf(Kind: integer; out Played: TRect): RawUtf8;
+const
+  JOIN: array[1..4] of cardinal = (PS_JOIN_ROUND, PS_JOIN_BEVEL, PS_JOIN_MITER,
+    PS_JOIN_BEVEL);
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  lb: TLogBrush;
+  pen, thin: HPEN;
+  pts: array[0..2] of Windows.TPoint;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      if Kind = 0 then
+        pen := CreatePen(PS_SOLID, 8, 0)
+      else
+      begin
+        lb.lbStyle := BS_SOLID;
+        lb.lbColor := 0;
+        lb.lbHatch := 0;
+        pen := ExtCreatePen(PS_GEOMETRIC or PS_SOLID or PS_ENDCAP_ROUND or
+          JOIN[Kind], 8, lb, 0, nil);
+      end;
+      SelectObject(mc.Handle, pen);
+      pts[0].X := 20;
+      pts[0].Y := 80;
+      pts[1].X := 40;
+      pts[1].Y := 20;
+      pts[2].X := 60;
+      pts[2].Y := 80;
+      Polyline(mc.Handle, pts, 3);
+      thin := 0;
+      if Kind = 4 then
+      begin
+        thin := CreatePen(PS_SOLID, 0, 0);
+        SelectObject(mc.Handle, thin);
+      end
+      else
+        SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+      // the stock pen after it: solid, one pixel
+      MoveToEx(mc.Handle, 10, 90, nil);
+      LineTo(mc.Handle, 30, 90);
+      LineTo(mc.Handle, 30, 70);
+      if thin <> 0 then
+      begin
+        SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+        DeleteObject(thin);
+      end;
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf);
+    Played := PlayedBox(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePenJoin;
+var
+  txt: RawUtf8;
+  created, round, bevel, thin, miter: TRect;
+begin
+  txt := PenJoinEmf(0, created);
+  Check(PosEx(#10'1 j'#10, txt) > 0, 'CreatePen: round');
+  txt := PenJoinEmf(1, round);
+  Check(PosEx(#10'1 j'#10, txt) > 0, 'PS_JOIN_ROUND');
+  txt := PenJoinEmf(2, bevel);
+  Check(PosEx(#10'2 j'#10, txt) > 0, 'PS_JOIN_BEVEL');
+  CheckEqual(OperandsBefore(txt + '#end', '#end', ' j'), '1',
+    'BLACK_PEN after it: its own join');
+  CheckEqual(OperandsBefore(txt + '#end', '#end', ' w'), '0.75',
+    'BLACK_PEN after it: one pixel');
+  txt := PenJoinEmf(3, miter);
+  Check(PosEx(#10'0 j'#10, txt) > 0, 'PS_JOIN_MITER');
+  // GDI: the wide CreatePen pen corners as the round join, not the mitre
+  // one, whose tip reaches higher
+  CheckEqual(created.Top, round.Top, 'GDI: CreatePen as PS_JOIN_ROUND');
+  Check(miter.Top < round.Top, 'GDI: the mitre tip above the round corner');
+  // GDI: BLACK_PEN after the wide pen draws as a solid pen of width 0
+  PenJoinEmf(4, thin);
+  Check((bevel.Left = thin.Left) and (bevel.Top = thin.Top) and
+    (bevel.Right = thin.Right) and (bevel.Bottom = thin.Bottom),
+    'GDI: BLACK_PEN as CreatePen(PS_SOLID, 0)');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileIsotropic;
 var
   i: integer;
@@ -6495,6 +6592,14 @@ var
   i: integer;
 begin
   for i := 1 to 16 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePenJoin;
+var
+  i: integer;
+begin
+  for i := 1 to 9 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

@@ -617,6 +617,13 @@ before it, named by the state (`MetaClip`); a later clip opens its `q` inside,
 and `SelectClip` closes a node only when the state it restores lies outside.
 A `Q` restores the PDF colours, line width and dash, so `SelectClip` forgets
 the cached `fFillColor`, `fStrokeColor`, `fPenWidth` and `fPenStyle`.
+`NeedPen` writes the end cap and the line join of the pen style
+(`PS_ENDCAP_MASK`, `PS_JOIN_MASK`): both round values are 0, so a
+`CreatePen` pen gets round ends and corners, as GDI draws a wide one
+(`MetaFilePenJoin`: its corner played back by GDI as the round join's, not
+the mitre's). Selecting `BLACK_PEN` or `WHITE_PEN` sets a solid pen of
+width 0, one device pixel, instead of keeping the width and style of the
+pen before (the same test: GDI plays it back as `CreatePen(PS_SOLID, 0)`).
 
 A GDI path is painted under the clip and with the pen of its painting record,
 while PDF allows no `q`/`Q` or `w`/`RG`/`d` within a path. So from

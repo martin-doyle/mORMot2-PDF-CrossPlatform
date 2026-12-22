@@ -805,6 +805,12 @@ v0.10.0 (2026-09-30).
   surrogate was cut there or changed in its UTF-8 form, a lone one down to
   an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
   for it now, at every level
+- **Fixed (EMF):** the line join of a pen was never written, so every
+  corner was mitred; the join of `ExtCreatePen` is written now, round for
+  a `CreatePen` pen. The golden files `emf_canvas`, `emf_render` and
+  `emf_form` gain the `1 j` of their pens. With it, selecting `BLACK_PEN`
+  or `WHITE_PEN` now sets a solid pen one pixel wide; they kept the width
+  and style of the pen selected before them
 - **Fixed (EMF):** a bitmap drawn with `SetDIBitsToDevice` was missing
   from the page; it is drawn now when the record holds the whole bitmap.
   `MaskBlt` and `PlgBlt` are still not drawn
