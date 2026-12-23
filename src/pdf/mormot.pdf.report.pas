@@ -221,18 +221,20 @@ type
     HeaderFontName: RawUtf8;                   // font name for header row
     HeaderFontSize: integer;                  // font size for header row (points)
     HeaderFontStyle: TFontStyles;             // font style for header row
-    HeaderBkColor: TColor;                    // background color for header row
+    HeaderBkColor: TColor;                    // background color for header row; 0 = light grey $E0E0E0
     BodyFontName: RawUtf8;                     // font name for data rows
     BodyFontSize: integer;                    // font size for data rows (points)
     BodyFontStyle: TFontStyles;               // font style for data rows
-    BodyBkColor: TColor;                      // background color for data rows
+    BodyBkColor: TColor;                      // background color for data rows; 0 = clWhite
     AlternateRowColor: TColor;                // alternating row color (0 = off, else applies to odd rows)
     FooterFontName: RawUtf8;                   // font name for the footer row
     FooterFontSize: integer;                  // font size for the footer row (points)
     FooterFontStyle: TFontStyles;             // font style for the footer row
-    FooterBkColor: TColor;                    // background color for the footer row
+    FooterBkColor: TColor;                    // background color for the footer row; 0 = the header's
     // - leave all four Footer* fields at their default ('' / 0 / [] / 0) to
     // make DrawTableFooter look exactly like the header row
+    // - a background color of 0 is never black, the cell text being black:
+    // use $000001 for a near-black fill
     GridColor: TColor;                        // cell borders; 0 = clBlack
     // - true: the first cell of a footer row heads that row, e.g. the label of
     // a totals line - tagged as TH with /Scope /Row instead of TD
@@ -272,6 +274,8 @@ type
     fBitmaps: TObjectList; // owns TBitmap objects
     fPageCount: integer;
     fCurrCmds: ^TDrawCommandList; // points to current page's command list
+    // set by EndDoc: NewPage, an automatic page break too, raises then
+    fDocEnded: boolean;
 
     { --- current layout state --- }
     fFontName: RawUtf8;
@@ -407,7 +411,12 @@ type
     function GetMeasureDPI: integer;
     procedure RecordWrappedText(X: integer; var Y: integer;
                                 const S: RawUtf8; MaxWidthMM: integer);
-    procedure EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer);
+    /// one alignment per column of fTableColWidths: tcaLeft for the missing
+    procedure DefaultColAligns;
+    /// record S as one text command; Separator follows it in the text but
+    // not in its measured width
+    procedure EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer;
+      const Separator: RawUtf8 = '');
     /// the font of a table row: AFontName '' and AFontSize 0 inherit the
     // current font, each alone; AFontStyle always applies
     procedure ApplyRowFont(const AFontName: RawUtf8; AFontSize: integer;
@@ -418,6 +427,8 @@ type
     procedure DrawTableStyledRow(const Cells: array of RawUtf8;
       ARowKind: integer; const AFontName: RawUtf8; AFontSize: integer;
       AFontStyle: TFontStyles; ABkColor: TColor);
+    /// the header background, $E0E0E0 when the layout leaves it at 0
+    function TableHeaderBkColor: TColor;
     procedure InitializeFormatRegistry;
     procedure AddHeadingsToOutline(PDF: TPdfDocumentVcl);
     /// 1/100mm -> render pixels, without the integer rounding of ScaleX/ScaleY
@@ -436,6 +447,8 @@ type
     procedure SetMarginTop(Value: integer);
     procedure SetMarginBottom(Value: integer);
     procedure SetExportPdfTagged(Value: boolean);
+    procedure SetExportPdfLevel(Value: TPdfALevel);
+    procedure SetExportPdfStandardFonts(Value: boolean);
   public
     /// create an empty report: REPORT_FONT_SANS at 10 pt, A4, no page yet
     constructor Create(AOwner: TComponent); override;
@@ -497,6 +510,8 @@ type
     // - used to customize the appearance of headings and text elements
     // - predefined formats: H1, H2, H3, H4, H5, H6 (headings with auto PDF bookmarks)
     //   and: P (paragraph), Strong (bold), Em (italic), Code (monospace), Link (blue underlined)
+    // - Strong, Em, Link, TableHeader, TableCell and TableCellAlt are defined
+    // but read by nothing: DrawStrong/DrawEm add bold/italic to the current font
     //   and: Quote (italic gray), LI (list items), Caption (small italic)
     //   and: TableHeader, TableCell, TableCellAlt (table cells)
     // - formats should be defined before NewPage() to take effect
@@ -518,11 +533,11 @@ type
     procedure DrawHeading(ALevel: integer; const ATitle: RawUtf8);
 
     { --- inline text formatting (Markdown-style) --- }
-    /// draw text in bold (Strong format)
+    /// draw text in bold: adds fsBold to the current font
     procedure DrawStrong(X, Y: integer; const AText: RawUtf8); overload;
     /// inline bold: uses CurrentX/CurrentY, advances CurrentX
     procedure DrawStrong(const AText: RawUtf8); overload;
-    /// draw text in italic (Em format)
+    /// draw text in italic: adds fsItalic to the current font
     procedure DrawEm(X, Y: integer; const AText: RawUtf8); overload;
     /// inline italic: uses CurrentX/CurrentY, advances CurrentX
     procedure DrawEm(const AText: RawUtf8); overload;
@@ -563,7 +578,8 @@ type
 
     { --- metadata --- }
     /// the document title of an export (/Title)
-    // - empty in a tagged export: the first H1, as PDF/UA needs a title
+    // - empty in a tagged export: the first H1, as PDF/UA needs a title;
+    // with neither the export is refused
     property Title: RawUtf8 read fTitle write fTitle;
     /// the author of an export (/Author) when ExportPdfAuthor is empty
     property Author: RawUtf8 read fAuthor write fAuthor;
@@ -651,11 +667,14 @@ type
     // - IMPORTANT: uses PDF.ScreenLogPixels for MMToPixels (not the screen DPI)
     //   so TPdfVclCanvas coordinates match the PDF coordinate system exactly
     // - aRaiseException = true re-raises the error instead of returning false
+    // - a tagged export is refused with a table left open or with neither a
+    // Title nor a level 1 heading
     function ExportPdfStream(aDest: TStream;
                               aRaiseException: boolean = false): boolean;
     /// export all pages as PDF to a file; calls ExportPdfStream internally
-    // - raises on any error: EPdfReport when there is no page, otherwise
-    //   the error of the export or of writing the file
+    // - raises on any error: EPdfReport when there is no page or the
+    //   tagged export is refused (see ExportPdfStream), otherwise the error
+    //   of the export or of writing the file
     // - the PDF is built in memory first: FileName is written only once the
     //   export has succeeded, and a failed export leaves it as it was
     // - Protect and Encrypt are not implemented yet: true raises rather than
@@ -668,11 +687,16 @@ type
     /// include PDF outlines/bookmarks (default: false)
     property UseOutlines: boolean read fUseOutlines write fUseOutlines;
     /// PDF/A compliance level; pdfaNone = standard PDF 1.x (default)
-    property ExportPdfLevel: TPdfALevel read fExportPdfLevel write fExportPdfLevel;
+    // - a level other than pdfaNone sets ExportPdfEmbeddedTTF and clears
+    // ExportPdfStandardFonts, as ExportPdfTagged does: set it before the first
+    // page, or EPdfReport is raised where that changes the fonts
+    property ExportPdfLevel: TPdfALevel read fExportPdfLevel write SetExportPdfLevel;
     /// embed TrueType fonts in the PDF (default: true)
     property ExportPdfEmbeddedTTF: boolean read fExportPdfEmbeddedTTF write fExportPdfEmbeddedTTF;
     /// use PDF Type1 standard fonts (Helvetica/Times/Courier) instead of TTF (default: true)
-    property ExportPdfStandardFonts: boolean read fExportPdfStandardFonts write fExportPdfStandardFonts;
+    // - stays false with ExportPdfLevel or ExportPdfTagged, which forbid them
+    // - set it before the first page: a change after it raises EPdfReport
+    property ExportPdfStandardFonts: boolean read fExportPdfStandardFonts write SetExportPdfStandardFonts;
     /// PDF author field (defaults to Author property when empty)
     property ExportPdfAuthor: RawUtf8 read fExportPdfAuthor write fExportPdfAuthor;
     /// PDF subject field (defaults to Subject property when empty)
@@ -1188,6 +1212,9 @@ end;
 
 procedure TGDIPages.NewPage;
 begin
+  if fDocEnded then
+    EPdfReport.RaiseUtf8('%.NewPage: called after EndDoc - a new report ' +
+      'is a new instance', [self]);
   { close an open list on the page it started on, so L/LI never span pages }
   if not fRecordingListItem then
     CloseOpenList;
@@ -1217,6 +1244,7 @@ procedure TGDIPages.EndDoc;
 begin
   CloseOpenList;
   fCurrCmds := nil; // seal: catch stray drawing calls early
+  fDocEnded := true;
 end;
 
 procedure TGDIPages.SaveLayout;
@@ -1339,7 +1367,7 @@ begin
       fPages[HeadingRec.PageNum].MarginBottom - HeadingRec.Y) * 72 / 2540;
 
     { Create outline entry for this heading }
-    PDF.CreateOutline(Utf8ToString(HeadingRec.Title), HeadingRec.Level, YInPoints);
+    PDF.CreateOutlineUtf8(HeadingRec.Title, HeadingRec.Level, YInPoints);
   end;
 end;
 
@@ -1670,7 +1698,9 @@ begin
   if (ALevel < 1) or (ALevel > 6) then
     EPdfReport.RaiseUtf8('%.DrawHeading: level must be 1..6', [self]);
 
-  if ATitle = '' then
+  // spaces only: no bookmark text, no H element - and before NewPage it
+  // would record a heading on page -1
+  if TrimU(ATitle) = '' then
     EPdfReport.RaiseUtf8('%.DrawHeading: title cannot be empty', [self]);
 
   { Get heading format (H1, H2, ..., H6) }
@@ -1729,7 +1759,8 @@ end;
 
 { --- drawing helpers --- }
 
-procedure TGDIPages.EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer);
+procedure TGDIPages.EmitTextCmd(X, Y: integer; const S: RawUtf8; Align: integer;
+  const Separator: RawUtf8);
 var
   Cmd: TDrawCommand;
   TextWidthMM: integer;
@@ -1737,7 +1768,7 @@ var
 begin
   Cmd := NewCommand;
   Cmd.Kind := dckDrawText;
-  Cmd.Text := S;
+  Cmd.Text := S + Separator;
   Cmd.Color := fTextColor;
   Cmd.FontName := fFontName;
   Cmd.FontSize := fFontSize;
@@ -1924,7 +1955,9 @@ begin
           NewPage;
           Y := 0;
         end;
-        EmitTextCmd(X, Y, Line, 0);
+        // the space stays in the text: a tagged paragraph needs the word
+        // separator between its lines (ISO 32000-1 14.8.2.5)
+        EmitTextCmd(X, Y, Line, 0, ' ');
         inc(Y, LH);
         Line := Words[i];
         LineW := WordW;
@@ -1985,6 +2018,20 @@ end;
 
 { --- tables with TTableLayout --- }
 
+procedure TGDIPages.DefaultColAligns;
+var
+  i, n: PtrInt;
+begin
+  // a column without an alignment is left-aligned; the readers index
+  // fTableColAligns by column, so it gets one entry per column
+  n := length(fTableColAligns);
+  if n >= length(fTableColWidths) then
+    exit;
+  SetLength(fTableColAligns, length(fTableColWidths));
+  for i := n to high(fTableColAligns) do
+    fTableColAligns[i] := tcaLeft;
+end;
+
 procedure TGDIPages.BeginTable(const Layout: TTableLayout);
 var
   i: integer;
@@ -2007,11 +2054,7 @@ begin
   SetLength(fTableColAligns, length(Layout.ColumnAligns));
   for i := 0 to high(Layout.ColumnAligns) do
     fTableColAligns[i] := Layout.ColumnAligns[i];
-
-  { Default alignments if not provided }
-  if length(fTableColAligns) < length(fTableColWidths) then
-    for i := length(fTableColAligns) to length(fTableColWidths) - 1 do
-      fTableColAligns[i] := tcaLeft;
+  DefaultColAligns;
   BTCmd := NewCommand;
   BTCmd.Kind := dckBeginTable;
   AddCommand(BTCmd);
@@ -2122,12 +2165,20 @@ begin
 
   RestoreLayout;
   inc(fCurrentY, CellHeight);
-  inc(fTableRowIndex);
+  if ARowKind <> 2 then // a repeated header must not shift the stripes
+    inc(fTableRowIndex);
   TRCmd := NewCommand;
   TRCmd.Kind := dckEndTR;
   AddCommand(TRCmd);
 end;
 
+
+function TGDIPages.TableHeaderBkColor: TColor;
+begin
+  result := fTableLayout.HeaderBkColor;
+  if result = 0 then
+    result := $E0E0E0; // unset: the light grey of AddTableRow
+end;
 
 procedure TGDIPages.DrawTableHeader(const Headers: array of RawUtf8);
 var
@@ -2162,7 +2213,7 @@ begin
     kind := 1;
   DrawTableStyledRow(Headers, kind, fTableLayout.HeaderFontName,
     fTableLayout.HeaderFontSize, fTableLayout.HeaderFontStyle,
-    fTableLayout.HeaderBkColor);
+    TableHeaderBkColor);
 end;
 
 procedure TGDIPages.DrawTableFooter(const Cells: array of RawUtf8);
@@ -2189,8 +2240,9 @@ begin
     nam := fTableLayout.HeaderFontName;
     siz := fTableLayout.HeaderFontSize;
     sty := fTableLayout.HeaderFontStyle;
-    bk := fTableLayout.HeaderBkColor;
   end;
+  if bk = 0 then
+    bk := TableHeaderBkColor; // also when only some Footer* fields are set
 
   { never leave the footer alone on a page without its table: break first,
     repeating the column headers like DrawTableRow does }
@@ -2257,6 +2309,8 @@ begin
     BgColor := fTableLayout.AlternateRowColor
   else
     BgColor := fTableLayout.BodyBkColor;
+  if BgColor = 0 then
+    BgColor := clWhite; // unset: never black under the black cell text
 
   SaveLayout;
   ApplyRowFont(fTableLayout.BodyFontName, fTableLayout.BodyFontSize,
@@ -2335,16 +2389,17 @@ begin
   SaveLayout; // EndTable restores it, as for BeginTable(Layout)
   fTableStartY := fCurrentY;
   fTableRowStartY := fCurrentY;
+  // the default layout: nothing carried over from a table before
+  Finalize(fTableLayout);
+  FillChar(fTableLayout, SizeOf(fTableLayout), 0);
+  fTableRowIndex := 0;
   SetLength(fTableColWidths, length(ColWidths));
   for i := 0 to high(ColWidths) do
     fTableColWidths[i] := ColWidths[i];
   SetLength(fTableColAligns, length(ColAligns));
   for i := 0 to high(ColAligns) do
     fTableColAligns[i] := ColAligns[i];
-  // If no aligns provided, default to left
-  if length(fTableColAligns) < length(fTableColWidths) then
-    for i := length(fTableColAligns) to length(fTableColWidths) - 1 do
-      fTableColAligns[i] := tcaLeft;
+  DefaultColAligns;
   // Emit a marker command
   Cmd := NewCommand;
   Cmd.Kind := dckBeginTable;
@@ -2529,10 +2584,21 @@ var
     result := StringReplaceAll(result, '{total}', Int32ToUtf8(fPageCount));
   end;
 
+  // a zoomed font by its pixel height: a whole point size would not scale
+  // the text with the positions; the PDF export keeps its point size
+  procedure SetFontSize(Size: integer);
+  begin
+    if SourceDPI > 0 then
+      ACanvas.Font.Size := round(Size * FontScale)
+    else
+      ACanvas.Font.Height :=
+        -round(Size * FontScale * ACanvas.Font.PixelsPerInch / 72);
+  end;
+
   procedure ApplyFont;
   begin
     ACanvas.Font.Name := Utf8ToString(Cmd.FontName);
-    ACanvas.Font.Size := round(Cmd.FontSize * FontScale);
+    SetFontSize(Cmd.FontSize);
     ACanvas.Font.Style := Cmd.FontStyle;
     ACanvas.Font.Color := Cmd.Color;
   end;
@@ -2660,7 +2726,7 @@ begin
   begin
     HeaderText := SubstitutePlaceholders(fHeaderText, PageIndex);
     ACanvas.Font.Name := Utf8ToString(fFontName);
-    ACanvas.Font.Size := round(fFontSize * FontScale);
+    SetFontSize(fFontSize);
     ACanvas.Font.Style := fFontStyle;
     ACanvas.Font.Color := fTextColor;
     ACanvas.Brush.Style := bsClear;
@@ -2779,7 +2845,7 @@ begin
         { Render heading with format from registry }
         Format := GetFormat('H' + Int32ToUtf8(Cmd.HeadingLevel));
         ACanvas.Font.Name := Utf8ToString(Format.FontName);
-        ACanvas.Font.Size := round(Format.FontSize * FontScale);
+        SetFontSize(Format.FontSize);
         ACanvas.Font.Style := Format.FontStyle;
         ACanvas.Font.Color := Format.Color;
         ACanvas.Brush.Style := bsClear;
@@ -2878,7 +2944,7 @@ begin
   begin
     FooterText := SubstitutePlaceholders(fFooterText, PageIndex);
     ACanvas.Font.Name := Utf8ToString(fFontName);
-    ACanvas.Font.Size := round(fFontSize * FontScale);
+    SetFontSize(fFontSize);
     ACanvas.Font.Style := fFontStyle;
     ACanvas.Font.Color := fTextColor;
     ACanvas.Brush.Style := bsClear;
@@ -2914,6 +2980,37 @@ begin
   fExportPdfStandardFonts := false;
 end;
 
+procedure TGDIPages.SetExportPdfLevel(Value: TPdfALevel);
+begin
+  // PDF/A forbids the unembedded base-14 faces, as PDF/UA does; the font
+  // flags decide the measured layout, so they cannot change after a page
+  if (Value <> pdfaNone) and
+     (fExportPdfStandardFonts or
+      not fExportPdfEmbeddedTTF) and
+     (fPageCount > 0) then
+    EPdfReport.RaiseUtf8('%.ExportPdfLevel: set it before the first page ' +
+      'is drawn - it selects the fonts the layout is measured with', [self]);
+  fExportPdfLevel := Value;
+  if Value = pdfaNone then
+    exit;
+  fExportPdfEmbeddedTTF := true;
+  fExportPdfStandardFonts := false;
+end;
+
+procedure TGDIPages.SetExportPdfStandardFonts(Value: boolean);
+begin
+  Value := Value and
+           (fExportPdfLevel = pdfaNone) and
+           not fExportPdfTagged;
+  // the flag decides the metrics the recorded pages were measured with
+  if (Value <> fExportPdfStandardFonts) and
+     (fPageCount > 0) then
+    EPdfReport.RaiseUtf8('%.ExportPdfStandardFonts: set it before the first ' +
+      'page is drawn - it selects the fonts the layout is measured with',
+      [self]);
+  fExportPdfStandardFonts := Value;
+end;
+
 procedure TGDIPages.GetExportFonts(out SansFont, SerifFont, MonoFont: RawUtf8);
 begin
   GetReportFonts(fExportPdfEmbeddedTTF, SansFont, SerifFont, MonoFont);
@@ -2946,7 +3043,7 @@ var
   i: integer;
   PageW, PageH: integer;
   PdfAuthor,
-  PdfSubject: RawUtf8;
+  PdfSubject, PdfTitle: RawUtf8;
 begin
   result := false;
   if fPageCount = 0 then
@@ -2955,11 +3052,45 @@ begin
       EPdfReport.RaiseUtf8('%.ExportPdfStream: no page to export', [self]);
     exit;
   end;
+  // a table left open leaves its struct elements open: tagged, the engine
+  // would refuse the document with no word of the table
+  if fTableInProgress and
+     fExportPdfTagged then
+  begin
+    if aRaiseException then
+      EPdfReport.RaiseUtf8('%.ExportPdfStream: BeginTable without EndTable',
+        [self]);
+    exit;
+  end;
+  // the /Info texts as UTF-8: the RTL string of Delphi 7 is ANSI
+  PdfTitle := TrimU(fTitle);
+  { PDF/UA needs a title (dc:title, DisplayDocTitle): without one, the
+    first H1 names the document - with neither, 7.1 is broken }
+  if fExportPdfTagged and
+     (PdfTitle = '') then
+  begin
+    for i := 0 to fHeadingCount - 1 do
+      if fHeadings[i].Level = 1 then
+      begin
+        PdfTitle := TrimU(fHeadings[i].Title);
+        break;
+      end;
+    if PdfTitle = '' then
+    begin
+      if aRaiseException then
+        EPdfReport.RaiseUtf8('%.ExportPdfStream: a tagged export needs ' +
+          'a Title or a level 1 heading', [self]);
+      exit;
+    end;
+  end;
   // as EndDoc does: a list left open would leave its struct element open
   CloseOpenList;
   try
     PDF := TPdfDocumentVcl.Create(fUseOutlines, 0, fExportPdfLevel);
     try
+      // the layout is in 1/100 mm: the canvas at 96 dpi, not the screen's,
+      // so the text baseline and the pen widths do not move with it
+      PDF.ScreenLogPixels := 96;
       // Resolve author/subject: use dedicated export fields when set,
       // otherwise fall back to the report-level Author/Subject properties.
       PdfAuthor := fExportPdfAuthor;
@@ -2968,23 +3099,13 @@ begin
       PdfSubject := fExportPdfSubject;
       if PdfSubject = '' then
         PdfSubject := fSubject;
-      PDF.Info.Title := Utf8ToString(TrimU(fTitle));
-      { PDF/UA needs a title (dc:title, DisplayDocTitle): without one, the
-        first H1 names the document }
-      if fExportPdfTagged and
-         (PDF.Info.Title = '') then
-        for i := 0 to fHeadingCount - 1 do
-          if fHeadings[i].Level = 1 then
-          begin
-            PDF.Info.Title := Utf8ToString(TrimU(fHeadings[i].Title));
-            break;
-          end;
+      PDF.Info.Data.AddItemTextUtf8('Title', PdfTitle);
       if fExportPdfCreator <> '' then
-        PDF.Info.Creator := Utf8ToString(TrimU(fExportPdfCreator))
+        PDF.Info.Data.AddItemTextUtf8('Creator', TrimU(fExportPdfCreator))
       else
-        PDF.Info.Creator := Utf8ToString(Executable.ProgramName);
-      PDF.Info.Author := Utf8ToString(PdfAuthor);
-      PDF.Info.Subject := Utf8ToString(PdfSubject);
+        PDF.Info.Data.AddItemTextUtf8('Creator', Executable.ProgramName);
+      PDF.Info.Data.AddItemTextUtf8('Author', PdfAuthor);
+      PDF.Info.Data.AddItemTextUtf8('Subject', PdfSubject);
       PDF.FileFormat := fExportPdfFileFormat;
       { Tagged first: TPdfDocument.SetTagged picks the PDF/UA font mode, and
         SetExportPdfTagged has already aligned our own flags with it }
@@ -3031,10 +3152,9 @@ begin
       if fHeadingCount > 0 then
         AddHeadingsToOutline(PDF);
       for i := 0 to high(fExportPdfAttachments) do
-        PDF.CreateFileAttachmentFrom(fExportPdfAttachments[i].Content,
-          Utf8ToString(fExportPdfAttachments[i].Title),
-          Utf8ToString(fExportPdfAttachments[i].Description),
-          Utf8ToString(fExportPdfAttachments[i].MimeType), Now, Now, nil,
+        PDF.CreateFileAttachmentFromUtf8(fExportPdfAttachments[i].Content,
+          fExportPdfAttachments[i].Title, fExportPdfAttachments[i].Description,
+          fExportPdfAttachments[i].MimeType, NowUtc, NowUtc, nil,
           fExportPdfAttachments[i].Relationship);
 
       PDF.SaveToStreamDirectEnd;

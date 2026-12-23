@@ -94,10 +94,14 @@ var
   SansFont, SerifFont,
   MonoFont:             string;
   PdfSize:              Int64;
+  Saved:                boolean;
 
 begin
   Doc := TPdfDocumentVcl.Create;
   try
+    // the layout below is in pixels of 96 dpi, the font sizes in points:
+    // not the screen's dpi, or a scaled display draws the lines into each other
+    Doc.ScreenLogPixels  := 96;
     Doc.EmbeddedTTF      := true;
     Doc.EmbeddedWholeTtf := false; // subset: hb-subset on POSIX (R-12),
                                    // CreateFontPackage on Windows (R-15) -
@@ -141,9 +145,15 @@ begin
     C.Font.Size  := 16;
     C.TextOutUtf8(40, 250, CJK_SENTENCE);
 
-    Doc.SaveToFile(PdfFileName);
+    // false when the file cannot be written, e.g. while a viewer holds it
+    Saved := Doc.SaveToFile(PdfFileName);
   finally
     Doc.Free;
+  end;
+  if not Saved then
+  begin
+    WriteLn('Cannot write ', PdfFileName, ' - is it open in a viewer?');
+    Halt(1);
   end;
 
   PdfSize := mormot.core.os.FileSize(PdfFileName);

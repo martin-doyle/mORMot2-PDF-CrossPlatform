@@ -15,6 +15,8 @@ rem mormot.ui.gdiplus (our copies in src\core are gone, R-28 Phase 5); it also
 rem holds the trunk's mormot.ui.pdf and mormot.ui.report, which no unit of ours
 rem names any more.
 setlocal
+rem an inherited ERRORLEVEL variable would hide the compiler's exit code
+set "ERRORLEVEL="
 
 if "%~1"=="" (
   echo usage: %~nx0 ^<project.lpr^|project.dpr^> [extra dcc32 options]
@@ -40,8 +42,42 @@ set "PRJDIR=%~dp1"
 set "PRJDIR=%PRJDIR:~0,-1%"
 set "PRJ=%~n1"
 set "OUT=%ROOT%\bin\d7\%PRJ%"
+rem a failed compile must not leave an earlier .exe behind that a caller
+rem could run; a failed copy stops below, so the old .dpr is never compiled
+if exist "%OUT%\%PRJ%.exe\" (
+  echo "%OUT%\%PRJ%.exe" is a folder
+  exit /b 2
+)
+if exist "%OUT%\%PRJ%.exe" del /q "%OUT%\%PRJ%.exe"
+if exist "%OUT%\%PRJ%.exe" (
+  echo cannot remove "%OUT%\%PRJ%.exe"
+  exit /b 2
+)
+if not exist "%~f1" (
+  echo project not found: "%~f1"
+  exit /b 2
+)
+if exist "%~f1\" (
+  echo "%~f1" is a folder, not a project
+  exit /b 2
+)
 if not exist "%OUT%\dcu" mkdir "%OUT%\dcu"
 copy /y "%~f1" "%OUT%\%PRJ%.dpr" >nul
+if errorlevel 1 (
+  echo cannot copy "%~f1" to "%OUT%"
+  exit /b 2
+)
+rem a demo's {$R *.res} names the file lazbuild makes, which is not versioned:
+rem without a Lazarus build an empty resource file stands in for it
+if exist "%OUT%\%PRJ%.res" del /q "%OUT%\%PRJ%.res"
+if not exist "%PRJDIR%\%PRJ%.res" (
+  type nul > "%OUT%\%PRJ%.rc"
+  "%DELPHI7%\Bin\BRCC32.EXE" -fo"%OUT%\%PRJ%.res" "%OUT%\%PRJ%.rc" >nul
+  if errorlevel 1 (
+    echo cannot make an empty "%OUT%\%PRJ%.res"
+    exit /b 2
+  )
+)
 
 set "M=%MORMOT2%\src"
 set "UNITS=%PRJDIR%;%ROOT%\src\pdf;%M%\ui"

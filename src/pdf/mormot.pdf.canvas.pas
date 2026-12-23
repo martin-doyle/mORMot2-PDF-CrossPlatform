@@ -25,7 +25,8 @@ interface
 
 // the LCL declares the TCanvas drawing methods virtual, Delphi 7's VCL does
 // not: there they are reintroduced, and only a TPdfVclCanvas reference
-// reaches them - a call through TCanvas draws on the measuring DC
+// reaches them - a call through TCanvas bypasses the bridge; FillRect,
+// Polyline, Polygon and StretchDraw are reintroduced on FPC as well
 {$ifdef FPC}
   {$define PDF_CANVASVIRTUAL}
 {$endif FPC}
@@ -104,22 +105,37 @@ type
     fLastFontName: string;
     fLastFontSize: integer;
     fLastFontStyle: TFontStyles;
+    fLastFontCharset: TFontCharset; // keys the registered font, as the name
     fLastFontColor: TColor;
+    // the WinAnsi instance SetFont selected: compared, never dereferenced
+    fLastPdfWinAnsi: pointer;
+    fLastPdfFontSize: single;
     fStateValid: boolean;
+    fPenDashed: boolean; // the dash pattern in force may not be solid
+    fDashPage: TPdfPage; // where SyncPen last ran or ResetState found
+    fDashRestores: cardinal; // GStateRestores then
+    fDashDepth: integer; // the GStateDepth SyncPen last wrote a pattern at
     /// convert pixel X coordinate to PDF point
     function PxToPtX(AX: integer): single;
     /// convert pixel Y coordinate to PDF point (flips Y axis)
     function PxToPtY(AY: integer): single;
+    /// height of the page being drawn, in PDF points: the Y flip's reference
+    function PageHeightPt: single;
     /// sync pen state to PDF if changed
     procedure SyncPen;
     /// sync brush state to PDF if changed
     procedure SyncBrush;
     /// sync font state to PDF if changed
     procedure SyncFont;
+    /// the image XObject of AGraphic, '' if it draws nothing
+    function GraphicXObject(AGraphic: TGraphic): PdfString;
     /// select the current Font on fMeasurer; false = fall back to the LCL
     function SetupMeasureFace: boolean;
     /// apply the PDF fill+stroke operation based on current brush/pen
     procedure FillAndStroke;
+    /// true when a hollow brush and a null pen leave nothing to paint: no
+    // path is written at all
+    function Invisible: boolean;
     /// draw already decoded text at a sub-pixel position
     procedure TextOutDecoded(X, Y: single; const AText: SynUnicode);
   protected
@@ -158,7 +174,7 @@ type
     /// TextWidthFrac for UTF-8 text, see TextOutUtf8
     function TextWidthUtf8(const AText: RawUtf8): single;
     /// height of AText in canvas pixels, measured with the PDF font metrics
-    // - matches where TextOut/TextOutFrac put the baseline, i.e. Font.Size
+    // - matches where TextOut/TextOutFrac put the baseline, i.e. abs(Font.Size)
     // below the requested top, plus the descender of the current face
     function TextHeightFrac(const AText: string): single;
     /// integer TextExtent, rounded from TextWidthFrac/TextHeightFrac
@@ -221,7 +237,8 @@ type
       {$ifdef USE_PDFSECURITY}; AEncryption: TPdfEncryption = nil{$endif});
     destructor Destroy; override;
     /// add a new page and prepare the VclCanvas for drawing on it
-    function AddPage: TPdfPage; reintroduce;
+    // - override: TPdfDocument(Doc).AddPage resets VclCanvas as well
+    function AddPage: TPdfPage; override;
     /// open a marked content sequence for Tagged PDF (ISO 32000-1 14)
     // - call before drawing content, EndStructContent must follow
     // - no-op when Tagged = false
@@ -261,7 +278,8 @@ type
     procedure SetStrokeAlpha(Value: single);
     /// the recording canvas - use this to draw on the current page
     // - identical API to TPdfDocumentGdi.VclCanvas
-    // - keep the TPdfVclCanvas type: under Delphi, a call through a plain
+    // - keep the TPdfVclCanvas type: under Delphi, and for FillRect,
+    // Polyline, Polygon and StretchDraw under FPC too, a call through a plain
     // TCanvas reference bypasses the bridge and writes nothing into the PDF
     property VclCanvas: TPdfVclCanvas read GetVclCanvas;
   end;
@@ -351,12 +369,15 @@ procedure GdiCommentLink(MetaHandle: HDC; const aBookmarkName: RawUtf8;
   const aRect: TRect; NoBorder: boolean);
 
 /// append a EMR_GDICOMMENT message for adding jpeg direct
+// - RenderMetaFile embeds only a file name recorded by this procedure in the
+// running process: a metafile from elsewhere cannot make it read a file
 procedure GdiCommentJpegDirect(MetaHandle: HDC; const aFileName: RawUtf8;
   const aRect: TRect);
 
 /// append a EMR_GDICOMMENT message mapping BeginMarkedContent
 // - associate optionally a CreateOptionalContentGroup() instance from the
-// current PDF document
+// current PDF document: RenderMetaFile ignores a group that is not one of
+// the /OCGs of the document it draws into
 procedure GdiCommentBeginMarkContent(MetaHandle: HDC;
   Group: TPdfOptionalContentGroup = nil);
 
@@ -563,8 +584,14 @@ begin
   fLastFontName := 'Helvetica';
   fLastFontSize := 10;
   fLastFontStyle := [];
+  fLastFontCharset := DEFAULT_CHARSET;
   fLastFontColor := clBlack;
+  fLastPdfWinAnsi := nil;
   fStateValid := false;
+  fPenDashed := false; // a new page starts solid
+  fDashPage := fPdfCanvas.Page;
+  fDashRestores := fPdfCanvas.GStateRestores;
+  fDashDepth := 0;
 end;
 
 function TPdfVclCanvas.PxToPtX(AX: integer): single;
@@ -572,23 +599,59 @@ begin
   result := (AX + fScale.OriginX) * fScale.ScaleX;
 end;
 
+function TPdfVclCanvas.PageHeightPt: single;
+begin
+  // the page's own MediaBox, as TPdfCanvas.I2Y: a page made landscape or
+  // resized after AddPage keeps its content on the page
+  if fPdfCanvas.Page <> nil then
+    result := fPdfCanvas.Page.PageHeight
+  else
+    result := fPdfDoc.DefaultPageHeight;
+end;
+
 function TPdfVclCanvas.PxToPtY(AY: integer): single;
-var
-  pageH: single;
 begin
   // PDF Y=0 is at the bottom; screen Y=0 is at the top
-  pageH := fPdfDoc.DefaultPageHeight;
-  if pageH <= 0 then
-    pageH := 841; // A4 fallback
-  result := pageH - (AY + fScale.OriginY) * fScale.ScaleY;
+  result := PageHeightPt - (AY + fScale.OriginY) * fScale.ScaleY;
 end;
 
 procedure TPdfVclCanvas.SyncPen;
+var
+  dashed: boolean;
 begin
   // always written: fStateValid is the font's, and a skipped pen once left a
   // line after text at the PDF default of 1 pt
   fPdfCanvas.SetRGBStrokeColor(ColorToRGB(Pen.Color));
   fPdfCanvas.SetLineWidth(Pen.Width * fScale.ScaleX);
+  // the patterns of TPdfEnum.NeedPen: a dashed one each time, the solid one
+  // where the pattern may not be solid - after a dashed one, on another page,
+  // after a Q that may have undone a pattern written inside a q (the q/Q of
+  // images undo none: drawings stay as they were)
+  if (fDashPage <> nil) and
+     ((fDashPage <> fPdfCanvas.Page) or
+      ((fDashDepth > 0) and
+       (fDashRestores <> fPdfCanvas.GStateRestores))) then
+    fPenDashed := true;
+  fDashPage := fPdfCanvas.Page;
+  fDashRestores := fPdfCanvas.GStateRestores;
+  dashed := Pen.Style in [psDash, psDot, psDashDot, psDashDotDot];
+  if not dashed and
+     (not fPenDashed or (Pen.Style = psClear)) then
+    exit;
+  case Pen.Style of
+    psDash:
+      fPdfCanvas.SetDash([4, 4]);
+    psDot:
+      fPdfCanvas.SetDash([1, 1]);
+    psDashDot:
+      fPdfCanvas.SetDash([4, 1, 1, 1]);
+    psDashDotDot:
+      fPdfCanvas.SetDash([4, 1, 1, 1, 1, 1]);
+  else
+    fPdfCanvas.SetDash([]);
+  end;
+  fPenDashed := dashed;
+  fDashDepth := fPdfCanvas.GStateDepth;
 end;
 
 procedure TPdfVclCanvas.SyncBrush;
@@ -598,13 +661,28 @@ begin
     fPdfCanvas.SetRGBFillColor(ColorToRGB(Brush.Color));
 end;
 
+// the page font, a TrueType one as its WinAnsi instance: its Unicode twin
+// is the same font
+function PageWinAnsiFont(Canvas: TPdfCanvas): pointer;
+begin
+  result := Canvas.Page.Font;
+  if TObject(result) is TPdfFontTrueType then
+    result := TPdfFontTrueType(result).WinAnsiFont;
+end;
+
 procedure TPdfVclCanvas.SyncFont;
 var
   style: TPdfFontStyles;
 begin
+  // the page font may have changed below the bridge: GRestore, SetFont,
+  // SetPage - the cache holds only while the page has the font selected here
+  if (PageWinAnsiFont(fPdfCanvas) <> fLastPdfWinAnsi) or
+     (fPdfCanvas.Page.FontSize <> fLastPdfFontSize) then
+    fStateValid := false;
   // Always reapply fill color for text: SyncBrush may have overwritten it
   if fStateValid and (Font.Name = fLastFontName) and
-     (Font.Size = fLastFontSize) and (Font.Style = fLastFontStyle) then
+     (Font.Size = fLastFontSize) and (Font.Style = fLastFontStyle) and
+     (Font.Charset = fLastFontCharset) then
   begin
     // SetFont is expensive - skip it when font attributes are unchanged,
     // but always reapply the fill color because shape draws may have changed it
@@ -616,6 +694,7 @@ begin
   fLastFontName := Font.Name;
   fLastFontSize := Font.Size;
   fLastFontStyle := Font.Style;
+  fLastFontCharset := Font.Charset;
   fLastFontColor := Font.Color;
   byte(style) := 0;
   if fsBold in Font.Style then
@@ -627,8 +706,16 @@ begin
   if fsStrikeOut in Font.Style then
     include(style, pfsStrikeOut);
   fPdfCanvas.SetFont(StringToUtf8(Font.Name), abs(Font.Size), style, Font.Charset);
+  fLastPdfWinAnsi := PageWinAnsiFont(fPdfCanvas);
+  fLastPdfFontSize := fPdfCanvas.Page.FontSize;
   fPdfCanvas.SetRGBFillColor(ColorToRGB(Font.Color));
   fStateValid := true;
+end;
+
+function TPdfVclCanvas.Invisible: boolean;
+begin
+  result := (Brush.Style = bsClear) and
+            (Pen.Style = psClear);
 end;
 
 procedure TPdfVclCanvas.FillAndStroke;
@@ -649,16 +736,12 @@ begin
 end;
 
 procedure TPdfVclCanvas.TextOutDecoded(X, Y: single; const AText: SynUnicode);
-var
-  pageH: single;
 begin
   SyncFont;
-  pageH := fPdfDoc.DefaultPageHeight;
-  if pageH <= 0 then
-    pageH := 841; // A4 fallback
   // TPdfCanvas.TextOutW handles the Unicode to WinAnsi/CID mapping
   fPdfCanvas.TextOutW((X + fScale.OriginX) * fScale.ScaleX,
-    pageH - (Y + Font.Size + fScale.OriginY) * fScale.ScaleY, pointer(AText));
+    PageHeightPt - (Y + abs(Font.Size) + fScale.OriginY) * fScale.ScaleY,
+    pointer(AText)); // abs: SyncFont's size; negative for a positive Height
 end;
 
 procedure TPdfVclCanvas.TextOutFrac(X, Y: single; const AText: string);
@@ -712,8 +795,8 @@ begin
     result := inherited TextExtent(AText).cy; // see TextWidthFrac
     exit;
   end;
-  { TextOutFrac puts the baseline Font.Size below the requested top, so the box
-    of that text is Font.Size plus the descender of the face - the ascender is
+  { TextOutFrac puts the baseline abs(Font.Size) below the requested top, so the
+    box of that text is that plus the descender of the face - the ascender is
     not added, it is already covered by the (larger) Font.Size offset }
   descent := abs(fMeasurer.Current.Descent) / 1000 * abs(Font.Size);
   result := abs(Font.Size) + descent / fScale.ScaleX;
@@ -741,6 +824,8 @@ procedure TPdfVclCanvas.Rectangle(X1, Y1, X2, Y2: integer);
 var
   x, y, w, h: single;
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
   x := PxToPtX(X1);
@@ -753,15 +838,14 @@ end;
 
 procedure TPdfVclCanvas.RectangleFrac(X1, Y1, X2, Y2: single);
 var
-  x, y, w, h, pageH: single;
+  x, y, w, h: single;
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
-  pageH := fPdfDoc.DefaultPageHeight;
-  if pageH <= 0 then
-    pageH := 841; // A4 fallback
   x := (X1 + fScale.OriginX) * fScale.ScaleX;
-  y := pageH - (Y2 + fScale.OriginY) * fScale.ScaleY; // bottom in PDF coords
+  y := PageHeightPt - (Y2 + fScale.OriginY) * fScale.ScaleY; // bottom in PDF coords
   w := (X2 - X1) * fScale.ScaleX;
   h := (Y2 - Y1) * fScale.ScaleY;
   fPdfCanvas.Rectangle(x, y, w, h);
@@ -769,25 +853,33 @@ begin
 end;
 
 procedure TPdfVclCanvas.Ellipse(X1, Y1, X2, Y2: integer);
-var
-  cx, cy, rx, ry: single;
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
-  cx := PxToPtX((X1 + X2) div 2);
-  cy := PxToPtY((Y1 + Y2) div 2);
-  rx := (X2 - X1) * fScale.ScaleX / 2;
-  ry := (Y2 - Y1) * fScale.ScaleY / 2;
-  fPdfCanvas.Ellipse(cx, cy, rx, ry);
+  // TPdfCanvas.Ellipse takes the box as Rectangle does: lower-left and size
+  fPdfCanvas.Ellipse(PxToPtX(X1), PxToPtY(Y2),
+    (X2 - X1) * fScale.ScaleX, (Y2 - Y1) * fScale.ScaleY);
   FillAndStroke;
 end;
 
 procedure TPdfVclCanvas.FillRect(const ARect: TRect);
+var
+  brushStyle: TBrushStyle;
+  penStyle: TPenStyle;
 begin
+  // the caller's styles survive: the next shape or LineTo is drawn with them
+  brushStyle := Brush.Style;
+  penStyle := Pen.Style;
   Brush.Style := bsSolid;
   Pen.Style := psClear;
-  Rectangle(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom);
-  Pen.Style := psSolid;
+  try
+    Rectangle(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom);
+  finally
+    Pen.Style := penStyle;
+    Brush.Style := brushStyle;
+  end;
 end;
 
 // --- Lines ---
@@ -832,11 +924,12 @@ end;
 
 procedure TPdfVclCanvas.RoundRect(X1, Y1, X2, Y2, X3, Y3: integer);
 begin
+  if Invisible then
+    exit;
   SyncPen;
   SyncBrush;
-  // TPdfCanvas.RoundRect(x1, y1, x2, y2, cx, cy) where y1=bottom, y2=top in PDF coords
-  // X3, Y3 are the corner ellipse dimensions (GDI convention); pass them directly
-  // as cx/cy - this matches the existing EMF handler (TPdfCanvas.RoundRectI) behavior
+  // bottom-left and top-right in PDF coordinates, the corner ellipse X3 x Y3
+  // as a positive cx/cy: TPdfCanvas.RoundRect clamps it per axis
   fPdfCanvas.RoundRect(
     PxToPtX(X1), PxToPtY(Y2),
     PxToPtX(X2), PxToPtY(Y1),
@@ -851,7 +944,8 @@ procedure TPdfVclCanvas.Polyline(const Points: array of TPoint);
 var
   i: integer;
 begin
-  if length(Points) < 2 then
+  if (length(Points) < 2) or
+     (Pen.Style = psClear) then // as DoLineTo
     exit;
   SyncPen;
   fPdfCanvas.MoveTo(PxToPtX(Points[0].X), PxToPtY(Points[0].Y));
@@ -864,7 +958,8 @@ procedure TPdfVclCanvas.Polygon(const Points: array of TPoint);
 var
   i: integer;
 begin
-  if length(Points) < 2 then
+  if (length(Points) < 2) or
+     Invisible then
     exit;
   SyncPen;
   SyncBrush;
@@ -882,72 +977,104 @@ end;
 
 // --- Bitmap drawing ---
 
-procedure TPdfVclCanvas.Draw(X, Y: integer; AGraphic: TGraphic);
+// the bytes of a JPEG as CreateGraphicImage embeds them: kept as they are,
+// recompressed only at Doc.ForceJPEGCompression
+procedure SaveJpegData(Doc: TPdfDocument; Jpg: TJpegImage; Dest: TStream);
+begin
+  if Doc.ForceJPEGCompression <> 0 then
+    Jpg.CompressionQuality := Doc.ForceJPEGCompression;
+  {$ifdef USE_SYNGDIPLUS}
+  if Doc.ForceJPEGCompression = 0 then // recompression only if necessary
+    Jpg.SaveInternalToStream(Dest)
+  else
+  {$endif USE_SYNGDIPLUS}
+    Jpg.SaveToStream(Dest); // with CompressionQuality recompress
+end;
+
+function TPdfVclCanvas.GraphicXObject(AGraphic: TGraphic): PdfString;
 var
   bmp: TBitmap;
-  owned: boolean;
-  xObj: PdfString;
+  ms: TMemoryStream;
+  img: TPdfImage;
+  hash: THash128Rec;
+  w, h, bits: integer;
 begin
+  result := '';
   if (AGraphic = nil) or AGraphic.Empty then
     exit;
-  owned := not (AGraphic is TBitmap);
-  if owned then
+  if AGraphic.InheritsFrom(TJpegImage) then
   begin
-    bmp := TBitmap.Create;
+    // its own bytes as /DCTDecode, reused by them as a bitmap by its pixels;
+    // CMYK, which CreateJpeg refuses, or no JPEG behind the class: decoded
+    ms := TMemoryStream.Create;
+    try
+      SaveJpegData(fPdfDoc, TJpegImage(AGraphic), ms);
+      if GetJpegSize(ms.Memory, ms.Size, w, h, bits) and
+         ((bits = 8) or
+          (bits = 24)) then
+      begin
+        FillZero(hash.b);
+        if not fPdfDoc.ForceNoBitmapReuse then
+        begin
+          crc128c(ms.Memory, ms.Size, hash.b);
+          result := fPdfDoc.GetXObjectImageName(hash, AGraphic.Width,
+            AGraphic.Height);
+        end;
+        if result = '' then
+        begin
+          img := TPdfImage.CreateJpeg(fPdfDoc, ms.Memory, ms.Size,
+            AGraphic.Width, AGraphic.Height, true);
+          img.Hash := hash;
+          result := fPdfDoc.RegisterImage(img);
+        end;
+        exit;
+      end;
+    finally
+      ms.Free;
+    end;
+  end;
+  if AGraphic is TBitmap then
+  begin
+    result := CreateOrGetBitmapImage(fPdfDoc, TBitmap(AGraphic));
+    exit;
+  end;
+  bmp := TBitmap.Create;
+  try // freed when the graphic fails to draw on it as well
     bmp.Width := AGraphic.Width;
     bmp.Height := AGraphic.Height;
     bmp.Canvas.Draw(0, 0, AGraphic);
-  end
-  else
-    bmp := TBitmap(AGraphic);
-  try
-    xObj := CreateOrGetBitmapImage(fPdfDoc, bmp);
-    if xObj = '' then
-      exit;
+    result := CreateOrGetBitmapImage(fPdfDoc, bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TPdfVclCanvas.Draw(X, Y: integer; AGraphic: TGraphic);
+var
+  xObj: PdfString;
+begin
+  xObj := GraphicXObject(AGraphic);
+  if xObj <> '' then
     fPdfCanvas.DrawXObject(
       PxToPtX(X),
       PxToPtY(Y + AGraphic.Height), // bottom-left in PDF coords
       AGraphic.Width * fScale.ScaleX,
       AGraphic.Height * fScale.ScaleY,
       xObj);
-  finally
-    if owned then
-      bmp.Free;
-  end;
 end;
 
 procedure TPdfVclCanvas.StretchDraw(const ARect: TRect; AGraphic: TGraphic);
 var
-  bmp: TBitmap;
-  owned: boolean;
   xObj: PdfString;
 begin
-  if (AGraphic = nil) or AGraphic.Empty then
-    exit;
-  owned := not (AGraphic is TBitmap);
-  if owned then
-  begin
-    bmp := TBitmap.Create;
-    bmp.Width := AGraphic.Width;
-    bmp.Height := AGraphic.Height;
-    bmp.Canvas.Draw(0, 0, AGraphic);
-  end
-  else
-    bmp := TBitmap(AGraphic);
-  try
-    xObj := CreateOrGetBitmapImage(fPdfDoc, bmp);
-    if xObj = '' then
-      exit;
+  xObj := GraphicXObject(AGraphic);
+  if xObj <> '' then
     fPdfCanvas.DrawXObject(
       PxToPtX(ARect.Left),
       PxToPtY(ARect.Bottom), // bottom-left in PDF coords
       (ARect.Right - ARect.Left) * fScale.ScaleX,
       (ARect.Bottom - ARect.Top) * fScale.ScaleY,
       xObj);
-  finally
-    if owned then
-      bmp.Free;
-  end;
 end;
 
 // ---------------------------------------------------------------------------
@@ -1316,7 +1443,8 @@ var
   pal: array of TPaletteEntry;
   key: integer;
 const
-  PERROW: array[TPixelFormat] of byte = (0, 1, 4, 8, 15, 16, 24, 32, 0);
+  // pf15bit is stored as 16 bits per pixel: its DIB rows are that long
+  PERROW: array[TPixelFormat] of byte = (0, 1, 4, 8, 16, 16, 24, 32, 0);
 begin
   FillZero(result.b);
   w := B.Width;
@@ -1522,7 +1650,6 @@ var
   bmp: TBitmap;
   ms: TMemoryStream;
   px: TPdfImagePixels;
-  jpg: TJpegImage;
   {$ifdef FPC}
   buf: RawByteString;
   {$else}
@@ -1549,15 +1676,7 @@ begin
   begin
     ms := TMemoryStream.Create;
     try
-      jpg := TJpegImage(Graphic);
-      if Doc.ForceJPEGCompression <> 0 then
-        jpg.CompressionQuality := Doc.ForceJPEGCompression;
-      {$ifdef USE_SYNGDIPLUS}
-      if Doc.ForceJPEGCompression = 0 then // recompression only if necessary
-        jpg.SaveInternalToStream(ms)
-      else
-      {$endif USE_SYNGDIPLUS}
-        jpg.SaveToStream(ms); // with CompressionQuality recompress
+      SaveJpegData(Doc, TJpegImage(Graphic), ms);
       result := TPdfImage.CreateJpeg(Doc, ms.Memory, ms.Size, Graphic.Width,
         Graphic.Height, DontAddToFXref);
     finally
@@ -1589,10 +1708,10 @@ begin
         begin
           if bmp.PixelFormat <> pf8bit then
             NeedBitmap(pf8bit);
-          SetLength(entry, 256);
-          if GetPaletteEntries(bmp.Palette, 0, 256, entry[0]) <> 256 then
+          SetLength(entry, 256); // zeroed: a shorter palette pads with black
+          if GetPaletteEntries(bmp.Palette, 0, 256, entry[0]) = 0 then
             // a call, not raise: Delphi 7/2010 then see result set (W1035)
-            EPdfInvalidValue.RaiseU('CreateGraphicImage: no 256-color palette');
+            EPdfInvalidValue.RaiseU('CreateGraphicImage: no palette');
           SetLength(px.Palette, 768);
           p := pointer(px.Palette);
           for i := 0 to 255 do
@@ -1687,9 +1806,30 @@ begin
   SetGdiComment(MetaHandle, pgc[NoBorder], @aRect, SizeOf(aRect), aBookmarkName);
 end;
 
+var
+  // the file names GdiCommentJpegDirect recorded: the only ones pgcJpegDirect reads
+  JpegDirectLock: TLightLock;
+  JpegDirectNames: TRawUtf8DynArray;
+
+function JpegDirectRecorded(const aFileName: RawUtf8): boolean;
+begin
+  JpegDirectLock.Lock;
+  try
+    result := FindRawUtf8(JpegDirectNames, aFileName) >= 0;
+  finally
+    JpegDirectLock.UnLock;
+  end;
+end;
+
 procedure GdiCommentJpegDirect(MetaHandle: HDC; const aFileName: RawUtf8;
   const aRect: TRect);
 begin
+  JpegDirectLock.Lock;
+  try
+    AddRawUtf8(JpegDirectNames, aFileName, {NoDuplicates=}true);
+  finally
+    JpegDirectLock.UnLock;
+  end;
   SetGdiComment(MetaHandle, pgcJpegDirect, @aRect, SizeOf(aRect), aFileName);
 end;
 
@@ -1999,6 +2139,16 @@ type
   end;
   PEmrExtCreatePen32 = ^TEmrExtCreatePen32;
 
+  /// EMR_SETDIBITSTODEVICE as the EMF stores it
+  TEmrSetDIBitsToDevice32 = record
+    emr: TEMR;
+    rclBounds: TRect;
+    xDest, yDest, xSrc, ySrc, cxSrc, cySrc: integer;
+    offBmiSrc, cbBmiSrc, offBitsSrc, cbBitsSrc: cardinal;
+    iUsageSrc, iStartScan, cScans: cardinal;
+  end;
+  PEmrSetDIBitsToDevice32 = ^TEmrSetDIBitsToDevice32;
+
   /// a state of the EMF enumeration engine, for the PDF canvas
   // - used also for the SaveDC/RestoreDC stack
   TPdfEnumState = record
@@ -2046,6 +2196,9 @@ type
     end;
   end;
 
+  // the rectangles of a clip region, as PDF boxes
+  TPdfBoxDynArray = array of TPdfBox;
+
   /// internal state machine used during EMF drawing
   // - contain the EMF enumeration engine state parameters
   TPdfEnum = class
@@ -2082,7 +2235,7 @@ type
     fDC: array of TPdfEnumState;
     // the clip regions as PDF boxes, kept so that RestoreDC can apply the
     // one of the state it restores
-    fClipRegions: array of array of TPdfBox;
+    fClipRegions: array of TPdfBoxDynArray;
     // a region SetMetaRgn kept, inside the ones kept before it (Parent)
     fMetaClips: array of record
       Region, Parent: integer;
@@ -2108,6 +2261,8 @@ type
     // after it in a text render mode
     fPathText: TPdfStream;
     fPathTextBuf: RawByteString;
+    // the reference device of the header: MM_ISOTROPIC starts from it
+    fDevicePx, fDeviceMm: TSize;
   public
     constructor Create(ACanvas: TPdfCanvas);
     procedure SaveDC;
@@ -2141,6 +2296,10 @@ type
     // EMR_EXTTEXTOUTA/W between EMR_BEGINPATH and EMR_ENDPATH
     procedure PathTextOut(var R: TEMRExtTextOut);
     procedure ScaleMatrix(Custom: PXForm; iMode: integer);
+    // the extents of a record, or of EMR_SETMAPMODE (Mode <> 0)
+    procedure SetExtents(Window: boolean; const Size: TSize; Mode: integer = 0);
+    // EMR_SCALEWINDOWEXTEX/EMR_SCALEVIEWPORTEXTEX: xNum, xDenom, yNum, yDenom
+    procedure ScaleExtents(Window: boolean; Factors: PIntegerArray);
     procedure HandleComment(Kind: TPdfGdiComment; P: PAnsiChar; Len: integer);
     procedure CreateFont(ALogFont: PEMRExtCreateFontIndirect);
     // Source as the reference DC selects it: its pitch and metrics
@@ -2149,9 +2308,11 @@ type
     // if Canvas.Doc.JPEGCompression<>0, draw not as a bitmap but jpeg encoded
     procedure DrawBitmap(xs, ys, ws, hs, xd, yd, wd, hd, usage: integer;
       Bmi: PBitmapInfo; bits: pointer; clipRect: PRect; xSrcTransform: PXForm;
-      dwRop: DWord; transparent: TPdfColorRGB = $FFFFFFFF);
+      dwRop: DWord; transparent: TPdfColorRGB = $FFFFFFFF;
+      DeviceSize: boolean = false);
     procedure FillRectangle(const Rect: TRect);
     procedure FillBox(const Box: TPdfBox);
+    procedure FillBoxColor(const Box: TPdfBox; Color: integer);
     // the current value set to SetRGBFillColor (rg)
     property FillColor: integer
       read fFillColor write SetFillColor;
@@ -2178,6 +2339,14 @@ type
     // included - normalized
     function DeviceBoundsBox(const Rect: TRect): TPdfBox;
     procedure ExtSelectClipRgn(data: PEMRExtSelectClipRgn);
+    // the boxes of the current region, normalized: around the header bounds if none
+    function CurrentBoxes: TPdfBoxDynArray;
+    // Boxes as a new region, selected: none clips everything
+    procedure SelectRegion(const Boxes: TPdfBoxDynArray);
+    // EMR_EXCLUDECLIPRECT: the current region without Rect
+    procedure ExcludeClip(const Rect: TRect);
+    // EMR_OFFSETCLIPRGN: the current region moved by logical units
+    procedure OffsetClip(const Offset: TPoint);
     // get current clipping area
     function GetClipRect: TPdfBox;
     procedure GradientFill(Data: PEMGradientFill);
@@ -2185,6 +2354,13 @@ type
   end;
 
 const
+  ETO_PDY = $2000; // ExtTextOut: dx holds an x,y pair per glyph
+  // record types the FPC windows unit does not declare
+  EMR_SCALEVIEWPORTEXTEX = 31;
+  EMR_SCALEWINDOWEXTEX = 32;
+  EMR_SETDIBITSTODEVICE = 80;
+  EMR_CREATEMONOBRUSH = 93;
+  EMR_CREATEDIBPATTERNBRUSHPT = 94;
   STOCKBRUSHCOLOR: array[WHITE_BRUSH..BLACK_BRUSH] of integer = (
     clWhite, $AAAAAA, $808080, $666666, clBlack);
   STOCKPENCOLOR: array[WHITE_PEN..BLACK_PEN] of integer = (
@@ -2195,6 +2371,138 @@ function CenterPoint(const Rect: TRect): TPoint;
 begin
   result.X := (Rect.Right + Rect.Left) div 2;
   result.Y := (Rect.Bottom + Rect.Top) div 2;
+end;
+
+// the region data of a record, nil unless its header and its rectangles lie
+// within the record
+function EmfRecordRgn(R: PEnhMetaRecord; Data: pointer;
+  CbData: cardinal): PRgnData;
+var
+  off: PtrUInt;
+begin
+  result := nil;
+  off := PtrUInt(Data) - PtrUInt(R);
+  if (CbData < SizeOf(TRgnDataHeader)) or
+     (Int64(off) + CbData > R^.nSize) then
+    exit;
+  if (PRgnData(Data)^.rdh.dwSize < SizeOf(TRgnDataHeader)) or
+     (PRgnData(Data)^.rdh.dwSize > CbData) or
+     (Int64(PRgnData(Data)^.rdh.nCount) * SizeOf(TRect) >
+       CbData - PRgnData(Data)^.rdh.dwSize) then
+    exit;
+  result := Data;
+end;
+
+// the DIB of a bitmap record, nil unless its header and its bits lie within
+// the record: a raster operation without a source leaves the sizes 0
+function EmfRecordDib(R: PEnhMetaRecord; OffBmi, CbBmi, OffBits,
+  CbBits: cardinal): PBitmapInfo;
+var
+  h: PBitmapInfoHeader;
+  stride: Int64;
+begin
+  result := nil;
+  if (OffBmi = 0) or
+     (OffBits = 0) or
+     (CbBmi < SizeOf(TBitmapInfoHeader)) or
+     (CbBits = 0) or
+     (Int64(OffBmi) + CbBmi > R^.nSize) or
+     (Int64(OffBits) + CbBits > R^.nSize) then
+    exit;
+  h := pointer(PtrUInt(R) + OffBmi);
+  if (h^.biSize < SizeOf(TBitmapInfoHeader)) or
+     (h^.biSize > CbBmi) or
+     (h^.biWidth = 0) or
+     (h^.biHeight = 0) then
+    exit;
+  if (h^.biCompression = BI_RGB) or
+     (h^.biCompression = BI_BITFIELDS) then
+  begin
+    // the bits StretchDIBits reads: rows padded to 32 bits
+    stride := ((Int64(Abs(h^.biWidth)) * h^.biBitCount + 31) div 32) * 4;
+    if stride * Abs(h^.biHeight) > CbBits then
+      exit;
+  end;
+  result := pointer(h);
+end;
+
+// false for a poly record whose point counts do not fit its size, or a
+// bezier record without whole curves: its handler would read past it
+function EmfPolyFits(R: PEnhMetaRecord): boolean;
+var
+  head, n, sum: Int64;
+  i, polys: PtrInt;
+  counts: PCardinalArray;
+begin
+  result := true;
+  n := 0; // Delphi warns W1036 for the curve check below without it
+  case R^.iType of
+    EMR_POLYGON, EMR_POLYLINE, EMR_POLYBEZIER, EMR_POLYBEZIERTO,
+    EMR_POLYLINETO:
+      begin
+        n := PEMRPolyline(R)^.cptl;
+        head := PtrUInt(@PEMRPolyline(R)^.aptl) - PtrUInt(R);
+        result := (n > 0) and
+                  (head + n * SizeOf(TPointL) <= R^.nSize);
+      end;
+    EMR_POLYGON16, EMR_POLYLINE16, EMR_POLYBEZIER16, EMR_POLYBEZIERTO16,
+    EMR_POLYLINETO16:
+      begin
+        n := PEMRPolyline16(R)^.cpts;
+        head := PtrUInt(@PEMRPolyline16(R)^.apts) - PtrUInt(R);
+        result := (n > 0) and
+                  (head + n * SizeOf(TSmallPoint) <= R^.nSize);
+      end;
+    EMR_POLYDRAW:
+      begin
+        n := PEMRPolyDraw(R)^.cptl;
+        head := PtrUInt(@PEMRPolyDraw(R)^.aptl) - PtrUInt(R);
+        result := head + n * (SizeOf(TPointL) + 1) <= R^.nSize;
+      end;
+    EMR_POLYDRAW16:
+      begin
+        n := PEMRPolyDraw16(R)^.cpts;
+        head := PtrUInt(@PEMRPolyDraw16(R)^.apts) - PtrUInt(R);
+        result := head + n * (SizeOf(TSmallPoint) + 1) <= R^.nSize;
+      end;
+    EMR_POLYPOLYGON, EMR_POLYPOLYLINE, EMR_POLYPOLYGON16, EMR_POLYPOLYLINE16:
+      begin
+        // the same layout but the point size: nPolys, cptl, counts, points
+        n := PEMRPolyPolyline(R)^.nPolys;
+        head := PtrUInt(@PEMRPolyPolyline(R)^.aPolyCounts) - PtrUInt(R);
+        sum := PEMRPolyPolyline(R)^.cptl;
+        if R^.iType in [EMR_POLYPOLYGON, EMR_POLYPOLYLINE] then
+          result := head + n * 4 + sum * SizeOf(TPointL) <= R^.nSize
+        else
+          result := head + n * 4 + sum * SizeOf(TSmallPoint) <= R^.nSize;
+        result := result and
+                  (n > 0);
+        if result then
+        begin
+          // each polygon reads its count of points, at least one
+          counts := @PEMRPolyPolyline(R)^.aPolyCounts;
+          polys := n; // fits: n * 4 is within the record
+          for i := 0 to polys - 1 do
+          begin
+            if counts^[i] = 0 then
+            begin
+              result := false;
+              exit;
+            end;
+            dec(sum, counts^[i]);
+          end;
+          result := sum = 0;
+        end;
+      end;
+  end;
+  // whole curves: a start and three points each, or three points each
+  if result then
+    case R^.iType of
+      EMR_POLYBEZIER, EMR_POLYBEZIER16:
+        result := n mod 3 = 1;
+      EMR_POLYBEZIERTO, EMR_POLYBEZIERTO16:
+        result := n mod 3 = 0;
+    end;
 end;
 
 /// EMF enumeration callback function, called from GDI
@@ -2209,16 +2517,22 @@ var
   bb: PEMRBitBlt;
   sb: PEMRStretchBlt;
   sdib: PEMRStretchDIBits;
+  sdev: PEmrSetDIBitsToDevice32;
   tb: PEMRTransparentBLT;
   ab: PEMRAlphaBlend;
   bmi: PBitmapInfo;
   bmicopy: RawByteString;
   i: PtrInt;
   cp: TPoint;
+  brushnull: boolean;
+  brushcolor, brushstyle: integer;
+  px: single;
   InitTransX: XForm;
   polytypes: PByteArray;
 begin
   result := true;
+  if not EmfPolyFits(R) then
+    exit; // a malformed record is skipped, as a whole
   st := @E.fDC[E.fDCIndex];
   if E.fPathRecording then
     case R^.iType of
@@ -2234,6 +2548,8 @@ begin
     EMR_HEADER:
       begin
         SetLength(E.fObj, PEnhMetaHeader(R)^.nHandles);
+        E.fDevicePx := PEnhMetaHeader(R)^.szlDevice;
+        E.fDeviceMm := PEnhMetaHeader(R)^.szlMillimeters;
         st^.WinOrg.X := 0;
         st^.WinOrg.Y := 0;
         st^.ViewOrg.X := 0;
@@ -2250,11 +2566,15 @@ begin
         E.SelectObjectFromIndex(integer(cardinal($80000000) or SYSTEM_FONT));
       end;
     EMR_SETWINDOWEXTEX:
-      st^.WinSize := PEMRSetWindowExtEx(R)^.szlExtent;
+      E.SetExtents(true, PEMRSetWindowExtEx(R)^.szlExtent);
     EMR_SETWINDOWORGEX:
       st^.WinOrg := PEMRSetWindowOrgEx(R)^.ptlOrigin;
     EMR_SETVIEWPORTEXTEX:
-      st^.ViewSize := PEMRSetViewPortExtEx(R)^.szlExtent;
+      E.SetExtents(false, PEMRSetViewPortExtEx(R)^.szlExtent);
+    EMR_SCALEWINDOWEXTEX,
+    EMR_SCALEVIEWPORTEXTEX: // emr, then the four factors
+      E.ScaleExtents(R^.iType = EMR_SCALEWINDOWEXTEX,
+        pointer(PAnsiChar(R) + SizeOf(TEMR)));
     EMR_SETVIEWPORTORGEX:
       st^.ViewOrg := PEMRSetViewPortOrgEx(R)^.ptlOrigin;
     EMR_SETBKMODE:
@@ -2303,6 +2623,20 @@ begin
           E.fObj[n].BrushColor := PEmrCreateBrushIndirect32(R)^.lbColor;
           E.fObj[n].BrushNull := (PEmrCreateBrushIndirect32(R)^.lbStyle = BS_NULL);
           E.fObj[n].BrushStyle := PEmrCreateBrushIndirect32(R)^.lbStyle;
+        end;
+      end;
+    EMR_CREATEMONOBRUSH,
+    EMR_CREATEDIBPATTERNBRUSHPT:
+      begin
+        // a pattern is not drawn: selected, it fills nothing, rather than
+        // leave the brush before it filling the shape
+        n := PEmrCreateBrushIndirect32(R)^.ihBrush - 1; // the same offset
+        if n < cardinal(length(E.fObj)) then
+        begin
+          E.fObj[n].kind := OBJ_BRUSH;
+          E.fObj[n].BrushColor := 0;
+          E.fObj[n].BrushNull := true;
+          E.fObj[n].BrushStyle := BS_NULL;
         end;
       end;
     EMR_EXTCREATEFONTINDIRECTW:
@@ -2407,7 +2741,12 @@ begin
           PEMRPie(R)^.ptlEnd.x, PEMRPie(R)^.ptlEnd.y,
           E.fDC[E.fDCIndex].ArcDirection = AD_CLOCKWISE, acPie, st^.position);
         if not E.fPathRecording then // else painted by the painting record
-          if st^.pen.null then
+          if st^.brush.null then
+            if st^.pen.null then
+              E.fCanvas.NewPath
+            else
+              E.fCanvas.Stroke
+          else if st^.pen.null then
             E.fCanvas.Fill
           else
             E.fCanvas.FillStroke;
@@ -2423,17 +2762,31 @@ begin
           PEMRChord(R)^.ptlEnd.x, PEMRChord(R)^.ptlEnd.y,
           E.fDC[E.fDCIndex].ArcDirection = AD_CLOCKWISE, acChoord, st^.position);
         if not E.fPathRecording then // else painted by the painting record
-          if st^.pen.null then
+          if st^.brush.null then
+            if st^.pen.null then
+              E.fCanvas.NewPath
+            else
+              E.fCanvas.Stroke
+          else if st^.pen.null then
             E.fCanvas.Fill
           else
             E.fCanvas.FillStroke;
       end;
     EMR_FILLRGN:
+      if EmfRecordRgn(R, @PEMRFillRgn(R)^.RgnData,
+           PEMRFillRgn(R)^.cbRgnData) <> nil then
       begin
+        // the record's own brush: the selected one stays for the shapes after it
+        brushnull := st^.brush.null;
+        brushcolor := st^.brush.color;
+        brushstyle := st^.brush.style;
         E.SelectObjectFromIndex(PEMRFillRgn(R)^.ihBrush);
         E.NeedBrushAndPen;
         E.FillRectangle(
           TRect(PRgnDataHeader(@PEMRFillRgn(R)^.RgnData[0])^.rcBound));
+        st^.brush.null := brushnull;
+        st^.brush.color := brushcolor;
+        st^.brush.style := brushstyle;
       end;
     EMR_POLYGON,
     EMR_POLYLINE,
@@ -2452,10 +2805,11 @@ begin
           E.fCanvas.MoveToI(PEMRPolyLine(R)^.aptl[0].x, PEMRPolyLine(R)^.aptl[0].Y);
           for i := 1 to PEMRPolyLine(R)^.cptl - 1 do
             E.fCanvas.LineToI(PEMRPolyLine(R)^.aptl[i].x, PEMRPolyLine(R)^.aptl[i].Y);
-          if PEMRPolyLine(R)^.cptl > 0 then
-            st^.position := PEMRPolyLine(R)^.aptl[PEMRPolyLine(R)^.cptl - 1]
-          else
-            st^.position := PEMRPolyLine(R)^.aptl[0];
+          if E.fPathRecording then // see PolyPoly
+            if PEMRPolyLine(R)^.cptl > 0 then
+              st^.position := PEMRPolyLine(R)^.aptl[PEMRPolyLine(R)^.cptl - 1]
+            else
+              st^.position := PEMRPolyLine(R)^.aptl[0];
         end
         else
         begin
@@ -2465,10 +2819,13 @@ begin
             for i := 1 to PEMRPolyLine16(R)^.cpts - 1 do
               E.fCanvas.LineToI(
                 PEMRPolyLine16(R)^.apts[i].x, PEMRPolyLine16(R)^.apts[i].Y);
-            st^.position.X := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].x;
-            st^.position.Y := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].Y;
+            if E.fPathRecording then
+            begin
+              st^.position.X := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].x;
+              st^.position.Y := PEMRPolyLine16(R)^.apts[PEMRPolyLine16(R)^.cpts - 1].Y;
+            end;
           end
-          else
+          else if E.fPathRecording then
           begin
             st^.position.X := PEMRPolyLine16(R)^.apts[0].x;
             st^.position.Y := PEMRPolyLine16(R)^.apts[0].Y;
@@ -2505,10 +2862,11 @@ begin
             PEMRPolyBezier(R)^.aptl[i * 3 + 2].Y,
             PEMRPolyBezier(R)^.aptl[i * 3 + 3].X,
             PEMRPolyBezier(R)^.aptl[i * 3 + 3].Y);
-        if PEMRPolyBezier(R)^.cptl > 0 then
-          st^.position := PEMRPolyBezier(R)^.aptl[PEMRPolyBezier(R)^.cptl - 1]
-        else
-          st^.position := PEMRPolyBezier(R)^.aptl[0];
+        if E.fPathRecording then
+          if PEMRPolyBezier(R)^.cptl > 0 then
+            st^.position := PEMRPolyBezier(R)^.aptl[PEMRPolyBezier(R)^.cptl - 1]
+          else
+            st^.position := PEMRPolyBezier(R)^.aptl[0];
         st^.Moved := false;
         if not E.fCanvas.fNewPath then
           if not st^.pen.null then
@@ -2532,10 +2890,13 @@ begin
               PEMRPolyBezier16(R)^.apts[i * 3 + 2].Y,
               PEMRPolyBezier16(R)^.apts[i * 3 + 3].X,
               PEMRPolyBezier16(R)^.apts[i * 3 + 3].Y);
-          st^.position.X := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].x;
-          st^.position.Y := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].Y;
+          if E.fPathRecording then
+          begin
+            st^.position.X := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].x;
+            st^.position.Y := PEMRPolyBezier16(R)^.apts[PEMRPolyBezier16(R)^.cpts - 1].Y;
+          end;
         end
-        else
+        else if E.fPathRecording then
         begin
           st^.position.X := PEMRPolyBezier16(R)^.apts[0].x;
           st^.position.Y := PEMRPolyBezier16(R)^.apts[0].Y;
@@ -2638,22 +2999,22 @@ begin
       begin
         if not st^.pen.null then
           E.NeedPen;
+        // a record from the current position: outside a path its m is due,
+        // as for PolylineTo; a leading PT_MOVETO starts a new subpath anyway
+        if not E.fCanvas.fNewPath and
+           not st^.Moved then
+          E.fCanvas.MoveToI(st^.position.X, st^.position.Y);
         polytypes := @PEMRPolyDraw(R)^.aptl[PEMRPolyDraw(R)^.cptl];
         i := 0;
         while i < integer(PEMRPolyDraw(R)^.cptl) do
         begin
           case polytypes^[i] and not PT_CLOSEFIGURE of
             PT_LINETO:
-              begin
-                E.fCanvas.LineToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position := PEMRPolyDraw(R)^.aptl[i];
-                end;
-              end;
+              E.fCanvas.LineToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
             PT_BEZIERTO:
               begin
+                if i + 2 >= integer(PEMRPolyDraw(R)^.cptl) then
+                  break; // a truncated triple
                 E.fCanvas.CurveToCI(
                   PEMRPolyDraw(R)^.aptl[i].X,
                   PEMRPolyDraw(R)^.aptl[i].Y,
@@ -2662,20 +3023,16 @@ begin
                   PEMRPolyDraw(R)^.aptl[i + 2].X,
                   PEMRPolyDraw(R)^.aptl[i + 2].Y);
                 inc(i, 2); // eventual inc(i) below
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position := PEMRPolyDraw(R)^.aptl[i];
-                end;
               end;
             PT_MOVETO:
-              begin
-                E.fCanvas.MoveToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
-                st^.position := PEMRPolyDraw(R)^.aptl[i];
-              end;
+              E.fCanvas.MoveToI(PEMRPolyDraw(R)^.aptl[i].X, PEMRPolyDraw(R)^.aptl[i].Y);
           else
             break; // invalid type
           end;
+          // h closes to the start of the subpath, with a line join there
+          if (polytypes^[i] and PT_CLOSEFIGURE <> 0) and
+             (polytypes^[i] and not PT_CLOSEFIGURE <> PT_MOVETO) then
+            E.fCanvas.ClosePath;
           inc(i);
         end;
         st^.position := PEMRPolyDraw(R)^.aptl[PEMRPolyDraw(R)^.cptl - 1];
@@ -2691,23 +3048,20 @@ begin
       begin
         if not st^.pen.null then
           E.NeedPen;
+        if not E.fCanvas.fNewPath and
+           not st^.Moved then
+          E.fCanvas.MoveToI(st^.position.X, st^.position.Y);
         polytypes := @PEMRPolyDraw16(R)^.apts[PEMRPolyDraw16(R)^.cpts];
         i := 0;
         while i < integer(PEMRPolyDraw16(R)^.cpts) do
         begin
           case polytypes^[i] and not PT_CLOSEFIGURE of
             PT_LINETO:
-              begin
-                E.fCanvas.LineToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position.X := PEMRPolyDraw16(R)^.apts[i].x;
-                  st^.position.Y := PEMRPolyDraw16(R)^.apts[i].Y;
-                end;
-              end;
+              E.fCanvas.LineToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
             PT_BEZIERTO:
               begin
+                if i + 2 >= integer(PEMRPolyDraw16(R)^.cpts) then
+                  break; // a truncated triple
                 E.fCanvas.CurveToCI(
                   PEMRPolyDraw16(R)^.apts[i].X,
                   PEMRPolyDraw16(R)^.apts[i].Y,
@@ -2716,22 +3070,16 @@ begin
                   PEMRPolyDraw16(R)^.apts[i + 2].X,
                   PEMRPolyDraw16(R)^.apts[i + 2].Y);
                 inc(i, 2); // eventual inc(i) below
-                if polytypes^[i] and PT_CLOSEFIGURE <> 0 then
-                begin
-                  E.fCanvas.LineToI(st^.position.X, st^.position.Y);
-                  st^.position.X := PEMRPolyDraw16(R)^.apts[i].X;
-                  st^.position.Y := PEMRPolyDraw16(R)^.apts[i].Y;
-                end;
               end;
             PT_MOVETO:
-              begin
-                E.fCanvas.MoveToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
-                st^.position.X := PEMRPolyDraw16(R)^.apts[i].X;
-                st^.position.Y := PEMRPolyDraw16(R)^.apts[i].Y;
-              end;
+              E.fCanvas.MoveToI(PEMRPolyDraw16(R)^.apts[i].X, PEMRPolyDraw16(R)^.apts[i].Y);
           else
             break; // invalid type
           end;
+          // h closes to the start of the subpath, with a line join there
+          if (polytypes^[i] and PT_CLOSEFIGURE <> 0) and
+             (polytypes^[i] and not PT_CLOSEFIGURE <> PT_MOVETO) then
+            E.fCanvas.ClosePath;
           inc(i);
         end;
         st^.position.X := PEMRPolyDraw16(R)^.apts[PEMRPolyDraw16(R)^.cpts - 1].X;
@@ -2746,11 +3094,12 @@ begin
     EMR_BITBLT:
       begin
         bb := PEMRBitBlt(R); // only handle RGB bitmaps (no palette)
-        if (bb^.offBmiSrc <> 0) and
-           (bb^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, bb^.offBmiSrc, bb^.cbBmiSrc, bb^.offBitsSrc,
+          bb^.cbBitsSrc);
+        if bmi <> nil then
           E.DrawBitmap(bb^.xSrc, bb^.ySrc, bb^.cxDest, bb^.cyDest, bb^.xDest,
             bb^.yDest, bb^.cxDest, bb^.cyDest, bb^.iUsageSrc,
-            pointer(PtrUInt(R) + bb^.offBmiSrc), pointer(PtrUInt(R) + bb^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + bb^.offBitsSrc),
             @bb^.rclBounds, @bb^.xformSrc, bb^.dwRop)
         else
           case bb^.dwRop of // we only handle PATCOPY = fillrect
@@ -2762,11 +3111,12 @@ begin
     EMR_STRETCHBLT:
       begin
         sb := PEMRStretchBlt(R); // only handle RGB bitmaps (no palette)
-        if (sb^.offBmiSrc <> 0) and
-           (sb^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, sb^.offBmiSrc, sb^.cbBmiSrc, sb^.offBitsSrc,
+          sb^.cbBitsSrc);
+        if bmi <> nil then
           E.DrawBitmap(sb^.xSrc, sb^.ySrc, sb^.cxSrc, sb^.cySrc, sb^.xDest,
             sb^.yDest, sb^.cxDest, sb^.cyDest, sb^.iUsageSrc,
-            pointer(PtrUInt(R) + sb^.offBmiSrc), pointer(PtrUInt(R) + sb^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + sb^.offBitsSrc),
             @sb^.rclBounds, @sb^.xformSrc, sb^.dwRop)
         else
           case sb^.dwRop of // we only handle PATCOPY = fillrect
@@ -2778,49 +3128,69 @@ begin
     EMR_STRETCHDIBITS:
       begin
         sdib := PEMRStretchDIBits(R); // only handle RGB bitmaps (no palette)
-        if (sdib^.offBmiSrc <> 0) and
-           (sdib^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, sdib^.offBmiSrc, sdib^.cbBmiSrc,
+          sdib^.offBitsSrc, sdib^.cbBitsSrc);
+        if bmi <> nil then
         begin
-          bmi := pointer(PtrUInt(R) + sdib^.offBmiSrc);
           if st^.WorldTransform.eM22 < 0 then
+          begin
             // flipped in a copy: the record belongs to the metafile
-            if (sdib^.cbBmiSrc >= SizeOf(TBitmapInfoHeader)) and
-               (sdib^.offBmiSrc + sdib^.cbBmiSrc <= R^.nSize) then
-            begin
-              SetLength(bmicopy, sdib^.cbBmiSrc);
-              MoveFast(bmi^, pointer(bmicopy)^, sdib^.cbBmiSrc);
-              bmi := pointer(bmicopy);
-              bmi^.bmiHeader.biHeight := -bmi^.bmiHeader.biHeight;
-            end
-            else
-              bmi := nil;
-          if bmi <> nil then
-            E.DrawBitmap(sdib^.xSrc, sdib^.ySrc, sdib^.cxSrc, sdib^.cySrc,
-              sdib^.xDest, sdib^.yDest, sdib^.cxDest, sdib^.cyDest,
-              sdib^.iUsageSrc, bmi, pointer(PtrUInt(R) + sdib^.offBitsSrc),
-              @sdib^.rclBounds, nil, sdib^.dwRop);
-        end;
+            SetLength(bmicopy, sdib^.cbBmiSrc);
+            MoveFast(bmi^, pointer(bmicopy)^, sdib^.cbBmiSrc);
+            bmi := pointer(bmicopy);
+            bmi^.bmiHeader.biHeight := -bmi^.bmiHeader.biHeight;
+          end;
+          E.DrawBitmap(sdib^.xSrc, sdib^.ySrc, sdib^.cxSrc, sdib^.cySrc,
+            sdib^.xDest, sdib^.yDest, sdib^.cxDest, sdib^.cyDest,
+            sdib^.iUsageSrc, bmi, pointer(PtrUInt(R) + sdib^.offBitsSrc),
+            @sdib^.rclBounds, nil, sdib^.dwRop);
+        end
+        else
+          case sdib^.dwRop of // as EMR_BITBLT: PATCOPY = fillrect
+            PATCOPY:
+              E.FillRectangle(Rect(sdib^.xDest, sdib^.yDest,
+                sdib^.xDest + sdib^.cxDest, sdib^.yDest + sdib^.cyDest));
+          end;
+      end;
+    EMR_SETDIBITSTODEVICE:
+      begin
+        // the whole bitmap from its first scan line, as one call writes it:
+        // a band of scan lines (iStartScan, cScans) is not drawn
+        sdev := PEmrSetDIBitsToDevice32(R);
+        bmi := EmfRecordDib(R, sdev^.offBmiSrc, sdev^.cbBmiSrc,
+          sdev^.offBitsSrc, sdev^.cbBitsSrc);
+        if (bmi <> nil) and
+           (sdev^.iStartScan = 0) and
+           (sdev^.cScans = cardinal(abs(bmi^.bmiHeader.biHeight))) then
+          // the destination point is mapped, the size stays device pixels
+          // and the image upright under any transform
+          E.DrawBitmap(sdev^.xSrc, sdev^.ySrc, sdev^.cxSrc, sdev^.cySrc,
+            sdev^.xDest, sdev^.yDest, sdev^.cxSrc, sdev^.cySrc,
+            sdev^.iUsageSrc, bmi, pointer(PtrUInt(R) + sdev^.offBitsSrc),
+            @sdev^.rclBounds, nil, SRCCOPY, $FFFFFFFF, {DeviceSize=}true);
       end;
     EMR_TRANSPARENTBLT:
       begin
         tb := PEMRTransparentBLT(R); // only handle RGB bitmaps (no palette)
-        if (tb^.offBmiSrc <> 0) and
-           (tb^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, tb^.offBmiSrc, tb^.cbBmiSrc, tb^.offBitsSrc,
+          tb^.cbBitsSrc);
+        if bmi <> nil then
           E.DrawBitmap(tb^.xSrc, tb^.ySrc, tb^.cxSrc, tb^.cySrc, tb^.xDest,
             tb^.yDest, tb^.cxDest, tb^.cyDest, tb^.iUsageSrc,
-            pointer(PtrUInt(R) + tb^.offBmiSrc), pointer(PtrUInt(R) + tb^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + tb^.offBitsSrc),
             @tb^.rclBounds, @tb^.xformSrc, SRCCOPY,
             tb^.dwRop); // dwRop stores the transparent color
       end;
     EMR_ALPHABLEND:
       begin
         ab := PEMRAlphaBlend(R); // only handle RGB bitmaps (no palette nor transparency)
-        if (ab^.offBmiSrc <> 0) and
-           (ab^.offBitsSrc <> 0) then
+        bmi := EmfRecordDib(R, ab^.offBmiSrc, ab^.cbBmiSrc, ab^.offBitsSrc,
+          ab^.cbBitsSrc);
+        if bmi <> nil then
           // drawn opaque: dwRop is a BLENDFUNCTION, no transparent colour
           E.DrawBitmap(ab^.xSrc, ab^.ySrc, ab^.cxSrc, ab^.cySrc, ab^.xDest,
             ab^.yDest, ab^.cxDest, ab^.cyDest, ab^.iUsageSrc,
-            pointer(PtrUInt(R) + ab^.offBmiSrc), pointer(PtrUInt(R) + ab^.offBitsSrc),
+            bmi, pointer(PtrUInt(R) + ab^.offBitsSrc),
             @ab^.rclBounds, @ab^.xformSrc, SRCCOPY)
         else
           case ab^.dwRop of // we only handle PATCOPY = fillrect
@@ -2844,7 +3214,7 @@ begin
           E.fObj[n].PenColor := PEmrExtCreatePen32(R)^.elpColor;
           E.fObj[n].PenWidth := PEmrExtCreatePen32(R)^.elpWidth;
           E.fObj[n].PenStyle := PEmrExtCreatePen32(R)^.elpPenStyle and
-            (PS_STYLE_MASK or PS_ENDCAP_MASK);
+            (PS_STYLE_MASK or PS_ENDCAP_MASK or PS_JOIN_MASK);
         end;
       end;
     EMR_SETMITERLIMIT:
@@ -2856,11 +3226,15 @@ begin
       E.ExtSelectClipRgn(PEMRExtSelectClipRgn(R));
     EMR_INTERSECTCLIPRECT:
       E.IntersectClip(TRect(PEMRIntersectClipRect(R)^.rclClip));
+    EMR_EXCLUDECLIPRECT: // the layout of EMR_INTERSECTCLIPRECT
+      E.ExcludeClip(TRect(PEMRIntersectClipRect(R)^.rclClip));
+    EMR_OFFSETCLIPRGN: // emr, ptlOffset
+      E.OffsetClip(PPoint(PAnsiChar(R) + SizeOf(TEMR))^);
     EMR_SETMAPMODE:
-      st^.MappingMode := PEMRSetMapMode(R)^.iMode;
+      E.SetExtents(false, st^.ViewSize, PEMRSetMapMode(R)^.iMode);
     EMR_BEGINPATH:
       begin
-        E.fCanvas.NewPath;
+        E.fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
         E.PathBegin;
         E.PathIn; // its first point
         if not st^.Moved then
@@ -2886,8 +3260,9 @@ begin
           if st^.PolyFillMode = ALTERNATE then
             E.fCanvas.EoFill
           else
-            E.fCanvas.Fill;
-        E.fCanvas.NewPath;
+            E.fCanvas.Fill
+        else
+          E.fCanvas.NewPath; // 'n' only for a path left unpainted
         E.PathTextPaint(not st^.brush.Null, false);
         E.PathDone;
       end;
@@ -2898,8 +3273,9 @@ begin
           E.NeedPen;
         E.PathReplay;
         if not st^.pen.null then
-          E.fCanvas.Stroke;
-        E.fCanvas.NewPath;
+          E.fCanvas.Stroke
+        else
+          E.fCanvas.NewPath; // 'n' only for a path left unpainted
         E.PathTextPaint(false, not st^.pen.null);
         E.PathDone;
       end;
@@ -2927,8 +3303,9 @@ begin
             E.fCanvas.Fill
         end
         else if not st^.pen.null then
-          E.fCanvas.Stroke;
-        E.fCanvas.NewPath;
+          E.fCanvas.Stroke
+        else
+          E.fCanvas.NewPath; // 'n' only for a path left unpainted
         E.PathTextPaint(not st^.brush.Null, not st^.pen.null);
         E.PathDone;
       end;
@@ -2942,28 +3319,17 @@ begin
       st^.ArcDirection := PEMRSetArcDirection(R)^.iArcDirection;
     EMR_SETPIXELV:
       begin
-        // prepare pixel size and color
-        if st^.pen.width <> 1 then
-        begin
-          E.fPenWidth := Abs(E.fCanvas.fWorldFactorX) * E.fCanvas.fDevScaleX;
-          E.fCanvas.SetLineWidth(E.fPenWidth * E.fCanvas.fFactorX);
-        end;
-        if PEMRSetPixelV(R)^.crColor <> cardinal(st^.pen.color) then
-          E.fCanvas.SetRGBStrokeColor(PEMRSetPixelV(R)^.crColor);
-        // draw point
-        st^.position := TPoint(Point(PEMRSetPixelV(R)^.ptlPixel.X, PEMRSetPixelV(R)
-          ^.ptlPixel.Y));
-        E.fCanvas.PointI(st^.position.X, st^.position.Y);
+        // one device pixel in its own colour, whatever pen is selected: the
+        // colour cache then says what is in force; the width cache holds no
+        // scale, so the width is written here and again by the next NeedPen
+        px := Abs(E.fCanvas.fWorldFactorX * E.fCanvas.fDevScaleX);
+        E.fCanvas.SetLineWidth(px * E.fCanvas.fFactorX);
+        E.StrokeColor := PEMRSetPixelV(R)^.crColor;
+        // draw point - the current position stays
+        E.fCanvas.PointI(PEMRSetPixelV(R)^.ptlPixel.X, PEMRSetPixelV(R)^.ptlPixel.Y);
         E.fCanvas.Stroke;
         st^.Moved := false;
-        // rollback pixel size and color
-        if st^.pen.width <> 1 then
-        begin
-          E.fPenWidth := st^.pen.width * Abs(E.fCanvas.fWorldFactorX) * E.fCanvas.fDevScaleX;
-          E.fCanvas.SetLineWidth(E.fPenWidth * E.fCanvas.fFactorX);
-        end;
-        if PEMRSetPixelV(R)^.crColor <> cardinal(st^.pen.color) then
-          E.fCanvas.SetRGBStrokeColor(st^.pen.color);
+        E.fPenWidth := -1;
       end;
    // TBD
     EMR_SMALLTEXTOUT,
@@ -2988,6 +3354,8 @@ begin
     EMR_SETWINDOWORGEX,
     EMR_SETVIEWPORTEXTEX,
     EMR_SETVIEWPORTORGEX,
+    EMR_SCALEWINDOWEXTEX,
+    EMR_SCALEVIEWPORTEXTEX,
     EMR_SETMAPMODE:
       E.ScaleMatrix(nil, MWT_SET); //recalc new transformation
   end;
@@ -3022,7 +3390,7 @@ begin
     A.fKerningHScaleTop := KerningHScaleTop;
     if (TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch.X <= 0) or
        (TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch.Y <= 0) then
-      // caching for major speedup; MM_ISOTROPIC divides by both
+      // caching for major speedup; the metric map modes scale by both
       TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch := CurrentPrinterRes;
     A.fPrinterPxPerInch := TPdfDocumentAccess(A.fDoc).fPrinterPxPerInch;
     Int64(E.fDC[0].WinSize) := PInt64(@R.Right)^;
@@ -3058,6 +3426,8 @@ begin
   fPenStyle := -1;
   fPenWidth := -1;
   fDC[0].brush.null := true;
+  // white as the page, so nothing is filled before a SetBkColor
+  fDC[0].Font.BkColor := clWhite;
   fInitTransformMatrix := DefaultIdentityMatrix;
   fDC[0].WorldTransform := fInitTransformMatrix;
   fInitMetaRgn := PdfBox(0, 0, 0, 0);
@@ -3107,7 +3477,7 @@ end;
 
 procedure TPdfEnum.DrawBitmap(xs, ys, ws, hs, xd, yd, wd, hd, usage: integer;
   Bmi: PBitmapInfo; bits: pointer; clipRect: PRect; xSrcTransform: PXForm;
-  dwRop: DWord; transparent: TPdfColorRGB);
+  dwRop: DWord; transparent: TPdfColorRGB; DeviceSize: boolean);
 var
   bmp: TBitmap;
   R: TRect;
@@ -3134,11 +3504,22 @@ begin
       bmp.TransparentColor := transparent;
     end;
     // draw the bitmap on the PDF canvas
-    R := TRect(Rect(xd, yd, wd + xd, hd + yd));
-    NormalizeRect(R);
-    inc(R.Bottom);
-    inc(R.Right);
-    box := fCanvas.BoxI(R, true);
+    if DeviceSize then
+    begin
+      // only the origin is mapped: wd and hd are device pixels, right and down
+      box.Left := fCanvas.I2X(xd);
+      box.Width := wd * fCanvas.fDevScaleX;
+      box.Height := hd * fCanvas.fDevScaleY;
+      box.Top := fCanvas.I2Y(yd) - box.Height;
+    end
+    else
+    begin
+      R := TRect(Rect(xd, yd, wd + xd, hd + yd));
+      NormalizeRect(R);
+      inc(R.Bottom);
+      inc(R.Right);
+      box := fCanvas.BoxI(R, true);
+    end;
     clp := GetClipRect;
     if (clp.Width > 0) and
        (clp.Height > 0) then
@@ -3185,7 +3566,7 @@ begin
       GRADIENT_FILL_RECT_H,
       GRADIENT_FILL_RECT_V:
         begin
-          fCanvas.NewPath;
+          fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
           r := @vertex[data^.nVer];
 {         Direction := gdHorizontal;
           if data^.ulMode = GRADIENT_FILL_RECT_V then
@@ -3204,7 +3585,7 @@ begin
         end;
       GRADIENT_FILL_TRIANGLE:
         begin
-          fCanvas.NewPath;
+          fCanvas.EndPathArtifact;
           tri := @vertex[data^.nVer];
           for i := 1 to data^.nTri do
           begin
@@ -3224,6 +3605,9 @@ begin
   end;
 end;
 
+// Polyline, Polygon, PolyBezier, PolyPolyline and PolyPolygon leave the GDI
+// current position as it was; within a path they still set it to their last
+// vertex: a LineTo there writes no m and goes on where the PDF path ended
 procedure TPdfEnum.PolyPoly(data: PEMRPolyPolygon; iType: integer);
 var
   i, j, o, f: DWord;
@@ -3233,7 +3617,7 @@ var
 begin
   NeedBrushAndPen;
   if not fCanvas.fNewPath then
-    fCanvas.NewPath;
+    fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
   case iType of
     EMR_POLYPOLYGON,
     EMR_POLYPOLYLINE:
@@ -3250,8 +3634,8 @@ begin
           for j := 2 to data^.aPolyCounts[i - 1] do
           begin
             fCanvas.LineToI(a[o].x, a[o].Y);
-            fDC[fDCIndex].position := Point(a[o].x,
-              a[o].Y);
+            if fPathRecording then
+              fDC[fDCIndex].position := Point(a[o].x, a[o].Y);
             inc(o);
           end;
           if iType = EMR_POLYPOLYGON then // a polyline stays open
@@ -3274,8 +3658,8 @@ begin
           for j := 2 to data16^.aPolyCounts[i - 1] do
           begin
             fCanvas.LineToI(a16[o].x, a16[o].Y);
-            fDC[fDCIndex].position := Point(a16[o].x,
-              a16[o].Y);
+            if fPathRecording then
+              fDC[fDCIndex].position := Point(a16[o].x, a16[o].Y);
             inc(o);
           end;
           if iType = EMR_POLYPOLYGON16 then
@@ -3322,10 +3706,14 @@ end;
 
 procedure TPdfEnum.FillBox(const Box: TPdfBox);
 begin
-  if fDC[fDCIndex].brush.null then
-    exit;
-  fCanvas.NewPath;
-  FillColor := fDC[fDCIndex].brush.color;
+  if not fDC[fDCIndex].brush.null then
+    FillBoxColor(Box, fDC[fDCIndex].brush.color);
+end;
+
+procedure TPdfEnum.FillBoxColor(const Box: TPdfBox; Color: integer);
+begin
+  fCanvas.EndPathArtifact; // no 'n': no path object is open (PathPaint)
+  FillColor := Color;
   fCanvas.Rectangle(Box.Left, Box.Top, Box.Width, Box.Height);
   fCanvas.Fill;
 end;
@@ -3404,8 +3792,11 @@ begin
       WHITE_PEN,
       BLACK_PEN:
         begin
+          // solid and one pixel wide: not the width and join of the pen before
           fDC[fDCIndex].pen.color := STOCKPENCOLOR[iObject];
           fDC[fDCIndex].pen.null := false;
+          fDC[fDCIndex].pen.style := PS_SOLID;
+          fDC[fDCIndex].pen.width := 0;
         end;
     end;
   end
@@ -3441,6 +3832,30 @@ var
   Img: TPdfImage;
   ImgName: PdfString;
   ImgRect: TPdfRect;
+
+  // the address is compared, never followed: it may come from another process;
+  // Doc is a parameter: reading fCanvas here broke the FPC 3.2.2 builds for
+  // Windows (an internal error on Win64, an undefined label on Win32)
+  function IsDocumentGroup(Doc: TPdfDocument; Group: pointer): boolean;
+  var
+    d: TPdfDictionary;
+    arr: TPdfArray;
+    i: PtrInt;
+  begin
+    result := false;
+    d := Doc.Root.Data.PdfDictionaryByName('OCProperties');
+    if d = nil then
+      exit;
+    arr := d.PdfArrayByName('OCGs');
+    if arr <> nil then
+      for i := 0 to arr.ItemCount - 1 do
+        if pointer(arr.Items[i]) = Group then
+        begin
+          result := true;
+          exit;
+        end;
+  end;
+
 begin
   // a form is no page: its outlines, bookmarks and links have none to go to
   if (Kind in [pgcOutline, pgcBookmark, pgcLink, pgcLinkNoBorder]) and
@@ -3452,7 +3867,7 @@ begin
         if Len > 4 then
         begin
           FastSetString(Text, P + 4, Len - 4);
-          fCanvas.Doc.CreateOutline(Utf8ToString(Trim(Text)), PInteger(P)^,
+          fCanvas.Doc.CreateOutlineUtf8(TrimU(Text), PInteger(P)^,
             fCanvas.I2Y(fDC[fDCIndex].position.Y));
         end;
       pgcBookmark: // pgcBookmark, nil, 0, aBookMarkName
@@ -3472,6 +3887,8 @@ begin
         if Len > SizeOf(TRect) then
         begin
           FastSetString(Text, P + SizeOf(TRect), Len - SizeOf(TRect));
+          if not JpegDirectRecorded(Text) then
+            exit; // a file name from another metafile: never read
           ImgName := 'SynImgJpg' + PdfString(crc32cUtf8ToHex(Text));
           if fCanvas.Doc.GetXObject(ImgName) = nil then
           begin
@@ -3483,8 +3900,12 @@ begin
             ImgRect.Right - ImgRect.Left, ImgRect.Bottom - ImgRect.Top, ImgName);
         end;
       pgcBeginMarkContent: // pgcBeginMarkContent, @Group, SizeOf(Group)
-        if Len = SizeOf(pointer) then
-          fCanvas.BeginMarkedContent(PPointer(P)^);
+        // an address of another bitness opens one as well: its EMC follows
+        if (Len = SizeOf(pointer)) and
+           IsDocumentGroup(fCanvas.Doc, PPointer(P)^) then
+          fCanvas.BeginMarkedContent(PPointer(P)^)
+        else
+          fCanvas.BeginMarkedContent(nil); // balanced with its EMC
       pgcEndMarkContent: // pgcEndMarkContent, nil, 0
         fCanvas.EndMarkedContent;
     end;
@@ -3542,14 +3963,23 @@ begin
         PS_ENDCAP_FLAT:
           fCanvas.SetLineCap(lcButt_End);
       end;
+      // PS_JOIN_ROUND is 0: the join of a CreatePen pen as well
+      case fDC[fDCIndex].Pen.style and PS_JOIN_MASK of
+        PS_JOIN_ROUND:
+          fCanvas.SetLineJoin(ljRoundJoin);
+        PS_JOIN_BEVEL:
+          fCanvas.SetLineJoin(ljBevelJoin);
+        PS_JOIN_MITER:
+          fCanvas.SetLineJoin(ljMiterJoin);
+      end;
       fPenStyle := fDC[fDCIndex].pen.style;
     end;
-    if fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX) * fCanvas.fDevScaleX <> fPenWidth then
+    if fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX * fCanvas.fDevScaleX) <> fPenWidth then
     begin
       if fDC[fDCIndex].pen.width = 0 then
-        fPenWidth := Abs(fCanvas.fWorldFactorX) * fCanvas.fDevScaleX
+        fPenWidth := Abs(fCanvas.fWorldFactorX * fCanvas.fDevScaleX)
       else
-        fPenWidth := fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX) * fCanvas.fDevScaleX;
+        fPenWidth := fDC[fDCIndex].pen.width * Abs(fCanvas.fWorldFactorX * fCanvas.fDevScaleX);
       fCanvas.SetLineWidth(fPenWidth * fCanvas.fFactorX);
     end;
   end
@@ -3581,11 +4011,92 @@ begin
   inc(fDCIndex);
 end;
 
+procedure TPdfEnum.SetExtents(Window: boolean; const Size: TSize; Mode: integer);
+var
+  st: ^TPdfEnumState;
+  c: integer;
+  win, view: TSize;
+begin
+  // the playback of GDI where it keeps a square, measured by MetaFileIsotropic
+  st := @fDC[fDCIndex];
+  win := st^.WinSize;
+  view := st^.ViewSize;
+  if Mode <> 0 then
+  begin
+    if Mode = st^.MappingMode then
+      exit;
+    if (Mode = MM_ISOTROPIC) and
+       (fDevicePx.cx > 0) and
+       (fDevicePx.cy > 0) then
+    begin
+      // it starts from MM_LOMETRIC on the reference device
+      st^.WinSize.cx := fDeviceMm.cx * 10;
+      st^.WinSize.cy := fDeviceMm.cy * 10;
+      st^.ViewSize.cx := fDevicePx.cx;
+      st^.ViewSize.cy := -fDevicePx.cy;
+    end;
+    st^.MappingMode := Mode;
+  end
+  else if (Size.cx = 0) or
+          (Size.cy = 0) then
+    exit // refused, the mapping stays
+  else if Window then
+    st^.WinSize := Size
+  else
+    st^.ViewSize := Size;
+  if (st^.MappingMode <> MM_ISOTROPIC) or
+     (st^.WinSize.cx = 0) or
+     (st^.WinSize.cy = 0) then
+    exit;
+  // one unit as wide as high: the viewport extent of the larger ratio shrinks
+  // and stays so; the rounded height decides, an equal one keeps both
+  c := MulDiv(abs(st^.ViewSize.cx), abs(st^.WinSize.cy), abs(st^.WinSize.cx));
+  if c <= 0 then // shrunk to nothing, or an overflow: the mapping stays
+  begin
+    st^.WinSize := win;
+    st^.ViewSize := view;
+  end
+  else if c < abs(st^.ViewSize.cy) then
+  begin
+    if st^.ViewSize.cy < 0 then
+      c := -c;
+    st^.ViewSize.cy := c;
+  end
+  else if c > abs(st^.ViewSize.cy) then
+  begin
+    c := MulDiv(abs(st^.ViewSize.cy), abs(st^.WinSize.cx), abs(st^.WinSize.cy));
+    if c <= 0 then
+    begin
+      st^.WinSize := win;
+      st^.ViewSize := view;
+      exit;
+    end;
+    if st^.ViewSize.cx < 0 then
+      c := -c;
+    st^.ViewSize.cx := c;
+  end;
+end;
+
+procedure TPdfEnum.ScaleExtents(Window: boolean; Factors: PIntegerArray);
+var
+  sz: TSize;
+begin
+  if (Factors[1] = 0) or
+     (Factors[3] = 0) or
+     not (fDC[fDCIndex].MappingMode in [MM_ISOTROPIC, MM_ANISOTROPIC]) then
+    exit; // no extent to divide by, or a fixed map mode: the mapping stays
+  if Window then
+    sz := fDC[fDCIndex].WinSize
+  else
+    sz := fDC[fDCIndex].ViewSize;
+  sz.cx := Int64(sz.cx) * Factors[0] div Factors[1];
+  sz.cy := Int64(sz.cy) * Factors[2] div Factors[3];
+  SetExtents(Window, sz); // refuses a zero extent, keeps one unit square
+end;
+
 procedure TPdfEnum.ScaleMatrix(Custom: PXForm; iMode: integer);
 var
   xf: XForm;
-  xdim, ydim: single;
-  mx, my: integer;
 begin
   fCanvas.fViewSize := fDC[fDCIndex].ViewSize;
   fCanvas.fViewOrg := fDC[fDCIndex].ViewOrg;
@@ -3634,39 +4145,9 @@ begin
         fCanvas.fWinSize.cx := MulDiv(14400, fDC[fDCIndex].WinSize.cx, 254);
         fCanvas.fWinSize.cy := MulDiv(14400, fDC[fDCIndex].WinSize.cy, 254);
       end;
-    MM_ISOTROPIC:
-      begin
-        fCanvas.fViewSize.cx := fCanvas.fPrinterPxPerInch.X;
-        fCanvas.fViewSize.cy := -fCanvas.fPrinterPxPerInch.Y;
-        fCanvas.fWinSize.cx := fDC[fDCIndex].WinSize.cx * 10;
-        fCanvas.fWinSize.cy := fDC[fDCIndex].WinSize.cy * 10;
-        xdim := abs(fCanvas.fViewSize.cx * fDC[fDCIndex].WinSize.cx /
-          (fCanvas.fPrinterPxPerInch.X * fCanvas.fWinSize.cx));
-        ydim := abs(fCanvas.fViewSize.cy * fDC[fDCIndex].WinSize.cy /
-          (fCanvas.fPrinterPxPerInch.Y * fCanvas.fWinSize.cy));
-        if xdim > ydim then
-        begin
-          if fCanvas.fViewSize.cx >= 0 then
-            mx := 1
-          else
-            mx := -1;
-          fCanvas.fViewSize.cx := trunc(fCanvas.fViewSize.cx * ydim / xdim + 0.5);
-          if fCanvas.fViewSize.cx = 0 then
-            fCanvas.fViewSize.cx := mx;
-        end
-        else
-        begin
-          if fCanvas.fViewSize.cy >= 0 then
-            my := 1
-          else
-            my := -1;
-          fCanvas.fViewSize.cy := trunc(fCanvas.fViewSize.cy * xdim / ydim + 0.5);
-          if fCanvas.fViewSize.cy = 0 then
-            fCanvas.fViewSize.cy := my;
-        end;
-      end;
+    MM_ISOTROPIC,
     MM_ANISOTROPIC:
-      ;  // TBD
+      ; // the recorded extents, SetExtents made MM_ISOTROPIC ones isotropic
   end;
   if fCanvas.fWinSize.cx = 0 then // avoid EZeroDivide
     fCanvas.fFactorX := 1.0
@@ -3906,50 +4387,164 @@ begin
   SelectClip(fDC[fDCIndex].MetaClip, n + 1);
 end;
 
+// a box of a region, unless it is empty
+procedure AddBox(var Boxes: TPdfBoxDynArray; const Box: TPdfBox);
+begin
+  if (Box.Width > 0) and
+     (Box.Height > 0) then
+  begin
+    SetLength(Boxes, length(Boxes) + 1);
+    Boxes[high(Boxes)] := Box;
+  end;
+end;
+
 procedure TPdfEnum.ExtSelectClipRgn(data: PEMRExtSelectClipRgn);
 var
-  i, n: integer;
+  i, j: integer;
   d: PRgnData;
   pr: PRect;
+  rgn, cur, res: TPdfBoxDynArray;
 begin
   // see http://www.codeproject.com/Articles/1944/Guide-to-WIN-Regions
-  if data^.iMode <> RGN_COPY then
-    exit; // we are handling RGN_COPY (5) only
+  if (data^.iMode <> RGN_COPY) and
+     (data^.iMode <> RGN_AND) then
+    exit; // RGN_OR, RGN_DIFF and RGN_XOR are not handled
   if Data^.cbRgnData > 0 then
   begin
-    d := @Data^.RgnData;
-    pr := @d^.Buffer;
-    n := length(fClipRegions);
-    SetLength(fClipRegions, n + 1);
-    SetLength(fClipRegions[n], d^.rdh.nCount);
+    d := EmfRecordRgn(pointer(Data), @Data^.RgnData, Data^.cbRgnData);
+    if d = nil then
+      exit; // the rectangles do not fit the record: skipped
+    pr := pointer(PtrUInt(d) + d^.rdh.dwSize);
+    SetLength(rgn, d^.rdh.nCount);
     for i := 0 to integer(d^.rdh.nCount) - 1 do
     begin
-      fClipRegions[n][i] := DeviceBox(pr^);
+      rgn[i] := DeviceBox(pr^); // unnormalized: RGN_COPY writes the 're' as before
       inc(pr);
+    end;
+    if (data^.iMode = RGN_AND) and
+       (fDC[fDCIndex].ClipRegion <> 0) then
+    begin
+      // the part both regions cover: each pair of their rectangles
+      cur := CurrentBoxes;
+      res := nil;
+      for i := 0 to high(cur) do
+        for j := 0 to high(rgn) do
+          AddBox(res, IntersectClipRect(cur[i], rgn[j]));
+      rgn := res;
     end;
     // an empty region clips everything: one empty box, as IntersectClip -
     // without a rectangle the clip was 'n h W n', no path at all
-    if fClipRegions[n] = nil then
-    begin
-      SetLength(fClipRegions[n], 1);
-      fClipRegions[n][0] := PdfBox(0, 0, 0, 0);
-    end;
-    fDC[fDCIndex].ClipRegion := n + 1;
-    // the text and bitmaps clip to its box: it was never set, so empty
-    fDC[fDCIndex].ClipRgn := RegionBox(n + 1);
+    SelectRegion(rgn);
+  end
+  else if data^.iMode = RGN_COPY then
+  begin
+    fDC[fDCIndex].ClipRegion := 0;
+    fDC[fDCIndex].ClipRgnNull := true;
+    SelectClip(fDC[fDCIndex].MetaClip, 0);
+  end;
+end;
+
+function TPdfEnum.CurrentBoxes: TPdfBoxDynArray;
+var
+  i, cur: PtrInt;
+  b: TPdfBox;
+begin
+  result := nil;
+  cur := fDC[fDCIndex].ClipRegion;
+  if cur = 0 then
+  begin
+    // the header bounds, a device pixel wider: a stroke is centred on its
+    // edge; a far box only without them, as a box written for the clip
+    // widens a figure's /BBox
+    b := NormalizedBox(fInitMetaRgn);
+    if (b.Width > 0) and
+       (b.Height > 0) then
+      AddBox(result, PdfBox(b.Left - fCanvas.fDevScaleX, b.Top - fCanvas.fDevScaleY,
+        b.Width + 2 * fCanvas.fDevScaleX, b.Height + 2 * fCanvas.fDevScaleY));
+    if result = nil then
+      AddBox(result, PdfBox(-100000, -100000, 200000, 200000));
   end
   else
-    fDC[fDCIndex].ClipRegion := 0;
-  fDC[fDCIndex].ClipRgnNull := fDC[fDCIndex].ClipRegion = 0;
-  SelectClip(fDC[fDCIndex].MetaClip, fDC[fDCIndex].ClipRegion);
+    for i := 0 to high(fClipRegions[cur - 1]) do
+      AddBox(result, NormalizedBox(fClipRegions[cur - 1][i]));
+end;
+
+procedure TPdfEnum.SelectRegion(const Boxes: TPdfBoxDynArray);
+var
+  n: PtrInt;
+begin
+  n := length(fClipRegions);
+  SetLength(fClipRegions, n + 1);
+  fClipRegions[n] := Boxes;
+  if fClipRegions[n] = nil then
+  begin
+    SetLength(fClipRegions[n], 1);
+    fClipRegions[n][0] := PdfBox(0, 0, 0, 0);
+  end;
+  fDC[fDCIndex].ClipRegion := n + 1;
+  // the text and bitmaps clip to its box
+  fDC[fDCIndex].ClipRgn := RegionBox(n + 1);
+  fDC[fDCIndex].ClipRgnNull := false;
+  SelectClip(fDC[fDCIndex].MetaClip, n + 1);
+end;
+
+procedure TPdfEnum.ExcludeClip(const Rect: TRect);
+var
+  x, i: TPdfBox;
+  cur, res: TPdfBoxDynArray;
+  k: PtrInt;
+begin
+  x := NormalizedBox(fCanvas.BoxExclI(Rect)); // exclusive, as IntersectClip
+  cur := CurrentBoxes;
+  res := nil;
+  for k := 0 to high(cur) do
+  begin
+    i := IntersectClipRect(cur[k], x);
+    if (i.Width <= 0) or
+       (i.Height <= 0) then
+    begin
+      AddBox(res, cur[k]);
+      continue;
+    end;
+    // what is left of the box: below, above, left and right of the hole
+    AddBox(res, PdfBox(cur[k].Left, cur[k].Top, cur[k].Width,
+      i.Top - cur[k].Top));
+    AddBox(res, PdfBox(cur[k].Left, i.Top + i.Height, cur[k].Width,
+      cur[k].Top + cur[k].Height - i.Top - i.Height));
+    AddBox(res, PdfBox(cur[k].Left, i.Top, i.Left - cur[k].Left, i.Height));
+    AddBox(res, PdfBox(i.Left + i.Width, i.Top,
+      cur[k].Left + cur[k].Width - i.Left - i.Width, i.Height));
+  end;
+  SelectRegion(res);
+end;
+
+procedure TPdfEnum.OffsetClip(const Offset: TPoint);
+var
+  cur: TPdfBoxDynArray;
+  dx, dy: single;
+  k: PtrInt;
+begin
+  if fDC[fDCIndex].ClipRegion = 0 then
+    exit; // no region to move
+  dx := fCanvas.I2X(Offset.X) - fCanvas.I2X(0);
+  dy := fCanvas.I2Y(Offset.Y) - fCanvas.I2Y(0);
+  cur := CurrentBoxes;
+  for k := 0 to high(cur) do
+  begin
+    cur[k].Left := cur[k].Left + dx;
+    cur[k].Top := cur[k].Top + dy;
+  end;
+  SelectRegion(cur);
 end;
 
 procedure TPdfEnum.SelectClip(Meta, Region: integer);
 
+  // no 'n' after Q or q: it ends a path object (ISO 32000-1 8.2, figure
+  // 9), and none is open there - only the clip's 'W n' ends one
   procedure Pop;
   begin
     fCanvas.GRestore;
-    fCanvas.NewPath;
+    fCanvas.EndPathArtifact;
     GStateRestored;
   end;
 
@@ -3958,7 +4553,7 @@ procedure TPdfEnum.SelectClip(Meta, Region: integer);
     i: integer;
   begin
     fCanvas.GSave;
-    fCanvas.NewPath;
+    fCanvas.EndPathArtifact;
     for i := 0 to high(fClipRegions[Index - 1]) do
       fCanvas.Rectangle(fClipRegions[Index - 1][i].Left,
         fClipRegions[Index - 1][i].Top, fClipRegions[Index - 1][i].Width,
@@ -4055,6 +4650,9 @@ begin
   PathOut;
   fPathRecording := false;
   fCanvas.fNewPath := false;
+  // the m of the bracket went with the path: a line drawn before the
+  // painting record starts with its own m from the position
+  fDC[fDCIndex].Moved := false;
   if fPathStream = nil then
     exit;
   fPathBuf := fPathStream.Writer.ToPdfString;
@@ -4067,9 +4665,9 @@ end;
 procedure TPdfEnum.PathPaint;
 begin
   PathClose;
-  if fPathBuf <> '' then
-    // the path starts on its own: no geometry of the page goes with it
-    fCanvas.NewPath;
+  // no 'n': the geometry waits in fPathBuf, and between records no path
+  // object of the page is open (SelectClip)
+  fCanvas.EndPathArtifact;
 end;
 
 procedure TPdfEnum.PathReplay(CloseFigures: boolean);
@@ -4177,13 +4775,14 @@ begin
   fStrokeColor := Value;
 end;
 
-function DXTextWidth(DX: PIntegerArray; n: PtrInt): integer;
+// the sum of the n x advances of DX, every Stride integers (2 with ETO_PDY)
+function DXTextWidth(DX: PIntegerArray; n, Stride: PtrInt): integer;
 var
   i: PtrInt;
 begin
   result := 0;
   for i := 0 to n - 1 do
-    inc(result, DX^[i]);
+    inc(result, DX^[i * Stride]);
 end;
 
 procedure TPdfEnum.TextOut(var R: TEMRExtTextOut);
@@ -4192,11 +4791,13 @@ var
   cur: cardinal;
   ws, ss, xs, ys, ww, mw, w, h, hscale: single;
   a, acos, asin, fscaleX, fscaleY: single;
-  dx: PIntegerArray; // not handled during drawing yet
+  bx, by, dirx, diry: single; // the background box: corner, directions
+  dx: PIntegerArray; // the record's advances, nil when not used
   posi: TPoint;
   tmp: array of WideChar; // R.emrtext is not #0 terminated -> use tmp[]
-  hasdx, clipped, isopaque, inpath: boolean;
+  hasdx, clipped, isopaque, opaquerect, inpath: boolean;
   n: integer; // the WideChars of tmp, or the glyphs
+  stride: integer; // the integers per glyph in dx: 2 with ETO_PDY
   cp: cardinal;
   tmp2: array[0..1] of WideChar;
   clip: TPdfBox;
@@ -4308,7 +4909,25 @@ var
   end;
 
 begin
+  // characters outside the record: skipped, as a whole (dx is checked below)
+  if (R.emr.iType = EMR_EXTTEXTOUTA) and
+     (R.emrtext.fOptions and ETO_GLYPH_INDEX = 0) then
+    i := 1 // bytes
+  else
+    i := 2; // WideChars or glyph indices
+  if Int64(R.emrtext.offString) + Int64(R.emrtext.nChars) * i > R.emr.nSize then
+    exit;
   inpath := fPathRecording;
+  // ETO_OPAQUE fills its rectangle in the background colour, the brush aside
+  opaquerect := (R.emrtext.fOptions and ETO_OPAQUE <> 0) and
+                (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
+                (R.emrtext.rcl.Bottom > R.emrtext.rcl.Top);
+  if (R.emrtext.nChars = 0) and
+     opaquerect and
+     not inpath and
+     (fDC[fDCIndex].Font.BkColor <> clWhite) then
+    FillBoxColor(fCanvas.BoxExclI(TRect(R.emrtext.rcl)),
+      fDC[fDCIndex].Font.BkColor);
   if R.emrtext.nChars > 0 then
   begin
     if (R.emr.iType = EMR_EXTTEXTOUTA) and
@@ -4383,8 +5002,12 @@ begin
     end;
     // an A record has one dx per byte: they fit the WideChars of a single-byte
     // code page only
+    stride := 1;
+    if R.emrtext.fOptions and ETO_PDY <> 0 then
+      stride := 2; // x,y pairs
     hasdx := (R.emrtext.offDx > 0) and
-             (cardinal(n) = R.emrtext.nChars);
+             (cardinal(n) = R.emrtext.nChars) and
+             (R.emrtext.offDx + cardinal(n * stride) * 4 <= R.emr.nSize);
     {$ifdef USE_UNISCRIBE}
     if fCanvas.fDoc.UseUniScribe then
       hasdx := hasdx and (R.emrtext.fOptions and ETO_GLYPH_INDEX <> 0);
@@ -4392,9 +5015,19 @@ begin
     if hasdx then
     begin
       dx := pointer(PtrUInt(@R) + R.emrtext.offDx);
-      w := DXTextWidth(dx, n);
+      w := DXTextWidth(dx, n, stride);
       if w < trunc((R.rclBounds.Right - R.rclBounds.Left) / fCanvas.fFactorX) then
         dx := nil; // offDX=0 or within box
+      // the y advances are not drawn: one line, positioned as a whole
+      if (dx <> nil) and
+         (stride = 2) and
+         (po = tpExactTextCharacterPositining) then
+        for i := 0 to n - 1 do
+          if dx^[i * 2 + 1] <> 0 then
+          begin
+            po := tpSetTextJustification;
+            break;
+          end;
     end
     else
       dx := nil;
@@ -4409,8 +5042,10 @@ begin
     if mw <> 0 then
     begin
       for i := 0 to n - 1 do
-        if tmp[i] = ' ' then
-          inc(nspace);
+        if (tmp[i] = ' ') or
+           ((tmp[i] > #0) and
+            (tmp[i] < ' ')) then
+          inc(nspace); // a control character is written as a space
       if (po = tpSetTextJustification) and
          ((nspace = 0) or (({%H-}w - mw) < nspace)) then
         po := tpKerningFromAveragePosition;
@@ -4468,7 +5103,8 @@ begin
     // detect clipping
     if fCanvas.fUseMetaFileTextClipping <> tcNeverClip then
     begin
-      clipped := (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
+      clipped := (R.emrtext.fOptions and ETO_CLIPPED <> 0) and
+                 (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
                  (R.emrtext.rcl.Bottom > R.emrtext.rcl.Top);
       if clipped then
         clip := fCanvas.BoxExclI(TRect(R.emrtext.rcl)) // exclusive
@@ -4507,41 +5143,66 @@ begin
       end;
     end;
     isopaque := not inpath and
-               not fDC[fDCIndex].brush.null and
-               (fDC[fDCIndex].brush.Color <> clWhite) and
-               ((R.emrtext.fOptions and ETO_OPAQUE <> 0) or
-                ((fDC[fDCIndex].Font.BkMode = OPAQUE) and
+               (fDC[fDCIndex].Font.BkColor <> clWhite) and
+               (opaquerect or
+                (not fDC[fDCIndex].brush.null and
+                 (fDC[fDCIndex].Font.BkMode = OPAQUE) and
                  (fDC[fDCIndex].Font.BkColor = fDC[fDCIndex].brush.color)));
     if isopaque then
-      if clipped then
+      if opaquerect or
+         ((R.emrtext.fOptions and ETO_CLIPPED <> 0) and
+          (R.emrtext.rcl.Right > R.emrtext.rcl.Left) and
+          (R.emrtext.rcl.Bottom > R.emrtext.rcl.Top)) then
         backbox := fCanvas.BoxExclI(TRect(R.emrtext.rcl))
+      else if (fDC[fDCIndex].Font.spec.angle = 0) and
+              (fDC[fDCIndex].WorldTransform.eM12 = 0) and
+              (fDC[fDCIndex].WorldTransform.eM21 = 0) and
+              (sx > 0) and
+              (sy > 0) then
+      begin
+        // upright text: the cell where the default branch below draws it,
+        // from its aligned start, ascent above and descent below its
+        // baseline - in single precision, a fraction of a unit is not lost
+        dirx := 1;
+        if fCanvas.fViewSize.cx <= 0 then
+          dirx := -1;
+        diry := 1;
+        if fCanvas.fViewSize.cy <= 0 then
+          diry := -1;
+        bx := posi.X - dirx * w;
+        by := posi.Y - diry * (h + abs(fDC[fDCIndex].Font.spec.ascent));
+        backbox := NormalizedBox(PdfBox(fCanvas.S2X(bx), fCanvas.S2Y(by),
+          fCanvas.S2X(bx + dirx * ww) - fCanvas.S2X(bx),
+          fCanvas.S2Y(by + diry * (abs(fDC[fDCIndex].Font.spec.ascent) +
+            abs(fDC[fDCIndex].Font.spec.descent))) - fCanvas.S2Y(by)));
+      end
       else
-        // in single precision: a fraction of a logical unit is not lost
+        // a font angle, a world rotation or shear, one axis mirrored: at the
+        // reference point, as before
         backbox := NormalizedBox(PdfBox(fCanvas.S2X(posi.X),
           fCanvas.S2Y(posi.Y), fCanvas.S2X(posi.X + ww) -
           fCanvas.S2X(posi.X), fCanvas.S2Y(posi.Y +
           fDC[fDCIndex].Font.spec.height) - fCanvas.S2Y(posi.Y)));
     if clipped then
     begin
-      fCanvas.GSave;
-      fCanvas.NewPath;
+      fCanvas.GSave; // no 'n' after it: no path object is open (SelectClip)
+      fCanvas.EndPathArtifact;
       fCanvas.Rectangle({%H-}clip.Left, {%H-}clip.Top,
         {%H-}clip.Width, {%H-}clip.Height);
       fCanvas.ClosePath;
       fCanvas.Clip;
+      fCanvas.NewPath; // 'W n': the clip's path object ends here
       if isopaque then
       begin
-        FillBox(backbox);
+        FillBoxColor(backbox, fDC[fDCIndex].Font.BkColor);
         isopaque := false; //do not handle more
-      end
-      else
-        fCanvas.NewPath;
+      end;
     end;
     // draw background (if any)
     if isopaque then
       // don't handle BkMode, since global to the page, but only specific text
       // don't handle rotation here, since should not be used much
-      FillBox(backbox);
+      FillBoxColor(backbox, fDC[fDCIndex].Font.BkColor);
     // draw text
     if not inpath then // else the brush or the pen of the painting record
       FillColor := fDC[fDCIndex].Font.color;
@@ -4618,7 +5279,7 @@ begin
         fCanvas.ShowText(@tmp2, false);
         if integer(cur) = n - 1 then
           break;
-        xs := xs + dx^[cur];
+        xs := xs + dx^[integer(cur) * stride];
         fCanvas.EndText;
         fCanvas.BeginText;
         fCanvas.MoveTextPoint(fCanvas.S2X(xs), fCanvas.S2Y(ys));
@@ -4647,20 +5308,6 @@ begin
       tpKerningFromAveragePosition:
         if hscale <> 100 then
           fCanvas.SetHorizontalScaling(100); // reset horizontal scaling
-    end;
-    if not fCanvas.fNewPath then
-    begin
-      if clipped then
-        if not fDC[fDCIndex].ClipRgnNull then
-        begin
-          clip := GetClipRect;
-          fCanvas.GSave;
-          fCanvas.Rectangle(
-            clip.Left, clip.Top, clip.Width, clip.Height);
-          fCanvas.Clip;
-          fCanvas.GRestore;
-          fCanvas.NewPath;
-        end;
     end;
     if (fDC[fDCIndex].Font.align and TA_UPDATECP) = TA_UPDATECP then
     begin

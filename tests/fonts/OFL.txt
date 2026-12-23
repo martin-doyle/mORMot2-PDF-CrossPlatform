@@ -1,6 +1,8 @@
 mORMotTestSans-Regular.ttf, mORMotTestSymbol-Regular.ttf,
-mORMotTestSymbolLow-Regular.ttf and mORMotTestCollection.ttc, subsets of
-Noto Sans:
+mORMotTestSymbolLow-Regular.ttf, mORMotTestSymbolF2-Regular.ttf,
+mORMotTestSymbolUni-Regular.ttf, mORMotTestUnicodeOnly-Regular.ttf,
+mORMotTestFormat12-Regular.ttf, mORMotTestMono-Regular.ttf and
+mORMotTestCollection.ttc, subsets of Noto Sans:
 Copyright 2015 Google LLC. All Rights Reserved.
 (Copyright 2010, 2012-2020 Google Inc., 2015-2020 Google LLC)
 

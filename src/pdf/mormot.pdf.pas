@@ -341,9 +341,10 @@ type
     tpExactTextCharacterPositining);
 
   /// is used to define how TMetaFile text is clipped
-  // - by default, text will be clipped with the specified TEMRText.ptlReference
-  // - you could set tcClipExplicit to clip following the specified rclBounds
-  // - or tcAlwaysClip to use the current clipping region (if any)
+  // - by default, the text of a record with ETO_CLIPPED is clipped to its
+  // rectangle (TEMRText.rcl), other text is not clipped
+  // - you could set tcClipExplicit to clip other text to the record's rclBounds
+  // - or tcAlwaysClip to clip it to the current clipping region (if any)
   // - finally, tcNeverClip would disable whole text clipping process, which
   // has been reported to be preferred e.g. on Wine
   TPdfCanvasRenderMetaFileTextClipping = (
@@ -696,6 +697,8 @@ type
     constructor Create(aLevel: TPdfEncryptionLevel;
       aPermissions: TPdfEncryptionPermissions;
       const aUserPassword, aOwnerPassword: string); virtual;
+    /// erase the file key
+    destructor Destroy; override;
     /// prepare a specific document to be encrypted
     // - internally used by TPdfDocument.NewDoc method
     procedure AttachDocument(aDoc: TPdfDocument); virtual;
@@ -711,6 +714,7 @@ type
     // characters only; elAES_256 takes any text as UTF-8, but without the
     // SASLprep preparation of ISO 32000-2: beyond ASCII, give a password
     // already prepared by SASLprep (RFC 4013) for readers that apply it
+    // - a password with an unpaired UTF-16 surrogate raises EPdfInvalidOperation
     // - aUserPassword will be asked at file opening: to be set to '' for not
     // blocking display, but optional permission
     // - aOwnerPassword shall not be '', and will be used internally to cypher
@@ -719,11 +723,11 @@ type
     // PDF_PERMISSION_NOMODIF / PDF_PERSMISSION_NOPRINT / PDF_PERMISSION_NOCOPY /
     // PDF_PERMISSION_NOCOPYNORPRINT set of options
     // - typical use may be:
-    // ! Doc := TPdfDocument.Create(false,0,false,
+    // ! Doc := TPdfDocument.Create(false,0,pdfaNone,
     // !   TPdfEncryption.New(elRC4_40,'','toto',PDF_PERMISSION_NOMODIF));
-    // ! Doc := TPdfDocument.Create(false,0,false,
+    // ! Doc := TPdfDocument.Create(false,0,pdfaNone,
     // !   TPdfEncryption.New(elAES_128,'','toto',PDF_PERMISSION_NOCOPYNORPRINT));
-    // ! Doc := TPdfDocument.Create(false,0,false,
+    // ! Doc := TPdfDocument.Create(false,0,pdfaNone,
     // !   TPdfEncryption.New(elAES_256,'user','owner',PDF_PERMISSION_NOMODIF));
     class function New(aLevel: TPdfEncryptionLevel;
       const aUserPassword, aOwnerPassword: string;
@@ -745,6 +749,8 @@ type
     fLastRC4Key: TRC4;
     procedure EncodeBuffer(const BufIn; var BufOut; Count: cardinal); override;
   public
+    /// erase the key schedule of the last object, then the file key
+    destructor Destroy; override;
     /// prepare a specific document to be encrypted
     // - will compute the internal keys
     procedure AttachDocument(aDoc: TPdfDocument); override;
@@ -752,7 +758,8 @@ type
 
   /// handle PDF security with AES-128-CBC (PDF 1.6, Standard Security Handler R=4)
   // - uses the same MD5-based key derivation as elRC4_128, but AES-128-CBC cipher
-  // - output size is 16 (IV) + ceil(input/16)*16 bytes - use GetEncryptedSize()
+  // - output size is 16 (IV) + (input div 16 + 1)*16 bytes, 32 for an
+  // empty input - use GetEncryptedSize()
   TPdfEncryptionAES128 = class(TPdfEncryption)
   protected
     fUserPass, fOwnerPass: TPdfBuffer32;
@@ -792,7 +799,8 @@ type
   protected
     fB, fBEnd, fBEnd4: PAnsiChar;
     fDestStream: TStream;
-    fDestStreamPosition: integer;
+    // Int64: a stream may begin, or grow, past 2 GiB - Position raises then
+    fDestStreamPosition: Int64;
     fAddGlyphFont: (fNone, fMain, fFallBack);
     // the glyph string is a TJ array: word spacing as adjustments
     fAddGlyphTJ: boolean;
@@ -932,6 +940,8 @@ type
     /// return the current position
     // - add the current internal buffer stream position to the destination
     // stream position
+    // - raise EPdfInvalidOperation past 2 GiB: the offsets of the xref and
+    // startxref are 32-bit, they would wrap to zero or negative values
     function Position: integer;
       {$ifdef HASINLINE}inline;{$endif}
     /// get the data written to the Writer as a PdfString
@@ -1060,9 +1070,8 @@ type
   /// a PDF object, storing a textual value
   // - the value is specified as an UTF-8 encoded string
   // - this object is stored as '(escapedValue)'
-  // - in case characters with ANSI code higher than 8 Bits, conversion is made
-  // into UTF-16 before writing, and '<FEFFHexUnicodeEncodedValue>'  with an
-  // initial BOM_UTF16LE
+  // - a character beyond Latin-1, U+00A0 or U+00AD (which PDFDocEncoding
+  // reads otherwise) makes it UTF-16BE: '<FEFFHexUnicodeEncodedValue>'
   TPdfTextUtf8 = class(TPdfObject)
   protected
     fValue: RawUtf8;
@@ -1079,8 +1088,8 @@ type
   /// a PDF object, storing a textual value
   // - the value is specified as a RTL string
   // - this object is stored as '(escapedValue)'
-  // - in case characters with ANSI code higher than 8 Bits, conversion is made
-  // into Unicode before writing, and '<FEFFHexUnicodeEncodedValue>'
+  // - written as TPdfTextUtf8: '<FEFFHexUnicodeEncodedValue>' beyond Latin-1
+  // and for U+00A0 or U+00AD
   TPdfTextString = class(TPdfTextUtf8)
   protected
     function GetValue: string;
@@ -1134,6 +1143,8 @@ type
       {$ifdef HASINLINE}inline;{$endif}
     procedure InternalWriteTo(W: TPdfWrite); override;
     function SpaceNotNeeded: boolean; override;
+    // AddItem without its search for AItem: for an item known to be new
+    function AddNew(AItem: TPdfObject): integer;
   public
     /// create an array of PDF objects
     constructor Create(AObjectMgr: TPdfObjectMgr); reintroduce; overload;
@@ -1536,6 +1547,9 @@ type
     fCompressionMethod: TPdfCompressionMethod;
     fCharSet: integer;
     fCodePage: cardinal;
+    // CP_UTF8, the default on POSIX, has ANSI_CHARSET (CodePageToCharSet),
+    // but its PdfString holds no WinAnsi codes
+    fPdfStringUtf8: boolean;
     fEngine: TSynAnsiConvert;
     fTrueTypeFonts: TRawUtf8DynArray;
     fTrueTypeFontLastName: RawUtf8;
@@ -1582,6 +1596,8 @@ type
     fStructStack: TSynList;
     fPdfAMetadaExtension: RawUtf8;
     fSaveToStreamWriter: TPdfWrite;
+    // a save has begun to write: the objects carry its offsets until NewDoc
+    fSaveStarted: boolean;
     {$ifdef USE_PDFSECURITY}
     fEncryption: TPdfEncryption;
     fEncryptionObject: TPdfDictionary;
@@ -1608,15 +1624,22 @@ type
     procedure SetDefaultPageWidth(Value: cardinal);
     procedure SetScreenLogPixels(Value: integer);
     procedure SetUseOptionalContent(Value: boolean);
+    procedure SetUseOutlines(Value: boolean);
     procedure SetPdfA(Value: TPdfALevel);
+    procedure SetDefaultLanguage(const Value: RawUtf8);
     function GetDefaultPageLandscape: boolean;
     procedure SetDefaultPageLandscape(Value: boolean);
     procedure SetFontFallBackName(const Value: string);
     function GetFontFallBackName: string;
+    // true if Text is drawn from the characters its UTF-8 encodes: other
+    // bytes stay WinAnsi codes, which callers on POSIX may pass
+    function PdfStringIsUtf8(const Text: PdfString): boolean;
   protected
     /// can be useful in descendant objects in other units
     fTPdfPageClass: TPdfPageClass;
     procedure RaiseInvalidOperation;
+    procedure CheckStructClosed;
+    procedure CheckNotSaved;
     procedure CreateInfo;
     /// get the PostScript Name of a TrueType Font
     // - use the Naming Table ('name') of the TTF content if not 7 bit ascii
@@ -1658,6 +1681,10 @@ type
     procedure CheckFontProgram(aFont: TPdfFontTrueType);
     /// true if the TrueType font of index aFontIndex is to be embedded
     function FontEmbedded(aFontIndex: integer): boolean;
+    /// true if EmbeddedTtfIgnore names the TrueType font of index aFontIndex
+    function FontIgnored(aFontIndex: integer): boolean;
+    /// 'PDF/A' or 'PDF/UA' if the document may not draw .notdef, else ''
+    function NotdefRefusedBy: RawUtf8;
     /// the version written to the header by SaveToStreamDirectBegin
     property HeaderFileFormat: TPdfFileFormat
       read fHeaderFileFormat;
@@ -1683,6 +1710,8 @@ type
     // page creates this stream on its first AddPage, i.e. after
     // SaveToStreamDirectBegin
     procedure WriteTaggedMetadata;
+    /// raise if a PDF/A Level is set beside an encryption, ISO 19005 forbids it
+    procedure CheckPdfAEncryption(Level: TPdfALevel);
     /// release the current document content
     procedure FreeDoc;
   public
@@ -1725,15 +1754,18 @@ type
     procedure SaveToStream(AStream: TStream; ForceModDate: TDateTime = 0); virtual;
     /// prepare to save the PDF file content into a specified Stream
     // - is called by SaveToStream() method
-    // - you can then append other individual pages with SaveToStreamCurrentPage
-    // to avoid most resource usage (e.g. for report creation)
+    // - you can then append other individual pages with
+    // SaveToStreamDirectPageFlush to avoid most resource usage (e.g. for
+    // report creation)
     // - shall be finished by a SaveToStreamDirectEnd call
+    // - a document is saved once: a second save raises EPdfInvalidOperation
+    // until NewDoc starts another one
     procedure SaveToStreamDirectBegin(AStream: TStream; ForceModDate: TDateTime = 0);
     /// save the current page content to the PDF file
     // - shall be made one or several times after a SaveToStreamDirectBegin() call
     // and before a final SaveToStreamDirectEnd call
-    // - see TPdfDocumentGdi.SaveToStream() in this unit, and
-    // TGDIPages.ExportPDFStream() in mORMotReport.pas for real use cases
+    // - see TPdfDocumentGdi.SaveToStream() in mormot.pdf.canvas, and
+    // TGDIPages.ExportPdfStream() in mormot.pdf.report for real use cases
     // - you can set FlushCurrentPageNow=true to force the current page to be
     // part of the flushed content
     procedure SaveToStreamDirectPageFlush(FlushCurrentPageNow: boolean = false); virtual;
@@ -1743,7 +1775,11 @@ type
     procedure SaveToStreamDirectEnd;
     /// save the PDF file content into a specified file
     // - return false on any writing error (e.g. if the file is opened in the
-    // Acrobar Reader)
+    // Acrobat Reader)
+    // - raise the ESynException of SaveToStream (e.g. EPdfInvalidOperation for
+    // a struct element left open, or for a document saved before)
+    // - the file it began is deleted whenever it fails, raising or returning
+    // false
     function SaveToFile(const aFileName: TFileName): boolean;
 
     /// convert a UTF-8 text into a PdfString of this document CodePage
@@ -1779,8 +1815,13 @@ type
     /// create an Outline entry at a specified position of the current page
     // - the outline tree is created from the specified numerical level (0=root),
     // just after the item added via the previous CreateOutline call
-    // - the title is a RTL string, to handle fully Unicode support
+    // - the title is a RTL string: on Delphi 7 an ANSI string, so
+    // CreateOutlineUtf8 is the call for any character
     function CreateOutline(const Title: string; Level: integer;
+      TopPosition: single): TPdfOutlineEntry;
+    /// create an Outline entry from an UTF-8 title
+    // - as CreateOutline, without a conversion through the RTL string
+    function CreateOutlineUtf8(const Title: RawUtf8; Level: integer;
       TopPosition: single): TPdfOutlineEntry;
     /// create a Destination
     // - the current PDF Canvas page is associated with this destination object
@@ -1835,8 +1876,16 @@ type
     // - Title is typically the file name (without any path)
     // - Description is a human readable description of the file content
     // - MimeType could be '' so it would be guessed from Title and Buffer
+    // - CreationDate and ModDate are UTC: /Params writes them with 'Z'
+    // - the texts are RTL strings: on Delphi 7 ANSI strings, so
+    // CreateFileAttachmentFromUtf8 is the call for any character
     function CreateFileAttachmentFrom(const Buffer: RawByteString;
       const Title, Description, MimeType: string; CreationDate, ModDate: TDateTime;
+      Stream: TStream = nil; Relationship: TPdfAFRelationship = afrAlternative): TPdfDictionary;
+    /// create an attached file from a buffer and/or a TStream, with UTF-8 texts
+    // - as CreateFileAttachmentFrom, without a conversion through the RTL string
+    function CreateFileAttachmentFromUtf8(const Buffer: RawByteString;
+      const Title, Description, MimeType: RawUtf8; CreationDate, ModDate: TDateTime;
       Stream: TStream = nil; Relationship: TPdfAFRelationship = afrAlternative): TPdfDictionary;
     /// retrieve the current PDF Canvas, associated to the current page
     property Canvas: TPdfCanvas
@@ -1873,10 +1922,16 @@ type
       read fCompressionMethod write fCompressionMethod;
     /// if set to true, the used true Type fonts will be embedded to the PDF content
     // - not set by default, to save disk space and produce tiny PDF
+    // - a font whose Type0 font was selected on a page (text beyond WinAnsi,
+    // or any text of a CFF face) is embedded anyway: Identity-H needs the
+    // program
     property EmbeddedTtf: boolean
       read fEmbeddedTtf write fEmbeddedTtf;
     /// you can add some font names to this list, if you want these fonts
-    // NEVER to be embedded to the PDF file, even if the EmbeddedTtf property is set
+    // not to be embedded to the PDF file, even if the EmbeddedTtf property is set
+    // - ignored for PDF/A and Tagged documents, which embed every font
+    // - also excludes the program a used Type0 font asks for, so its
+    // Identity-H text is not conforming
     // - if you want to ignore all standard windows fonts, use:
     // !   EmbeddedTtfIgnore.Text := MSWINDOWS_DEFAULT_FONTS;
     property EmbeddedTtfIgnore: TRawUtf8List
@@ -1888,9 +1943,10 @@ type
     property EmbeddedWholeTtf: boolean
       read fEmbeddedWholeTtf write fEmbeddedWholeTtf;
     /// used to define if the PDF document will use outlines
-    // - must be set to true before any use of the OutlineRoot property
+    // - must be set to true before any use of the OutlineRoot property, here
+    // or as AUseOutlines of the constructor
     property UseOutlines: boolean
-      read fUseOutlines write fUseOutlines;
+      read fUseOutlines write SetUseOutlines;
     /// used to define if the PDF document will use optional content (layers)
     // - will also force PDF 1.5 as minimal file format
     // - must be set to true before calling NewDoc
@@ -1915,6 +1971,8 @@ type
     // some other unicode characters, don't enable this property: all non WinAnsi
     // glyphs would be replaced by a '?' sign
     // - default value is false (i.e. not embedded standard font)
+    // - stays false under PDF/A and Tagged, set before or after them: both
+    // forbid the unembedded base-14 faces
     property StandardFontsReplace: boolean
       read fStandardFontsReplace write SetStandardFontsReplace;
     /// set if the PDF engine must shape the text with the platform's shaper:
@@ -1936,9 +1994,9 @@ type
     // generation if you use any TPdfDocumentGdi.VclCanvas text output with
     // such scripting (since the PDF rendering is done once just before the
     // saving, e.g. before SaveToFile() or SaveToStream() methods calls)
-    // - the PDF engine don't handle Font Fallback yet: the font you use
-    // must contain ALL glyphs necessary for the supplied unicode text - squares
-    // or blanks will be drawn for any missing glyph/character
+    // - glyphs missing from the font are drawn from FontFallBackName while
+    // UseFontFallBack is true, also for shaped runs; without it they come out
+    // as .notdef - PDF/A and Tagged documents raise EPdfInvalidOperation instead
     property UseUniscribe: boolean
       read fUseUniscribe write fUseUniscribe;
     /// used to define if the PDF document will handle "font fallback" for
@@ -2037,16 +2095,18 @@ type
       read fFileFormat write SetFileFormat;
     /// enable Tagged PDF (ISO 32000-1 14) accessibility structure tags
     // - adds /MarkInfo, /Lang and /StructTreeRoot to the document catalog
-    // - must be set before the first AddPage call
+    // - must be set before the first AddPage call: a change raises later
     // - raises EPdfInvalidOperation when the encryption does not allow
-    // epContentExtraction: PDF/UA-1 7.16 needs /P bit 10
+    // epContentExtraction: PDF/UA-1 7.16 needs /P bit 10 - epContentCopy with
+    // elRC4_40, whose revision 2 has no bit 10
     // - H1..H6 headings and paragraph text are wrapped in BDC/EMC operators
     property Tagged: boolean
       read fTagged write SetTagged;
     /// BCP-47 language tag written to the /Lang catalog entry when Tagged=true
-    // - default 'en'; set before the first AddPage call
+    // - default 'en'; may be changed after the first AddPage: the catalog,
+    // written at the end, takes the last value
     property DefaultLanguage: RawUtf8
-      read fDefaultLanguage write fDefaultLanguage;
+      read fDefaultLanguage write SetDefaultLanguage;
   end;
 
   /// a PDF page
@@ -2075,6 +2135,11 @@ type
     function GetPageHeight: integer;
     function GetResources(const AName: PdfString): TPdfDictionary;
       {$ifdef HASINLINE}inline;{$endif}
+    function CharWidthAt(const Text: PdfString; var Index: integer;
+      Utf8: boolean; out Glyphs: integer): integer;
+    procedure AddCharWidth(const Text: PdfString; var Index: integer;
+      Utf8: boolean; var Units: Int64; var Chars: integer);
+    function SpacedWidth(Units: Int64; Chars, Spaces: integer): double;
   public
     /// create the page with its internal VCL/LCL Canvas
     constructor Create(ADoc: TPdfDocument); reintroduce; virtual;
@@ -2083,8 +2148,9 @@ type
     function TextWidth(const Text: PdfString): single;
     /// calculate the number of chars which can be displayed in the specified
     // width, according to current attributes
-    // - this function is compatible with MBCS strings, and returns
-    // the index in Text, not the glyphs index
+    // - this function is compatible with MBCS strings, and returns the
+    // byte count of the characters that fit, not their glyph count:
+    // copy(Text, 1, result) is the text that fits
     function MeasureText(const Text: PdfString; Width: single): integer;
   public
     /// retrieve or set the word Space attribute, in PDF coordinates of 1/72 inch
@@ -2123,9 +2189,11 @@ type
   end;
 
   /// the text state of a page TPdfCanvas.GSave keeps, as q saves it
+  // - with the line width, which widens a Figure's /BBox
   TPdfTextStateSaved = record
     Font: TPdfFont;
     FontSize, WordSpace, CharSpace, HorizontalScaling, Leading: single;
+    LineWidth: single;
     FontReselect: boolean;
   end;
   TPdfTextStateSavedDynArray = array of TPdfTextStateSaved;
@@ -2161,6 +2229,8 @@ type
     fNewPath: boolean;
     /// true between BeginArtifact and EndArtifact
     fArtifactOpen: boolean;
+    /// number of BeginMarkedContent (layers) not ended yet
+    fMarkedContentDepth: integer;
     /// true while a path object is wrapped in /Artifact BMC by
     // BeginPathArtifact, until its painting operator
     fPathArtifact: boolean;
@@ -2168,6 +2238,8 @@ type
     fLineWidth: single;
     /// number of open GSave (q) on the current page
     fGStateDepth: integer;
+    /// number of GRestore (Q) written so far
+    fGStateRestores: cardinal;
     // the text state of the page at each fGStateDepth: Q restores Tf and Tw,
     // which the page caches - SetPdfFont skips a Tf by it, and the TJ
     // adjustments of Type0 text are computed from it
@@ -2204,6 +2276,14 @@ type
     // closes the sequence of BeginPathArtifact - called by the operators
     // which end a path object, i.e. painting and 'n'
     procedure EndPathArtifact;
+    // raise if a struct region, an artifact or a layer is open: its BDC/BMC
+    // and EMC would land in two content streams
+    procedure CheckNoOpenContent;
+    // raise on a form canvas: its MCIDs would be filed under a page
+    procedure CheckStructOnPage;
+    // raise under PDF/A: its only output intent is RGB (ISO 19005-1 6.2.3.3,
+    // -2/-3 6.2.4.3)
+    procedure CheckCmykAllowed;
     // extend the /BBox of every Figure open on the struct stack
     procedure ExtendFigure(x1, y1, x2, y2: single);
     // extend it by one path point, widened by half the line width
@@ -2233,6 +2313,7 @@ type
     // exclusive GDI box (FillRect = EMR_BITBLT PATCOPY)
     function BoxExclI(Box: TRect): TPdfBox;
     procedure DrawXObjectPrepare(const AXObjectName: PdfString);
+    procedure XObjectTextStateDefault;
     // wrappers about offset calculation
     function ViewOffsetX(X: single): single;
     function ViewOffsetY(Y: single): single;
@@ -2418,6 +2499,8 @@ type
     /// Set the horizontal scaling to (scale/100)
     // - hScaling is a number specifying the percentage of the normal width
     // - Default value is 100 (e.g. normal width)
+    // - not clamped: TPdfPage.HorizontalScaling clamps to 10..300, this
+    // method writes and measures the value it is given
     procedure SetHorizontalScaling(hScaling: single);              {  Tz  }
     /// Set the text leading, Tl, to the specified leading value
     // - leading which is a number expressed in unscaled text space units;
@@ -2448,7 +2531,7 @@ type
     // useful for drawing superscripts or subscripts. The default location of
     // the baseline can be restored by setting the text rise to 0.
     // - Default value is 0
-    procedure SetTextRise(rise: word);                           {  Ts  }
+    procedure SetTextRise(rise: single);                         {  Ts  }
     /// Begin a text object
     // - Text objects cannot be nested
     procedure BeginText;                   {  BT  }
@@ -2502,20 +2585,28 @@ type
     procedure SetRGBStrokeColor(Value: TPdfColor);               {  RG  }
     /// Set the color space to a CMYK percent value
     // - this method set the color to use for nonstroking operations
+    // - raises EPdfInvalidOperation under PDF/A, whose output intent is RGB
     procedure SetCMYKFillColor(C, M, Y, K: integer);                 {  k  }
     /// Set the color space to a CMYK value
     // - this method set the color to use for stroking operations
+    // - raises EPdfInvalidOperation under PDF/A, whose output intent is RGB
     procedure SetCMYKStrokeColor(C, M, Y, K: integer);               {  K  }
     /// Set the fill (non-stroking) opacity via an ExtGState graphics state
     // - Value is clamped to [0..1]: 0=fully transparent, 1=fully opaque
     // - emits a named ExtGState entry (/ca operator) into page resources
+    // - raises FileFormat to pdf14 at least
     procedure SetFillAlpha(Value: single);
     /// Set the stroke opacity via an ExtGState graphics state
     // - Value is clamped to [0..1]: 0=fully transparent, 1=fully opaque
     // - emits a named ExtGState entry (/CA operator) into page resources
+    // - raises FileFormat to pdf14 at least
     procedure SetStrokeAlpha(Value: single);
 
     /// assign the canvas to the specified page
+    // - raises EPdfInvalidOperation while a struct region, a BeginArtifact or
+    // a layer is open on the current page (TPdfDocument.AddPage too): close
+    // or suspend it first - a struct container (Table, L...) may stay open,
+    // and a path's automatic artifact is closed here
     procedure SetPage(APage: TPdfPage); virtual;
     /// set the current font for the PDF Canvas
     procedure SetPdfFont(AFont: TPdfFont; ASize: single);
@@ -2553,9 +2644,12 @@ type
     procedure MultilineTextRect(ARect: TPdfRect; const Text: PdfString;
       WordWrap: boolean);
     /// draw the specified object (typicaly an image) with stretching
+    // - a form is drawn with the default Tc, Tw, Tz and TL, which its own
+    // canvas assumed, whatever this canvas has set (Ts and Tr: inherited)
     procedure DrawXObject(X, Y, AWidth, AHeight: single;
       const AXObjectName: PdfString);
     /// draw the specified object (typicaly an image) with stretching and clipping
+    // - a form is drawn with the default Tc, Tw, Tz and TL, as by DrawXObject
     procedure DrawXObjectEx(X, Y, AWidth, AHeight: single;
       ClipX, ClipY, ClipWidth, ClipHeight: single; const AXObjectName: PdfString);
     /// draw an ellipse
@@ -2563,6 +2657,9 @@ type
     procedure Ellipse(x, y, width, height: single);
     /// draw a rounded rectangle
     // - use Bezier curves internaly to draw the rounded rectangle
+    // - cx/cy are the corner's full width and height, signed as x2 - x1 and
+    // y2 - y1; one larger than the box is clamped to it, so the shape stays
+    // inside the box
     procedure RoundRect(x1, y1, x2, y2, cx, cy: single);
     /// calculate width of specified text according to current Canvas attributes
     // - works with MBCS strings
@@ -2573,10 +2670,9 @@ type
     function UnicodeTextWidth(PW: PWideChar): single;
     /// calculate the number of chars which can be displayed in the specified
     // width, according to current attributes
-    // - this function is compatible with MBCS strings, and returns
-    // the index in Text, not the glyphs index
-    // - note: this method only work with embedded fonts by now, not true type
-    // fonts (because text width measuring is not yet implemented for them)
+    // - this function is compatible with MBCS strings, and returns the
+    // byte count of the characters that fit, not their glyph count:
+    // copy(Text, 1, result) is the text that fits
     function MeasureText(const Text: PdfString; AWidth: single): integer;
     /// get the index of the next word in the supplied text
     // - this function is compatible with MBCS strings, and returns
@@ -2597,6 +2693,8 @@ type
     // - auto-increments the per-page MCID counter and registers the struct element
     // - must be paired with EndStructContent
     // - AAltText is written to the properties dict as /Alt for Figure elements
+    // - raises EPdfInvalidOperation on the canvas of a form XObject (so do
+    // BeginStructGroup, ContinueStructContent and ResumeStructContent)
     procedure BeginStructContent(ARole: TPdfStructRole;
       const AAltText: RawUtf8 = '');
     /// open a Tagged PDF struct element without any marked-content region
@@ -2647,6 +2745,14 @@ type
     /// retrieve the associated PDF document instance which created this Canvas
     property Doc: TPdfDocument
       read GetDoc;
+    /// number of GSave (q) open on the current page, 0 at its start
+    property GStateDepth: integer
+      read fGStateDepth;
+    /// number of GRestore (Q) written, on any page
+    // - a cache of graphics state above this canvas, written at a GStateDepth
+    // above 0, may be stale once this changes: a Q may have undone it
+    property GStateRestores: cardinal
+      read fGStateRestores;
     /// if text must be rendered from right to left (RTL paragraph direction)
     // - only the direction: it takes effect while TPdfDocument.UseUniscribe
     // switches shaping on, with Uniscribe (Windows) and HarfBuzz (Unix/macOS)
@@ -2697,6 +2803,8 @@ type
     property Author: string
       read GetAuthor write SetAuthor;
     /// the PDF document Creation Date
+    // - in UTC, as written in /Info and XMP with the 'Z' of UT: by default
+    // NowUtc at TPdfDocument.Create or NewDoc
     property CreationDate: TDateTime
       read GetCreationDate write SetCreationDate;
     /// the Software or Library name which created this PDF document
@@ -2706,6 +2814,8 @@ type
     property Keywords: string
       read GetKeywords write SetKeywords;
     /// the PDF document modification date
+    // - in UTC, as CreationDate: by default NowUtc at the save, unless the
+    // ForceModDate of SaveToStream or SaveToStreamDirectBegin gives it
     property ModDate: TDateTime
       read GetModDate write SetModDate;
     /// the PDF document subject
@@ -2971,12 +3081,20 @@ type
     glyphIndexArray: PWordArray;
     /// true if the cmap read is the (3,0) one of a symbol font
     Symbol: boolean;
+    /// true if the face has a (3,0) cmap, read or not
+    SymbolCmap: boolean;
     /// the BMP part of a format 12 cmap, read when the face has no format 4
     Groups: TCmapGroups;
     /// true if the face has no (3,1) and no (3,0) cmap: a simple TrueType
     // font cannot reach its glyphs (ISO 32000-1 9.6.6.4)
     NoSimpleCmap: boolean;
+    /// the glyphs of the face: a cmap entry at or past it is no glyph
+    // - maxp.numGlyphs, fewer for a CID-keyed CFF with fewer charstrings;
+    // 0 if unknown (CreateCmap of a face without maxp): no bound
+    NumGlyphs: integer;
   protected
+    // the glyph of aCode in the cmap read, not bound by NumGlyphs
+    function CmapGlyph(aCode: cardinal): integer;
     // read the cmap of aFace: true with fmt4 and its arrays set, or Groups
     function LoadCmap(const aFace: IFontFace): boolean;
     // read the format 12 cmap of aFace into Groups: (3,10), (0,4), another (0,x)
@@ -2993,6 +3111,9 @@ type
     constructor CreateCmap(const aFace: IFontFace);
     /// the glyph a code point has in the cmap read, 0 if none
     function GlyphOf(aCode: cardinal): integer;
+    /// lower NumGlyphs to the charstrings of a CID-keyed CFF face: GlyphCode
+    // writes a glyph past them as CID 0
+    procedure BoundByCff(const Info: TPdfCffInfo);
     /// true if a cmap was read: format 4 or the BMP part of format 12
     function HasCmap: boolean;
   end;
@@ -3033,6 +3154,9 @@ type
     // collided with each other and with real characters
     fShapedGlyph: TSortedWordArray;
     fShapedWidth: TWordDynArray;
+    // the code points of fUsedWideChar[] drawn, on the WinAnsi font - the
+    // others were only measured, and give way in /ToUnicode (PdfUsedCodes)
+    fDrawnCode: TSortedIntegerArray;
     // shared with the Unicode instance, released by reference counting
     fFace: IFontFace;
     fFixedWidth: boolean;
@@ -3051,6 +3175,8 @@ type
     // the WinAnsi font of a CID-keyed or an embedded CFF face (Type0Only):
     // its dictionary is not in the file
     fInternal: boolean;
+    // set on the WinAnsi font once its Type0 font was selected on a page
+    fType0Used: boolean;
     // the WinAnsi characters the face does not map, read on first use by
     // WinAnsiMissing
     fWinAnsiMissing: set of AnsiChar;
@@ -3079,6 +3205,8 @@ type
     procedure PrepareForSaving;
     // true if this font file is to be embedded into the PDF
     function IsEmbedded: boolean;
+    // raise if the embedding was switched off after the text was drawn
+    procedure CheckEmbeddingKept;
     // true for a symbol font, whose glyphs are reached through the (3,0) cmap
     function IsSymbolic: boolean;
     // the whole face as returned by the platform backend
@@ -3089,6 +3217,8 @@ type
     function GetSubset: PPdfFontSubset;
     // low level add glyph (returns the real glyph index found, aGlyph if none)
     function GetAndMarkGlyphAsUsed(aGlyph: word): word;
+    // mark the registered code points of aGlyph as drawn (fDrawnCode)
+    procedure MarkGlyphDrawn(aGlyph: word);
     // register a glyph without a code point, see fShapedGlyph
     procedure AddShapedGlyph(aGlyph: word; aWidth: integer);
     // the glyphs used by this WinAnsi font, as /W and /ToUnicode list them
@@ -3101,14 +3231,16 @@ type
     procedure GetAndMarkGlyphAsUsedWithWidth(aGlyph: word; aWidth: integer);
     // the advance width of aGlyph in PDF units, straight from the font's
     // 'hmtx' table - the value /W has to carry per ISO 14289-1 7.21.5
-    // - returns 0 when the tables cannot be read, so the caller can fall back
+    // - returns -1 when the tables cannot be read, so the caller can fall
+    // back: 0 is a genuine advance (a mark)
     function GlyphHmtxWidth(aGlyph: word): integer;
     // mark some Unicode code point as used, as FindOrAddUsedWideChar
     // - protected until R-32 step 2: /ToUnicode writes code points up to
     // U+FFFF only (AddHex4), so a caller must not pass one beyond the BMP
     function FindOrAddUsedCodePoint(aCode: cardinal): integer;
     // the width registered for aGlyph, i.e. the one that will reach /W
-    // - returns 0 if the glyph is not registered on this font instance
+    // - returns -1 if the glyph is not registered on this font instance: 0
+    // is a width (a mark's)
     function UsedWideGlyphWidth(aGlyph: word): integer;
     // the CFF kind of the face, its table read once by the WinAnsi font
     function GetCff: TPdfCffKind;
@@ -3212,9 +3344,13 @@ type
     property Page: TPdfPage
       read fPage;
     /// retrieve the left coordinate of the location of the display window
+    // - a negative value is written as null for dtXYZ, dtFitV and dtFitBV:
+    // the viewer keeps its current left coordinate (ISO 32000-1 12.3.2.2)
     property Left: integer index 0
       read GetElement write SetElement;
     /// retrieve the top coordinate of the location of the display window
+    // - a negative value is written as null for dtXYZ, dtFitH and dtFitBH:
+    // the viewer keeps its current top coordinate (ISO 32000-1 12.3.2.2)
     property Top: integer index 1
       read GetElement write SetElement;
     /// retrieve the righ tcoordinate of the location of the display window
@@ -3250,12 +3386,13 @@ type
     fLast: TPdfOutlineEntry;
     fDest: TPdfDestination;
     fDoc: TPdfDocument;
-    fTitle: string;
+    fTitle: RawUtf8;
     fOpened: boolean;
-    fCount: integer;
     fReference: TObject;
     fLevel: integer;
   protected
+    function GetTitle: string;
+    procedure SetTitle(const Value: string);
     procedure Save; virtual;
   public
     /// create the Outline entry instance
@@ -3289,9 +3426,12 @@ type
     /// the associated destination
     property Dest: TPdfDestination
       read fDest write fDest;
-    /// the associated title
-    // - is a RTL string, so is Unicode ready
+    /// the associated title, as a RTL string
+    // - on Delphi 7 an ANSI string: TitleUtf8 keeps every character
     property Title: string
+      read GetTitle write SetTitle;
+    /// the associated title, as UTF-8
+    property TitleUtf8: RawUtf8
       read fTitle write fTitle;
     /// if the outline must be opened
     property Opened: boolean
@@ -3330,9 +3470,9 @@ type
     constructor CreatePixels(aDoc: TPdfDocument; const aPixels: TPdfImagePixels;
       DontAddToFXref: boolean);
     /// create the image from JPEG content, written as it is
-    // - the image is declared /DeviceRGB: for a grayscale JPEG, use
-    // CreateJpegDirect, which reads the color space from the data
-    // - raises EPdfInvalidValue for no data or no size
+    // - the color space comes from the data: /DeviceGray for one component,
+    // /DeviceRGB otherwise; /Width and /Height are aWidth and aHeight
+    // - raises EPdfInvalidValue for no data, no size or a CMYK JPEG
     constructor CreateJpeg(aDoc: TPdfDocument; aJpeg: pointer; aJpegLen: PtrInt;
       aWidth, aHeight: integer; DontAddToFXref: boolean);
     /// create an image from a supplied JPEG file name
@@ -4404,13 +4544,33 @@ begin
   Value := AValue;
 end;
 
+// true if a text string can be written as a literal of WinAnsi bytes: those
+// mean the same in PDFDocEncoding (ISO 32000-1 D.2), but for A0, the euro
+// sign there, and AD, undefined - U+00A0 and U+00AD need UTF-16
+function PdfDocLiteral(Utf8: PUtf8Char): boolean;
+begin
+  result := false;
+  if not IsWinAnsiU8Bit(Utf8) then
+    exit;
+  if Utf8 <> nil then
+    while Utf8^ <> #0 do
+    begin
+      if (ord(Utf8^) = $c2) and
+         ((ord(Utf8[1]) = $a0) or
+          (ord(Utf8[1]) = $ad)) then
+        exit;
+      inc(Utf8);
+    end;
+  result := true;
+end;
+
 procedure TPdfTextUtf8.InternalWriteTo(W: TPdfWrite);
 var
   utf16: RawByteString;
 begin
   // if the value has multibyte character, convert the value to hex unicode.
   // otherwise, escape characters
-  if IsWinAnsiU8Bit(pointer(fValue)) then
+  if PdfDocLiteral(pointer(fValue)) then
     W.Add('(').AddEscapeContent(Utf8ToWinAnsi(fValue)).Add(')')
   else
   begin
@@ -4598,8 +4758,12 @@ end;
 function TPdfArray.AddItem(AItem: TPdfObject): integer;
 begin
   result := fArray.IndexOf(AItem);
-  if result >= 0 then
-    exit; // if AItem already exists, do nothing
+  if result < 0 then // if AItem already exists, do nothing
+    result := AddNew(AItem);
+end;
+
+function TPdfArray.AddNew(AItem: TPdfObject): integer;
+begin
   if AItem.ObjectType = otDirectObject then
     result := fArray.Add(AItem)
   else
@@ -4948,10 +5112,13 @@ begin
         buf := tmp.buf;
       end;
     {$ifdef USE_PDFSECURITY}
-    if (buflen > 0) and (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
+    if (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
       encLen := W.fDoc.fEncryption.GetEncryptedSize(buflen)
     else
       encLen := cardinal(buflen);
+    if encLen > cardinal(High(integer)) then // AES grew it past 2 GiB
+      EPdfInvalidOperation.RaiseUtf8('PDF stream of % bytes past 2 GiB ' +
+        'once encrypted', [buflen]);
     len.Value := integer(encLen);
     {$else}
     len.Value := buflen;
@@ -4960,7 +5127,8 @@ begin
       fAttributes.AddItem('Filter', fFilter);
     fAttributes.DirectWriteTo(W, fSecondaryAttributes);
     {$ifdef USE_PDFSECURITY}
-    if (buflen > 0) and (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
+    // AES: an empty stream is an IV and one padding block too (7.6.2)
+    if (W.fDoc.fEncryption <> nil) and not fDoNotEncrypt then
     begin
       if encLen = cardinal(buflen) then
         // RC4: in-place encryption, same output size
@@ -5167,13 +5335,35 @@ begin
   result := self;
 end;
 
+const
+  /// the largest real the float writers write: below the 3.403e38 of
+  // ISO 32000-1 Annex C, and below the magnitude where Str() of Delphi
+  // writes an exponent (TestWriterRealNumbers)
+  PDF_MAX_REAL = 1E35;
+  /// the decimals a float writer writes at most: its text stays within a
+  // ShortString
+  PDF_MAX_DECIMALS = 64;
+
+// a number the float writers can write: Inf and NaN are no PDF number
+// (7.3.3), and a bounded value keeps its text short (fTmp, DoubleToAscii)
+function PdfReal(Value: double): double;
+begin
+  if (PInt64(@Value)^ shr 52) and $7ff = $7ff then // Inf or NaN
+    result := 0
+  else if Value > PDF_MAX_REAL then
+    result := PDF_MAX_REAL
+  else if Value < -PDF_MAX_REAL then
+    result := -PDF_MAX_REAL
+  else
+    result := Value;
+end;
+
 function TPdfWrite.Add(Value: double): TPdfWrite;
 var
   Buffer: ShortString;
   L: PtrInt;
 begin
-  if fBEnd - fB <= 32 then
-    Save;
+  Value := PdfReal(Value);
   {$ifdef DOUBLETOSHORT_USEGRISU}
   DoubleToAscii(0, 2, Value, @Buffer);
   {$else}
@@ -5186,6 +5376,8 @@ begin
       dec(L, 3)
     else
       dec(L); // '3.40' -> '3.4'
+  if fBEnd - fB <= L then // the text formatted first: its real length
+    Save;
   MoveFast(Buffer[1], fB^, L);
   inc(fB, L);
   result := self;
@@ -5206,18 +5398,23 @@ var
   tmp: TSynTempBuffer;
 {$endif USE_PDFSECURITY}
 begin
-  if Text <> '' then
-    {$ifdef USE_PDFSECURITY}
-    if fDoc.fEncryption <> nil then
+  {$ifdef USE_PDFSECURITY}
+  // AES: an empty string is an IV and one padding block too (7.6.2)
+  if fDoc.fEncryption <> nil then
+  begin
+    if (Text <> '') or
+       (fDoc.fEncryption.GetEncryptedSize(0) > 0) then
     begin
       tmp.Init(integer(fDoc.fEncryption.GetEncryptedSize(length(Text))));
       fDoc.fEncryption.EncodeBuffer(pointer(Text)^, tmp.buf^, length(Text));
       AddEscape(tmp.buf, tmp.len);
       tmp.Done;
-    end
-    else
-    {$endif USE_PDFSECURITY}
-      AddEscape(pointer(Text), length(Text));
+    end;
+  end
+  else
+  {$endif USE_PDFSECURITY}
+  if Text <> '' then
+    AddEscape(pointer(Text), length(Text));
   result := self;
 end;
 
@@ -5305,15 +5502,17 @@ begin // this function is intented to use with Tj or '
       if fB >= fBEnd4 then
         Save;
       if Font <> nil then
-        if Text^ = #160 then
+        if Text^ in [#1..#31, #160] then
           include(Font.fWinAnsiUsed, ' ') // the code written below
         else
           include(Font.fWinAnsiUsed, Text^);
       case Text^ of
         #0:
           break;
-        #160:
-          begin        // fixed space is written as normal space
+        #1..#31, #160:
+          begin
+            // fixed space is written as normal space; a control character
+            // too, as it is measured: a font has no glyph for it
             fB^ := ' ';
             inc(fB);
             inc(Text);
@@ -5400,8 +5599,7 @@ var
   tmp: ShortString;
   L: integer;
 begin
-  if fBEnd - fB <= 32 then
-    Save;
+  Value := PdfReal(Value);
   // Value := Trunc(Value * 100 + 0.5) / 100; // 2 decim rounding done by str()
   if abs(Value) < 1E-2 then
     Add('0 ')
@@ -5420,6 +5618,8 @@ begin
     else
       inc(L);  // '3.45' -> '3.45 '
     tmp[L] := ' '; // append space at the end
+    if fBEnd - fB <= L then
+      Save;
     MoveFast(tmp[1], fB^, L);
     inc(fB, L);
   end;
@@ -5443,8 +5643,9 @@ var
   tmp: ShortString;
   L: integer;
 begin
-  if fBEnd - fB <= 32 then
-    Save;
+  Value := PdfReal(Value);
+  if Decimals > PDF_MAX_DECIMALS then
+    Decimals := PDF_MAX_DECIMALS;
   {$ifdef DOUBLETOSHORT_USEGRISU}
   DoubleToAscii(0, Decimals, Value, @tmp);
   {$else}
@@ -5452,6 +5653,8 @@ begin
   {$endif DOUBLETOSHORT_USEGRISU}
   L := ord(tmp[0]) + 1;
   tmp[L] := ' '; // append space at the end
+  if fBEnd - fB <= L then
+    Save;
   MoveFast(tmp[1], fB^, L);
   inc(fB, L);
   result := self;
@@ -5500,8 +5703,11 @@ var
   tmp: TSynTempBuffer;
 begin
   ToWideChar(Text, tmp);
-  AddUnicodeHexText(tmp.buf, tmp.len, NextLine, Canvas);
-  tmp.Done;
+  try
+    AddUnicodeHexText(tmp.buf, tmp.len, NextLine, Canvas);
+  finally
+    tmp.Done; // a character refused under PDF/A or PDF/UA raises
+  end;
   result := self;
 end;
 
@@ -5627,7 +5833,7 @@ begin
   begin
     WinAnsiTtf.GetAndMarkGlyphAsUsedWithWidth(Run.Glyphs[i], Run.Advances[i]);
     Widths[i] := WinAnsiTtf.UsedWideGlyphWidth(Run.Glyphs[i]);
-    if Widths[i] <= 0 then
+    if Widths[i] < 0 then
       Widths[i] := Run.Advances[i]; // unknown: assume the shaper's value is used
   end;
   hasOffsets := false;
@@ -5765,18 +5971,21 @@ begin
       begin
         // the simple path reads up to a #0, and falls back per character
         tmp.Init(PW + Runs[i].TextStart, Runs[i].TextLen * 2);
-        PWordArray(tmp.buf)[Runs[i].TextLen] := 0;
-        AddUnicodeHexTextNoUniScribe(tmp.buf, WinAnsiTtf, false, Canvas);
-        tmp.Done;
+        try
+          PWordArray(tmp.buf)[Runs[i].TextLen] := 0;
+          AddUnicodeHexTextNoUniScribe(tmp.buf, WinAnsiTtf, false, Canvas);
+        finally
+          tmp.Done; // a character refused under PDF/A or PDF/UA raises
+        end;
       end
       else if Runs[i].Kind = fskShaped then
       begin
-        // PDF/A forbids a reference to .notdef (ISO 19005-2 6.2.11.8)
         if (Runs[i].Outcome = fsoMissingGlyphs) and
-           (Canvas.fDoc.fPdfA <> pdfaNone) then
-          EPdfInvalidOperation.RaiseUtf8('PDF/A: "%" lacks a glyph of the ' +
+           (Canvas.fDoc.NotdefRefusedBy <> '') then
+          EPdfInvalidOperation.RaiseUtf8('%: "%" lacks a glyph of the ' +
             'shaped text at % and no fallback font has it - set ' +
             'FontFallBackName to a font that has it', [
+            Canvas.fDoc.NotdefRefusedBy,
             Canvas.fDoc.fTrueTypeFonts[WinAnsiTtf.fTrueTypeFontsIndex - 1],
             Runs[i].TextStart]);
         AddShapedRun(Runs[i], WinAnsiTtf, Canvas);
@@ -5785,7 +5994,7 @@ begin
 end;
 
 // a default-ignorable code point (Unicode 5.21): a format or join control
-// draws nothing - both shapers drop it too
+// draws nothing
 function IsDefaultIgnorable(c: cardinal): boolean;
 begin
   case c of
@@ -5808,6 +6017,9 @@ var
   doc: TPdfDocument;
 begin
   assert((Ttf <> nil) and not Ttf.Unicode);
+  if (Char > #0) and
+     (Char < ' ') then
+    Char := ' '; // a control character as AddEscapeText writes it
   changed := fAddGlyphFont = fNone;
   idx := Ttf.FindOrAddUsedWideChar(Char); // grow fUsedWide before reading it
   if idx < length(Ttf.fUsedWide) then
@@ -5849,13 +6061,13 @@ begin
     fAddGlyphFont := fMain;
     fnt := Ttf;
   end;
-  // PDF/A forbids a reference to .notdef (ISO 19005-2 6.2.11.8)
   if (Glyph = 0) and
-     (Canvas.fDoc.fPdfA <> pdfaNone) then
-    EPdfInvalidOperation.RaiseUtf8('PDF/A: U+% is in neither "%" nor the ' +
+     (Canvas.fDoc.NotdefRefusedBy <> '') then
+    EPdfInvalidOperation.RaiseUtf8('%: U+% is in neither "%" nor the ' +
       'fallback font - set FontFallBackName to a font that has it', [
-      IntToHex(ord(Char), 4),
+      Canvas.fDoc.NotdefRefusedBy, IntToHex(ord(Char), 4),
       Canvas.fDoc.fTrueTypeFonts[Ttf.fTrueTypeFontsIndex - 1]]);
+  fnt.fDrawnCode.Add(ord(Char)); // not only measured: its /ToUnicode value
   if (Canvas.fPage.Font <> fnt.UnicodeFont) and
      (fnt.UnicodeFont = nil) then
     fnt.CreateAssociatedUnicodeFont;
@@ -5957,8 +6169,8 @@ begin
         case ansi of
           40, 41, 92:
             Add('\');   // see PDF 2nd ed. p. 290
-          160:
-            ansi := 32; // fixed space is written as normal space
+          1..31, 160:
+            ansi := 32; // fixed space and control characters: see AddEscapeText
         end;
         Ttf.AddUsedWinAnsiChar(AnsiChar(ansi));
         Add(AnsiChar(ansi));
@@ -5981,9 +6193,8 @@ begin
       ansi := WideCharToWinAnsi(cardinal(PW^));
       if ansi = 160 then
         ansi := 32;
-      if ansi = 32 then
-        if WideCharToWinAnsi(cardinal(PW[1])) < 0 then
-          continue; // we allow one space inside Unicode text
+      // a space ends the run: WinAnsi 32, where Tw applies - it starts a new
+      // glyph string for a symbol face; in the run for Type0Only, or if missing
     until (ansi = 0) or
           ((ansi > 0) and
            not type0only and
@@ -5995,7 +6206,7 @@ end;
 function TPdfWrite.AddUnicodeHexText(PW: PWideChar; PWLen: integer; NextLine: boolean;
   Canvas: TPdfCanvas): TPdfWrite;
 var
-  ttf: TPdfFontTrueType;
+  ttf, cur: TPdfFontTrueType;
   shaped: boolean;
 begin
   if PW <> nil then
@@ -6011,6 +6222,15 @@ begin
               AddUnicodeHexTextShaped(PW, PWLen, ttf.WinAnsiFont, NextLine, Canvas);
     if not shaped then
       AddUnicodeHexTextNoUniScribe(PW, ttf, NextLine, Canvas);
+    // a text ending on a fallback glyph left the fallback font selected: the
+    // next text and its measure belong to the caller's font again
+    if ttf <> nil then
+    begin
+      cur := TPdfFontTrueType(Canvas.fPage.fFont);
+      if (cur <> ttf) and
+         (cur.WinAnsiFont <> ttf.WinAnsiFont) then
+        Canvas.SetPdfFont(ttf, Canvas.fPage.FontSize);
+    end;
   end;
   result := self;
 end;
@@ -6121,8 +6341,14 @@ begin
 end;
 
 function TPdfWrite.Position: integer;
+var
+  pos: Int64;
 begin
-  result := fDestStreamPosition + PtrInt((PtrUInt(fB) - PtrUInt(@fTmp)));
+  pos := fDestStreamPosition + PtrInt((PtrUInt(fB) - PtrUInt(@fTmp)));
+  if pos > High(integer) then
+    EPdfInvalidOperation.RaiseUtf8('PDF offset % past 2 GiB: the 32-bit ' +
+      'offsets of the cross-reference table would wrap', [pos]);
+  result := pos;
 end;
 
 procedure TPdfWrite.Save;
@@ -6396,11 +6622,12 @@ end;
 
 function TPdfFontWinAnsi.GetAnsiCharWidth(const AText: PdfString; APos: integer): integer;
 begin
-  if (fWinAnsiWidth <> nil) and
-     (AText[APos] >= #32) then
+  if fWinAnsiWidth = nil then
+    result := fDefaultWidth
+  else if AText[APos] >= #32 then
     result := fWinAnsiWidth[AText[APos]]
   else
-    result := fDefaultWidth;
+    result := fWinAnsiWidth[' ']; // a control character is drawn as a space
 end;
 
 
@@ -6426,52 +6653,36 @@ end;
 constructor TPdfFontType1.Create(AXref: TPdfXref; const AName: PdfString;
   WidthArray: PSmallIntArray);
 var
-  i: integer;
   c: AnsiChar;
-  defwidth: cardinal;
-  widths: TPdfArray;
 begin
   inherited Create(AXref, AName);
-  // adding standard element to the font definition
+  // adding standard element to the font definition - no FirstChar, LastChar,
+  // Widths or FontDescriptor: for the standard 14 fonts all four or none
+  // (ISO 32000-1 table 111), and the widths below are the reader's own
   Data.AddItem('Type', 'Font');
   Data.AddItem('Subtype', 'Type1');
   Data.AddItem('Encoding', 'WinAnsiEncoding');
-  Data.AddItem('FirstChar', 32);
-  Data.AddItem('LastChar', 255);
   Data.AddItem('BaseFont', FName);
-  // register font
+  FFirstChar := 32;
+  FLastChar := 255;
+  GetMem(fWinAnsiWidth, SizeOf(fWinAnsiWidth^));
   if WidthArray = nil then
   begin
      // [] -> Courier fixed-width font
     fDefaultWidth := DEFAULT_PDF_WIDTH;
     fAscent := 833;
     fDescent := -300;
+    for c := low(TPdfWinAnsiWidth) to high(TPdfWinAnsiWidth) do
+      fWinAnsiWidth^[c] := fDefaultWidth;
   end
   else
   begin
     // WidthArray[0]=Ascent, WidthArray[1]=Descent, WidthArray[2..]=Width(#32..)
     fAscent := WidthArray^[0];
     fDescent := WidthArray^[1];
-    // create "Width" table of the font  (256-32=224)
-    Data.AddItem('Widths', TPdfArray.Create(AXref, @WidthArray^[2], 224), true);
+    for c := low(TPdfWinAnsiWidth) to high(TPdfWinAnsiWidth) do
+      fWinAnsiWidth^[c] := WidthArray^[ord(c) - 30];
   end;
-  // initialize char widths array by default value (if missing width parameter
-  // is defined, use it as default value.)
-  if Data.PdfNumberByName('MissingWidth') <> nil then
-    defwidth := Data.PdfNumberByName('MissingWidth').Value
-  else
-    defwidth := fDefaultWidth; // typicaly 600 for Times
-  GetMem(fWinAnsiWidth, SizeOf(fWinAnsiWidth^));
-  for c := low(TPdfWinAnsiWidth) to high(TPdfWinAnsiWidth) do
-    fWinAnsiWidth^[c] := defwidth;
-  FFirstChar := Data.PdfNumberByName('FirstChar').Value;
-  FLastChar := Data.PdfNumberByName('LastChar').Value;
-  // fill width array with "Widths" table values.
-  widths := Data.PdfArrayByName('Widths');
-  if widths <> nil then
-    for i := 0 to widths.ItemCount - 1 do
-      if FFirstChar + i >= 32 then
-        fWinAnsiWidth^[AnsiChar(FFirstChar + i)] := TPdfNumber(widths[i]).Value;
 end;
 
 
@@ -6484,6 +6695,7 @@ var
   Header: ^TCmapHeader;
   i: PtrInt;
   off, uni, len: cardinal;
+  last: integer;
 begin
   result := false;
   // retrieve the 'cmap' (character code mapping) table
@@ -6525,6 +6737,10 @@ begin
       else if (SubTable^[i].platformSpecificID = TTFCFP_UNICODE_FULL) and
               (uni = 0) then
         uni := SubTable^[i].offset;
+  for i := 0 to Header^.numberSubtables - 1 do
+    if (SubTable^[i].platformID = TTFCFP_MS_PLATFORMID) and
+       (SubTable^[i].platformSpecificID = TTFCFP_SYMBOL_CHAR_SET) then
+      SymbolCmap := true; // also after a (3,1), which ends the loop above
   if off = 0 then
   begin
     off := uni; // no Microsoft subtable: fall back to the Unicode platform
@@ -6550,8 +6766,7 @@ begin
     // odd offset: GetTtfData() applied SwapBuffer() on even-aligned 16-bit
     // words, so every read from here would straddle two swapped words and
     // return garbage (e.g. macOS 'Hiragino Sans GB' has its (3,1) subtable at
-    // offset $A5B).  Undo that swap, then redo it from the odd boundary - same
-    // repair as TPdfDocument.TrueTypeFontName() does for the 'name' table.
+    // offset $A5B).  Undo that swap, then redo it from the odd boundary.
     // Note: this test used to run before the swap above, so it checked bit 16
     // of the offset instead of bit 0, and never caught an odd offset at all
     bswap16array(pointer(fcmap), length(fcmap) - 1); // back to big-endian bytes
@@ -6574,6 +6789,21 @@ begin
   idDelta := pointer(PtrUInt(startCode) + fmt4^.segCountX2);
   idRangeOffset := pointer(PtrUInt(idDelta) + fmt4^.segCountX2);
   glyphIndexArray := pointer(PtrUInt(idRangeOffset) + fmt4^.segCountX2);
+  // segments in increasing order, as the binary search of fUsedWideChar
+  // needs them: out of order or overlapping is no cmap rather than a guess,
+  // as for format 12 (a segment ending before its start holds no code)
+  last := -1;
+  for i := 0 to fmt4^.segCountX2 shr 1 - 1 do
+    if (endCode[i] <= last) or
+       ((startCode[i] <= endCode[i]) and
+        (startCode[i] <= last)) then
+    begin
+      fmt4 := nil;
+      result := LoadCmap12(aFace);
+      exit;
+    end
+    else
+      last := endCode[i];
   result := true;
 end;
 
@@ -6628,8 +6858,9 @@ begin
     enc := U16(6 + i * 8);
     off := U32(8 + i * 8);
     if (plat = TTFCFP_MS_PLATFORMID) and
-       (enc <= TTFCFP_UNICODE_CHAR_SET) then
-      NoSimpleCmap := false; // a (3,0) or (3,1) of another format
+       (enc <= TTFCFP_UNICODE_CHAR_SET) and
+       (off + 4 <= L) then
+      NoSimpleCmap := false; // a (3,0) or (3,1) of another format, in the table
     if (off + 16 > L) or
        (U16(PtrInt(off)) <> 12) then
       continue;
@@ -6705,11 +6936,33 @@ begin
     result := PWord(p)^;
 end;
 
+// maxp.numGlyphs of aFace, 0 if it has no maxp
+function FaceNumGlyphs(const aFace: IFontFace): integer;
+const
+  TAG_MAXP = ord('m') + ord('a') shl 8 + ord('x') shl 16 + ord('p') shl 24;
+var
+  size: cardinal;
+  maxp: RawByteString;
+begin
+  result := 0;
+  if aFace = nil then
+    exit;
+  size := aFace.GetFontData(TAG_MAXP, 0, nil, 0);
+  if (size = FONT_DATA_ERROR) or
+     (size < 6) or
+     (size > 1024) then // 6 bytes for version 0.5, 32 for 1.0
+    exit;
+  SetLength(maxp, size);
+  if aFace.GetFontData(TAG_MAXP, 0, pointer(maxp), size) <> FONT_DATA_ERROR then
+    result := ord(maxp[5]) shl 8 + ord(maxp[6]);
+end;
+
 constructor TPdfTtf.CreateCmap(const aFace: IFontFace);
 begin
   inherited Create;
   if not LoadCmap(aFace) then
     fmt4 := nil;
+  NumGlyphs := FaceNumGlyphs(aFace);
 end;
 
 function TPdfTtf.HasCmap: boolean;
@@ -6722,20 +6975,51 @@ end;
 // (1,0) cmap only (ISO 32000-1 9.6.6.4), and hb-subset drops a (1,0): a face
 // without a (3,1) or (3,0) cmap - macOS Geeza Pro has (0,3) only, Hiragino
 // Sans (3,10) - is drawn by glyph
-function FaceLacksSimpleCmap(const aFace: IFontFace): boolean;
+// what the cmap of a face means for its simple TrueType font, read once:
+// - NoSimple: no (3,1) or (3,0) cmap, so a viewer cannot reach the glyphs
+// - Symbolic (/Flags): the (3,0) cmap read, or one beside a (3,1) under
+// SYMBOL_CHARSET as before; the charset alone where no cmap can be read
+// - SymbolRead: the (3,0) cmap read, which the codes go to without
+// /Encoding (ISO 32000-1 9.6.6.4) - the backends measure through it then
+procedure FaceCmapKind(const aFace: IFontFace; CharSet: integer;
+  out NoSimple, Symbolic, SymbolRead: boolean);
 var
   ttf: TPdfTtf;
 begin
   ttf := TPdfTtf.CreateCmap(aFace);
   try
-    result := ttf.HasCmap and
-              ttf.NoSimpleCmap;
+    NoSimple := ttf.HasCmap and
+                ttf.NoSimpleCmap;
+    SymbolRead := ttf.Symbol and
+                  (ttf.fmt4 <> nil); // not a format 12 read after it
+    if not ttf.HasCmap then
+      Symbolic := CharSet = SYMBOL_CHARSET
+    else
+      Symbolic := ttf.Symbol or
+                  (ttf.SymbolCmap and
+                   (CharSet = SYMBOL_CHARSET));
   finally
     ttf.Free;
   end;
 end;
 
 function TPdfTtf.GlyphOf(aCode: cardinal): integer;
+begin
+  result := CmapGlyph(aCode);
+  if (NumGlyphs > 0) and
+     (result >= NumGlyphs) then
+    result := 0; // no outline: missing, as TPdfTtf.Create reads it
+end;
+
+procedure TPdfTtf.BoundByCff(const Info: TPdfCffInfo);
+begin
+  if (Info.Kind = pcCidKeyed) and
+     ((NumGlyphs = 0) or
+      (length(Info.Cid) < NumGlyphs)) then
+    NumGlyphs := length(Info.Cid);
+end;
+
+function TPdfTtf.CmapGlyph(aCode: cardinal): integer;
 var
   i, n, ndx, lo, hi: PtrInt;
 begin
@@ -6811,6 +7095,14 @@ begin
   hhea := GetTtfData(aUnicodeTtf.fFace, 'hhea', fhhea);
   if hhea = nil then
     exit;
+  // a cmap entry past the glyphs of the face - or past the charstrings of a
+  // CID-keyed CFF, which GlyphCode writes as CID 0 - has no outline: glyph 0,
+  // so the fallback font or the PDF/A refusal takes it, never .notdef drawn
+  NumGlyphs := FaceNumGlyphs(aUnicodeTtf.fFace);
+  if NumGlyphs = 0 then
+    exit;
+  if aUnicodeTtf.GetCff = pcCidKeyed then
+    BoundByCff(aUnicodeTtf.WinAnsiFont.fCff);
   // fill aUnicodeTtf.fUsedWide[] and aUnicodeTtf.fUsedWideChar data
   if fmt4 = nil then
   begin
@@ -6825,8 +7117,10 @@ begin
       for code := Groups[i].FirstCode to Groups[i].LastCode do
       begin
         aUnicodeTtf.fUsedWideChar.Values[ndx] := code;
-        aUnicodeTtf.fUsedWide[ndx].Glyph :=
-          Groups[i].FirstGlyph + code - Groups[i].FirstCode;
+        glyph := Groups[i].FirstGlyph + code - Groups[i].FirstCode;
+        if glyph >= NumGlyphs then
+          glyph := 0;
+        aUnicodeTtf.fUsedWide[ndx].Glyph := glyph;
         inc(ndx);
       end;
   end
@@ -6849,13 +7143,15 @@ begin
         // idRangeOffset, not offs: that sum is 0 for a segment whose codes
         // index glyphIndexArray directly
         if idRangeOffset[i] = 0 then
-          glyph := code + delta
+          glyph := (code + delta) and $ffff
         else
         begin
           glyph := GlyphIndex(offs + code);
           if glyph <> 0 then
-            inc(glyph, delta);
+            glyph := (glyph + delta) and $ffff;
         end;
+        if glyph >= NumGlyphs then
+          glyph := 0;
         aUnicodeTtf.fUsedWide[ndx].Glyph := glyph;
         inc(ndx);
       end;
@@ -6975,11 +7271,24 @@ begin
       inc(range, $100);
     end;
   end;
-  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)) then
+  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)) or
+     // a byte order mark is no text: PDF/A-2/3 6.2.11.7.2 forbids it as a
+     // /ToUnicode value, so it is missing - and, ignorable, not drawn
+     (aCode = $feff) then
     i := 0 // glyph absent from CMAP or invariant broken -> use .notdef
   else
     i := UnicodeFont.fUsedWide[i].Used;
   fUsedWide[result].Used := i; // update Width and Glyph
+end;
+
+procedure TPdfFontTrueType.MarkGlyphDrawn(aGlyph: word);
+var
+  i: PtrInt;
+begin
+  if aGlyph <> 0 then
+    for i := 0 to fUsedWideChar.Count - 1 do
+      if fUsedWide[i].Glyph = aGlyph then
+        fDrawnCode.Add(fUsedWideChar.Values[i]);
 end;
 
 function TPdfFontTrueType.GetAndMarkGlyphAsUsed(aGlyph: word): word;
@@ -6993,20 +7302,27 @@ begin
   wa := WinAnsiFont; // wa.fUsedWide[] = glyphs used by ShowText
   for i := 0 to wa.fUsedWideChar.Count - 1 do
     if wa.fUsedWide[i].Glyph = aGlyph then
+    begin
+      wa.MarkGlyphDrawn(aGlyph); // perhaps only measured so far
       exit; // fast return already existing glyph index
+    end;
   if wa.fShapedGlyph.IndexOf(aGlyph) >= 0 then
     exit;
   // 2. register this glyph, and return Ttf glyph - the index is one of the
   // WinAnsi instance's small fUsedWide[], not of the Unicode one's CMAP array
   uni := UnicodeFont; // uni.fUsedWide[] = available glyphs from TPdfTtf
   for i := 0 to uni.fUsedWideChar.Count - 1 do
-    if uni.fUsedWide[i].Glyph = aGlyph then
+    if (uni.fUsedWide[i].Glyph = aGlyph) and
+       // the BOM is missing for unshaped text only: a glyph a shaper
+       // returns for it is drawn as before (step 3)
+       (uni.fUsedWideChar.Values[i] <> $feff) then
     begin
       // split to avoid evaluation-order AV: FindOrAddUsedCodePoint may call
       // SetLength(fUsedWide,...) which moves the array; pre-loading the base
       // pointer before the call would leave a stale reference
       idx := uni.WinAnsiFont.FindOrAddUsedCodePoint(uni.fUsedWideChar.Values[i]);
       result := uni.WinAnsiFont.fUsedWide[idx].Glyph;
+      uni.WinAnsiFont.MarkGlyphDrawn(result);
       exit; // result may be 0 if this glyph doesn't exist in the CMAP content
     end;
   // 3. GSUB-substituted glyph (Arabic contextual form, ligature, etc.):
@@ -7023,15 +7339,20 @@ function TPdfFontTrueType.UsedWideGlyphWidth(aGlyph: word): integer;
 var
   i: PtrInt;
 begin
-  result := 0;
+  // glyph 0 of width 0 (a missing character) is not in /W (PdfUsedCodes):
+  // the viewer takes /DW, as the measure does - not a width of 0
+  result := -1;
   for i := 0 to fUsedWideChar.Count - 1 do
-    if fUsedWide[i].Glyph = aGlyph then
+    if (fUsedWide[i].Glyph = aGlyph) and
+       (fUsedWide[i].Used <> 0) then
     begin
       result := fUsedWide[i].Width;
       exit;
     end;
   i := fShapedGlyph.IndexOf(aGlyph);
-  if i >= 0 then
+  if (i >= 0) and
+     ((aGlyph <> 0) or
+      (fShapedWidth[i] <> 0)) then
     result := fShapedWidth[i];
 end;
 
@@ -7107,7 +7428,7 @@ var
   head: ^TCmapHEAD;
   numOfLongHorMetrics: word;
 begin
-  result := 0;
+  result := -1;
   if not fHmtxChecked then
   begin
     fHmtxChecked := true; // read the three tables once per font instance
@@ -7148,19 +7469,24 @@ var
   idx: integer;
   w: integer;
 begin
-  // Step 1: already registered in WinAnsi tracking arrays - nothing to do
+  // Step 1: already registered in WinAnsi tracking arrays - drawn now
   for i := 0 to fUsedWideChar.Count - 1 do
     if fUsedWide[i].Glyph = aGlyph then
+    begin
+      MarkGlyphDrawn(aGlyph);
       exit;
+    end;
   if fShapedGlyph.IndexOf(aGlyph) >= 0 then
     exit;
   // Step 2: reverse CMAP lookup (same logic as GetAndMarkGlyphAsUsed Step 2)
   uni := UnicodeFont;
   if uni <> nil then
     for i := 0 to uni.fUsedWideChar.Count - 1 do
-      if uni.fUsedWide[i].Glyph = aGlyph then
+      if (uni.fUsedWide[i].Glyph = aGlyph) and
+         (uni.fUsedWideChar.Values[i] <> $feff) then // as GetAndMarkGlyphAsUsed
       begin
         idx := uni.WinAnsiFont.FindOrAddUsedCodePoint(uni.fUsedWideChar.Values[i]);
+        uni.WinAnsiFont.MarkGlyphDrawn(uni.WinAnsiFont.fUsedWide[idx].Glyph);
         exit; // width from CMAP hmtx data
       end;
   // Step 3: GSUB-only glyph not in CMAP - register it by its index.
@@ -7175,8 +7501,10 @@ begin
   // Fall back to the shaper's value only if the tables cannot be read, which
   // is still far better than /DW.
   w := GlyphHmtxWidth(aGlyph);
-  if w <= 0 then
+  if w < 0 then
     w := aWidth;
+  if w < 0 then
+    w := 0; // a word in /W: a negative advance would wrap
   AddShapedGlyph(aGlyph, w);
 end;
 
@@ -7209,7 +7537,11 @@ var
   c: AnsiChar;
   nam: PdfString;
   flags: integer;
+  noSimple, symbolic, symbolRead: boolean;
 begin
+  noSimple := false;
+  symbolic := false;
+  symbolRead := false;
   if AWinAnsiFont <> nil then
   begin
     fWinAnsiFont := AWinAnsiFont;
@@ -7230,6 +7562,7 @@ begin
   else
   begin
     nam := ADoc.TtfFontPostcriptName(AFontIndex, AStyle, self);
+    FaceCmapKind(fFace, ALogFont.CharSet, noSimple, symbolic, symbolRead);
     // a CFF face, or one without a (3,1) or (3,0) cmap, drawing through its Type0
     // font only (Type0Only): its WinAnsi font is internal - metrics,
     // descriptor, subset - and not written
@@ -7240,8 +7573,10 @@ begin
       pcNameKeyed, pcInvalid:
         fInternal := ADoc.FontEmbedded(AFontIndex);
       pcNone:
-        fInternal := ADoc.FontEmbedded(AFontIndex) and
-                     FaceLacksSimpleCmap(fFace);
+        // its simple font could not use the program its Type0 font embeds
+        fInternal := noSimple and
+                     (ADoc.FontEmbedded(AFontIndex) or
+                      not ADoc.FontIgnored(AFontIndex));
     end;
   end;
   inherited Create(ADoc.fXRef, nam, not fInternal);
@@ -7272,7 +7607,11 @@ begin
   begin
     // 2. WinAnsi Font
     Data.AddItem('Subtype', 'TrueType');
-    Data.AddItem('Encoding', 'WinAnsiEncoding');
+    // a symbolic font has no /Encoding: its codes go to the (3,0) cmap
+    // (ISO 19005-2 6.2.11.6, ISO 14289-1 7.21.6) - where the widths are
+    // measured through it too
+    if not symbolRead then
+      Data.AddItem('Encoding', 'WinAnsiEncoding');
     // retrieve default WinAnsi characters widths
     fFace.GetTextMetrics(fM);
     fFace.GetOutlineMetrics(fOTM);
@@ -7290,6 +7629,10 @@ begin
     for c := #32 to #255 do
       fWinAnsiWidth[c] := integer(W[ord(c) - 32].abcA +
         integer(W[ord(c) - 32].abcB) + W[ord(c) - 32].abcC);
+    // byte 173 is drawn as the 'hyphen' it is named (ISO 32000-1 D.2,
+    // 9.6.6.4): its advance, where the face gives U+00AD another one
+    if not symbolic then
+      fWinAnsiWidth[#173] := fWinAnsiWidth['-'];
     // create font descriptor (the WinAnsi one is used also for unicode)
     FFontDescriptor := TPdfDictionary.Create(ADoc.fXRef);
     FFontDescriptor.fSaveAtTheEnd := true;
@@ -7299,7 +7642,9 @@ begin
     FFontDescriptor.AddItem('Ascent', fOTM.otmAscent);
     FFontDescriptor.AddItem('CapHeight', 666);
     FFontDescriptor.AddItem('Descent', fOTM.otmDescent);
-    FFontDescriptor.AddItem('ItalicAngle', fOTM.otmItalicAngle);
+    // the metrics state tenths of a degree, /ItalicAngle degrees
+    FFontDescriptor.AddItem('ItalicAngle',
+      TPdfReal.Create(fOTM.otmItalicAngle / 10));
     FFontDescriptor.AddItem('StemV', 87);
 {    if fFixedWidth then
       flags := PDF_FONT_FIXED_WIDTH else
@@ -7308,7 +7653,7 @@ begin
       flags := flags or PDF_FONT_ITALIC;
     if flags=0 then
       flags := PDF_FONT_STD_CHARSET;}
-    if ALogFont.CharSet = SYMBOL_CHARSET then
+    if symbolic then
       flags := PDF_FONT_SYMBOLIC
     else
       flags := PDF_FONT_STD_CHARSET;
@@ -7398,6 +7743,9 @@ begin
     result := WinAnsiFont.GetWideCharWidth(aWideChar);
     exit;
   end;
+  if (aWideChar > #0) and
+     (aWideChar < ' ') then
+    aWideChar := ' '; // a control character is drawn as a space
   result := WideCharToWinAnsi(ord(aWideChar));
   if Type0Only then
     result := -1; // a WinAnsi character is drawn as a glyph too: its /W width
@@ -7424,7 +7772,24 @@ end;
 
 function TPdfFontTrueType.IsEmbedded: boolean;
 begin
-  result := fDoc.FontEmbedded(fTrueTypeFontsIndex - 1);
+  // Identity-H needs the program (ISO 32000-1 9.7.5.2): a used Type0 font
+  // embeds it, unless EmbeddedTtfIgnore names the face
+  result := fDoc.FontEmbedded(fTrueTypeFontsIndex - 1) or
+            (WinAnsiFont.fType0Used and
+             not fDoc.FontIgnored(fTrueTypeFontsIndex - 1));
+end;
+
+procedure TPdfFontTrueType.CheckEmbeddingKept;
+begin
+  // a name-keyed CFF face, or one without a (3,1) or (3,0) cmap, drew its text
+  // as glyph indexes when it was created embedded: without its program
+  // they would mean nothing
+  if fInternal and
+     fType0Used and // created but never selected: no text to protect
+     (GetCff <> pcCidKeyed) and
+     not IsEmbedded then
+    raise EPdfInvalidOperation.CreateUtf8('% drew its text through its ' +
+      'Type0 font: embedding cannot be switched off after it', [Name]);
 end;
 
 function TPdfFontTrueType.IsSymbolic: boolean;
@@ -7460,13 +7825,20 @@ var
 begin
   // WinAnsi text reaches its glyphs through the cmap: keep the code points
   n := length(aRequest.Unicodes);
-  SetLength(aRequest.Unicodes, n + 224 + fUsedWideChar.Count);
+  SetLength(aRequest.Unicodes, n + 225 + fUsedWideChar.Count);
   for c := #32 to #255 do
     if c in fWinAnsiUsed then
     begin
       aRequest.Unicodes[n] := WinAnsiConvert.AnsiToWide[ord(c)];
       inc(n);
     end;
+  // WinAnsiEncoding names byte 173 'hyphen' (ISO 32000-1 D.2), which a reader
+  // looks up as U+002D in the (3,1) cmap (9.6.6.4), not as U+00AD
+  if #173 in fWinAnsiUsed then
+  begin
+    aRequest.Unicodes[n] := $2d;
+    inc(n);
+  end;
   for i := 0 to fUsedWideChar.Count - 1 do
   begin
     aRequest.Unicodes[n] := fUsedWideChar.Values[i];
@@ -7623,9 +7995,9 @@ begin
      (P[0] <> 1) or
      (P[2] < 4) or
      not CffReadIndex(P, Len, P[2], names) or
-     (names.Count < 1) or
+     (names.Count <> 1) or // a FontSet of several fonts is no font program
      not CffReadIndex(P, Len, names.Next, tops) or
-     (tops.Count < 1) or
+     (tops.Count <> 1) or
      not CffReadIndex(P, Len, tops.Next, strings) then
     exit;
   CffIndexItem(P, names, 0, pos, stop);
@@ -7975,13 +8347,15 @@ begin
     'can be read%', [fDoc.fTrueTypeFonts[fTrueTypeFontsIndex - 1], style, hint]);
 end;
 
-// the used glyphs of a Type0 font as GlyphCode() shl 37 + code point shl 16
-// + width, sorted, one entry per code - the smallest code point wins
+// the used glyphs of a Type0 font as GlyphCode() shl 38 + code point shl 16
+// + width, sorted, one entry per code - a drawn code point before one only
+// measured (bit 37), then the smallest wins
 function PdfUsedCodes(WinAnsi: TPdfFontTrueType): TInt64DynArray;
 var
   keys: TIntegerDynArray;
   used: TUsedWide;
   i, n: PtrInt;
+  measured: Int64;
 begin
   WinAnsi.GetUsedGlyphs(keys, used);
   SetLength(result, length(keys));
@@ -7989,7 +8363,12 @@ begin
   for i := 0 to high(keys) do
     if used[i].Used <> 0 then
     begin
-      result[n] := Int64(WinAnsi.GlyphCode(used[i].Glyph)) shl 37 +
+      if (WinAnsi.fUsedWideChar.IndexOf(keys[i]) >= 0) and
+         (WinAnsi.fDrawnCode.IndexOf(keys[i]) < 0) then
+        measured := Int64(1) shl 37
+      else
+        measured := 0; // drawn, or a shaped glyph without a code point
+      result[n] := Int64(WinAnsi.GlyphCode(used[i].Glyph)) shl 38 + measured +
                    Int64(keys[i]) shl 16 + used[i].Width;
       inc(n);
     end;
@@ -7999,12 +8378,92 @@ begin
   n := 0;
   for i := 0 to high(result) do
     if (n = 0) or
-       (result[i] shr 37 <> result[n - 1] shr 37) then
+       (result[i] shr 38 <> result[n - 1] shr 38) then
     begin
       result[n] := result[i];
       inc(n);
     end;
   SetLength(result, n);
+end;
+
+const
+  // PDF 1.4 Appendix C, ISO 19005-1 6.1.12: an array of at most 8191 elements
+  PDF_ARRAY_MAX = 8191;
+  // runs of /W kept apart; each one more array split from a run of 65536
+  // codes at most stays below PDF_ARRAY_MAX elements in all
+  PDF_WIDTH_RUNS = 4000;
+
+// write the /W array of Codes, packed as PdfUsedCodes gives them: one
+// c [w1 w2 ...] per run of consecutive codes - with too many runs, the
+// smallest gaps are bridged by DefaultWidth, as their codes are never drawn
+procedure WriteWidthArray(WR: TPdfWrite; const Codes: TInt64DynArray;
+  DefaultWidth: integer);
+var
+  i, n, runs, inner: PtrInt;
+  gap, code, prev, c: cardinal;
+  gaps: TIntegerDynArray;
+
+  procedure AddWidth(At: cardinal; Width: integer);
+  begin
+    if inner = PDF_ARRAY_MAX then
+    begin
+      WR.Add(']').Add(At).Add('[');
+      inner := 0;
+    end
+    else if inner > 0 then
+      WR.Add(' ');
+    WR.Add(Width);
+    inc(inner);
+  end;
+
+begin
+  n := length(Codes);
+  gap := 0;
+  runs := 0;
+  for i := 1 to n - 1 do
+    if cardinal(Codes[i] shr 38) <> cardinal(Codes[i - 1] shr 38) + 1 then
+      inc(runs); // runs - 1, the gaps
+  if runs >= PDF_WIDTH_RUNS then
+  begin
+    SetLength(gaps, runs);
+    runs := 0;
+    for i := 1 to n - 1 do
+    begin
+      code := cardinal(Codes[i] shr 38);
+      prev := cardinal(Codes[i - 1] shr 38);
+      if code <> prev + 1 then
+      begin
+        gaps[runs] := code - prev - 1;
+        inc(runs);
+      end;
+    end;
+    QuickSortInteger(gaps);
+    // bridge every gap up to the one that leaves PDF_WIDTH_RUNS runs
+    gap := gaps[runs - PDF_WIDTH_RUNS];
+  end;
+  WR.Add('[');
+  inner := 0;
+  prev := 0;
+  for i := 0 to n - 1 do
+  begin
+    code := cardinal(Codes[i] shr 38);
+    if (i = 0) or
+       (code - prev - 1 > gap) then
+    begin
+      if i > 0 then
+        WR.Add(']');
+      WR.Add(code).Add('[');
+      inner := 0;
+    end
+    else
+      for c := prev + 1 to code - 1 do
+        AddWidth(c, DefaultWidth);
+    AddWidth(code, integer(Codes[i] and $ffff));
+    prev := code;
+  end;
+  if n > 0 then
+    WR.Add(']');
+  WR.Add(']');
 end;
 
 procedure TPdfFontTrueType.PrepareForSaving;
@@ -8019,7 +8478,6 @@ var
   ttf: PdfString;
   sub: PPdfFontSubset;
   codes: TInt64DynArray;
-  code: cardinal;
   fontname: TPdfName;
   cff: PdfString;
   prog: TPdfCffInfo;
@@ -8047,10 +8505,12 @@ begin
       // subset both names are the plain face name and this is a no-op
       TPdfName(Data.ValueByName('BaseFont')).Value :=
         TPdfName(WinAnsiFont.Data.ValueByName('BaseFont')).Value;
-      // only a CIDFontType2 maps CIDs to glyphs (table 117); Identity is the
-      // default, but PDF/A and PDF/UA-1 (7.21.3.2) want it written - PAC
-      // 2024 fails the font otherwise
-      if WinAnsiFont.GetCff = pcNone then
+      // only a CIDFontType2 maps CIDs to glyphs, and only into an embedded
+      // program (table 117); Identity is the default, but PDF/A and PDF/UA-1
+      // (7.21.3.2) want it written. The WinAnsi peer, prepared first, has
+      // attached the program or not
+      if (WinAnsiFont.GetCff = pcNone) and
+         (WinAnsiFont.fFontDescriptor.ValueByName('FontFile2') <> nil) then
         font.AddItem('CIDToGIDMap', 'Identity');
       // the ROS of a CID-keyed face, whose CIDs the codes are (9.7.3);
       // Adobe-Identity-0 for glyph indexes
@@ -8073,25 +8533,8 @@ begin
       font.AddItem('DW', WinAnsiFont.fDefaultWidth);
       // /W for a fixed-pitch face too: its glyphs need not all be as wide
       // as /DW (a zero-width mark, a double-width glyph)
-      WR.Add('[');
-      // one c [w1 w2 ...] per run of consecutive codes
-      for i := 0 to n - 1 do
-      begin
-        code := cardinal(codes[i] shr 37);
-        if (i = 0) or
-           (code <> cardinal(codes[i - 1] shr 37) + 1) then
-        begin
-          if i > 0 then
-            WR.Add(']');
-          WR.Add(code).Add('[');
-        end
-        else
-          WR.Add(' ');
-        WR.Add(integer(codes[i] and $ffff));
-      end;
-      if n > 0 then
-        WR.Add(']');
-      font.AddItem('W', TPdfRawText.Create(WR.Add(']').ToPdfString));
+      WriteWidthArray(WR, codes, WinAnsiFont.fDefaultWidth);
+      font.AddItem('W', TPdfRawText.Create(WR.ToPdfString));
       font.AddItem('FontDescriptor', WinAnsiFont.fFontDescriptor);
       fDoc.fXRef.AddObject(font);
       // create and associate DescendantFonts array
@@ -8116,7 +8559,7 @@ begin
           L := n;
         tounicode.Writer.Add(L).Add(' beginbfchar'#10);
         for i := ndx to ndx + L - 1 do
-          tounicode.Writer.Add('<').AddHex4(cardinal(codes[i] shr 37)).
+          tounicode.Writer.Add('<').AddHex4(cardinal(codes[i] shr 38)).
             Add('> <').AddHex4(cardinal(codes[i] shr 16) and $1fffff).
             Add('>'#10);
         dec(n, L);
@@ -8165,14 +8608,7 @@ begin
         WR.Add('[').AddWithSpace(fWinAnsiWidth[' ']);
         fData.AddItem('Widths', TPdfRawText.Create(WR.Add(']').ToPdfString));
       end;
-      // a name-keyed CFF face, or one without a (3,1) or (3,0) cmap, drew its text
-      // as glyph indexes when it was created embedded: without its program
-      // they would mean nothing
-      if fInternal and
-         (GetCff <> pcCidKeyed) and
-         not IsEmbedded then
-        raise EPdfInvalidOperation.CreateUtf8('% drew its text through its ' +
-          'Type0 font: embedding cannot be switched off after it', [Name]);
+      CheckEmbeddingKept; // streamed: pages are drawn after the begin
       // embedd true Type font into the PDF file (allow subset of used glyph)
       if IsEmbedded then
       begin
@@ -8192,57 +8628,64 @@ begin
         else if not fFace.GetFaceFile(ttf) then
           ttf := '';
         // embedding was asked for (PDF/A and PDF/UA need it): a face that
-        // cannot be found fails the save, never leaves the font unembedded
-        if ttf = '' then
+        // cannot be found fails the save, never leaves the font unembedded;
+        // asked for by a used Type0 font only, it stays unembedded as before
+        if (ttf = '') and
+           fDoc.FontEmbedded(fTrueTypeFontsIndex - 1) then
           RaiseNotEmbeddable;
-        // subsetting (if any) is done: the bytes are final, so identical
-        // data can now share a single stream object
-        // /FontDescriptor is common to WinAnsi and Unicode fonts
-        if GetCff <> pcNone then
+        if ttf <> '' then
         begin
-          // the name of the program behind the subset tag (tables 117, 122):
-          // the CIDFontName of a bare CFF, the PostScript name of OpenType
-          cff := SfntTableOf(ttf, 'CFF ');
-          if PdfCffParse(pointer(cff), length(cff), prog) <> pcCidKeyed then
+          // subsetting (if any) is done: the bytes are final, so identical
+          // data can now share a single stream object
+          // /FontDescriptor is common to WinAnsi and Unicode fonts
+          if GetCff <> pcNone then
           begin
-            cff := SfntPostScriptName(ttf);
-            if cff <> '' then
-              prog.FontName := cff;
+            // the name of the program behind the subset tag (tables 117, 122):
+            // the CIDFontName of a bare CFF, the PostScript name of OpenType
+            cff := SfntTableOf(ttf, 'CFF ');
+            if PdfCffParse(pointer(cff), length(cff), prog) <> pcCidKeyed then
+            begin
+              cff := SfntPostScriptName(ttf);
+              if cff <> '' then
+                prog.FontName := cff;
+            end;
+            if prog.FontName <> '' then
+            begin
+              if sub <> nil then
+                prog.FontName := sub^.Tag + prog.FontName;
+              if length(prog.FontName) > 127 then
+                SetLength(prog.FontName, 127); // the name limit (ISO 32000-1 C)
+              TPdfName(fFontDescriptor.ValueByName('FontName')).Value :=
+                prog.FontName;
+              TPdfName(Data.ValueByName('BaseFont')).Value := prog.FontName;
+            end;
           end;
-          if prog.FontName <> '' then
+          if GetCff = pcCidKeyed then
           begin
-            if sub <> nil then
-              prog.FontName := sub^.Tag + prog.FontName;
-            TPdfName(fFontDescriptor.ValueByName('FontName')).Value :=
-              prog.FontName;
-            TPdfName(Data.ValueByName('BaseFont')).Value := prog.FontName;
-          end;
+            // the program of a CID-keyed face is its bare 'CFF ' table, a
+            // CIDFontType0C (table 126): PDF 1.3, so also PDF/A-1
+            ttf := SfntTableOf(ttf, 'CFF ');
+            if ttf = '' then
+              RaiseNotEmbeddable;
+            fFontDescriptor.AddItem('FontFile3',
+              fDoc.GetOrCreateFontFile2(ttf, 'CIDFontType0C'));
+          end
+          else if PdfIsCffFace(ttf) then
+          begin
+            // a name-keyed CFF has no CIDs: the OpenType font file (PDF 1.6),
+            // checked again as EmbeddedTtf may have changed
+            fDoc.CheckFontProgram(self);
+            fFontDescriptor.AddItem('FontFile3',
+              fDoc.GetOrCreateFontFile2(ttf, 'OpenType'));
+            if not fInternal then
+              // embedding set after the font was created: its simple font is
+              // written, a /Type1 for CFF outlines (9.6.2.1), not a /TrueType
+              TPdfName(Data.ValueByName('Subtype')).Value := 'Type1';
+          end
+          else
+            fFontDescriptor.AddItem('FontFile2',
+              fDoc.GetOrCreateFontFile2(ttf, ''));
         end;
-        if GetCff = pcCidKeyed then
-        begin
-          // the program of a CID-keyed face is its bare 'CFF ' table, a
-          // CIDFontType0C (table 126): PDF 1.3, so also PDF/A-1
-          ttf := SfntTableOf(ttf, 'CFF ');
-          if ttf = '' then
-            RaiseNotEmbeddable;
-          fFontDescriptor.AddItem('FontFile3',
-            fDoc.GetOrCreateFontFile2(ttf, 'CIDFontType0C'));
-        end
-        else if PdfIsCffFace(ttf) then
-        begin
-          // a name-keyed CFF has no CIDs: the OpenType font file (PDF 1.6),
-          // checked again as EmbeddedTtf may have changed
-          fDoc.CheckFontProgram(self);
-          fFontDescriptor.AddItem('FontFile3',
-            fDoc.GetOrCreateFontFile2(ttf, 'OpenType'));
-          if not fInternal then
-            // embedding set after the font was created: its simple font is
-            // written, a /Type1 for CFF outlines (9.6.2.1), not a /TrueType
-            TPdfName(Data.ValueByName('Subtype')).Value := 'Type1';
-        end
-        else
-          fFontDescriptor.AddItem('FontFile2',
-            fDoc.GetOrCreateFontFile2(ttf, ''));
       end;
       // PDF/A and PDF/UA (i.e. Tagged) require a ToUnicode CMap for all fonts,
       // including WinAnsi - without it pdffonts reports uni=no and text
@@ -8354,7 +8797,7 @@ begin
   end;
   if not ((fDoc.fUseFontFallBack and
            (fDoc.fFontFallBackIndex >= 0)) or
-          (fDoc.fPdfA <> pdfaNone)) then
+          (fDoc.NotdefRefusedBy <> '')) then
     exit; // no way out: the simple font draws it, as it always did
   if aAnsi = 160 then
     aAnsi := 32; // written as a space
@@ -8367,6 +8810,8 @@ begin
     fWinAnsiMissingRead := true;
     ttf := TPdfTtf.CreateCmap(fFace);
     try
+      if GetCff = pcCidKeyed then
+        ttf.BoundByCff(WinAnsiFont.fCff); // as TPdfTtf.Create reads the cmap
       if ttf.HasCmap and // an unreadable cmap: no check
          not ttf.Symbol then
         for c := #32 to #255 do
@@ -8451,14 +8896,15 @@ begin
   result.AddItem(TPdfName.Create(PDF_DESTINATION_TYPE_NAMES[fType]));
   case fType of
     // if the type is dtXYZ, only Left, Top and Zoom values are used,
-    // other properties are ignored.
+    // other properties are ignored; SetElement stores a negative value as -1,
+    // written as null: the viewer keeps its current coordinate
     dtXYZ:
       begin
-        if fValues[0] >= -DEST_MAX_VALUE then
+        if fValues[0] >= 0 then
           result.AddItem(TPdfNumber.Create(Left))
         else
           result.AddItem(TPdfNull.Create);
-        if fValues[1] >= -DEST_MAX_VALUE then
+        if fValues[1] >= 0 then
           result.AddItem(TPdfNumber.Create(Top))
         else
           result.AddItem(TPdfNull.Create);
@@ -8489,14 +8935,14 @@ begin
     // if the type is dtFitH or dtFitBH, only Top property is used.
     dtFitH,
     dtFitBH:
-      if fValues[1] >= -DEST_MAX_VALUE then
+      if fValues[1] >= 0 then
         result.AddItem(TPdfNumber.Create(Top))
       else
         result.AddItem(TPdfNull.Create);
-    // if the type is dtFitV or dtFitBV, only Top property is used.
+    // if the type is dtFitV or dtFitBV, only Left property is used.
     dtFitV,
     dtFitBV:
-      if fValues[0] >= -DEST_MAX_VALUE then
+      if fValues[0] >= 0 then
         result.AddItem(TPdfNumber.Create(Left))
       else
         result.AddItem(TPdfNull.Create);
@@ -8539,18 +8985,8 @@ begin
 end;
 
 function TPdfOutlineEntry.AddChild(TopPosition: integer): TPdfOutlineEntry;
-var
-  TmpEntry: TPdfOutlineEntry;
 begin
   result := TPdfOutlineEntry.Create(self, TopPosition); // may raise
-  // increment total Count variable
-  inc(fCount);
-  TmpEntry := Parent;
-  while TmpEntry <> nil do
-  begin
-    TmpEntry.fCount := TmpEntry.fCount + 1;
-    TmpEntry := TmpEntry.Parent;
-  end;
   if fFirst = nil then
     fFirst := result;
   if fLast <> nil then
@@ -8559,14 +8995,56 @@ begin
   fLast := result;
 end;
 
+// the entries below Entry a reader shows (ISO 32000-1 Table 153): each child,
+// and what an open child shows in turn - read at saving, as Opened may
+// change after the entries were added
+function OutlineVisible(Entry: TPdfOutlineEntry): integer;
+begin
+  result := 0;
+  Entry := Entry.First;
+  while Entry <> nil do
+  begin
+    inc(result);
+    if Entry.Opened then
+      inc(result, OutlineVisible(Entry));
+    Entry := Entry.Next;
+  end;
+end;
+
+// true if an entry below Entry is open
+function OutlineAnyOpen(Entry: TPdfOutlineEntry): boolean;
+begin
+  result := true;
+  Entry := Entry.First;
+  while Entry <> nil do
+  begin
+    if Entry.Opened or
+       OutlineAnyOpen(Entry) then
+      exit;
+    Entry := Entry.Next;
+  end;
+  result := false;
+end;
+
+function TPdfOutlineEntry.GetTitle: string;
+begin
+  result := Utf8ToString(fTitle);
+end;
+
+procedure TPdfOutlineEntry.SetTitle(const Value: string);
+begin
+  fTitle := StringToUtf8(Value);
+end;
+
 procedure TPdfOutlineEntry.Save;
 begin
   Data.AddItem('Parent', fParent.Data);
+  // a closed entry: minus the number it would show opened
   if Opened then
-    Data.AddItem('Count', fCount)
+    Data.AddItem('Count', OutlineVisible(self))
   else
-    Data.AddItem('Count', -fCount);
-  Data.AddItemTextString('Title', fTitle);
+    Data.AddItem('Count', -OutlineVisible(self));
+  Data.AddItemTextUtf8('Title', fTitle);
   if fDest <> nil then
     Data.AddItem('Dest', fDest.GetValue);
   if fFirst <> nil then
@@ -8601,7 +9079,9 @@ end;
 
 procedure TPdfOutlineRoot.Save;
 begin
-  Data.AddItem('Count', fCount);
+  // Table 152: omitted while no entry is open
+  if OutlineAnyOpen(self) then
+    Data.AddItem('Count', OutlineVisible(self));
   if fFirst <> nil then
   begin
     Data.AddItem('First', fFirst.Data);
@@ -8632,6 +9112,7 @@ begin
   else // GetACP can be<>SysLocale
     fCodePage := ACodePage;
   fCharSet := CodePageToCharSet(fCodePage);
+  fPdfStringUtf8 := fCodePage = CP_UTF8;
   fEngine := TSynAnsiConvert.Engine(fCodePage);
   DefaultPaperSize := psA4;
   fRawPages := TSynList.Create;
@@ -8904,6 +9385,44 @@ begin
     result.AddItem('Dest', aDest.GetValue);
 end;
 
+// a URI action holds 7-bit ASCII (ISO 32000-1 12.6.4.7): a byte beyond it,
+// a control or a space percent encoded, as RFC 3986 encodes UTF-8
+function UriAscii(const Url: RawUtf8): RawUtf8;
+const
+  HEX: array[0..15] of AnsiChar = '0123456789ABCDEF';
+var
+  i, n: PtrInt;
+  b: byte;
+begin
+  n := 0;
+  for i := 1 to length(Url) do
+    if (ord(Url[i]) <= 32) or
+       (ord(Url[i]) >= 127) then
+      inc(n);
+  if n = 0 then
+  begin
+    result := Url;
+    exit;
+  end;
+  SetLength(result, length(Url) + n * 2);
+  n := 0;
+  for i := 1 to length(Url) do
+  begin
+    b := ord(Url[i]);
+    inc(n);
+    if (b <= 32) or
+       (b >= 127) then
+    begin
+      result[n] := '%';
+      result[n + 1] := HEX[b shr 4];
+      result[n + 2] := HEX[b and 15];
+      inc(n, 2);
+    end
+    else
+      result[n] := Url[i];
+  end;
+end;
+
 function TPdfDocument.CreateHyperLink(const ARect: TPdfRect; const url: RawUtf8;
   BorderStyle: TPdfAnnotationBorder; BorderWidth: integer): TPdfDictionary;
 var
@@ -8914,7 +9433,7 @@ begin
   aURIObj.fSaveAtTheEnd := true;
   aURIObj.AddItem('Type', 'Action');
   aURIObj.AddItem('S', 'URI');
-  aURIObj.AddItemTextUtf8('URI', url);
+  aURIObj.AddItemTextUtf8('URI', UriAscii(url));
   fXRef.AddObject(aURIObj);
   result.AddItem('A', aURIObj);
 end;
@@ -8980,6 +9499,7 @@ const
     0, 412876800, 2773417984, 4228120576, 542792024, 0, 2368995328, 748683264,
     2500788224, 542792024, 0, 824573952, 789577728, 2629697536);
 begin
+  CheckPdfAEncryption(fPdfA); // before the document is freed
   fLastOutline := nil;
   fRawPages.Clear;
   fBookMarks.Clear;
@@ -9005,6 +9525,7 @@ begin
     fCanvas.fPageFontList := nil;
     fCanvas.fArtifactOpen := false;
     fCanvas.fPathArtifact := false;
+    fCanvas.fMarkedContentDepth := 0;
   end;
   fStructTree := nil;
   if fStructStack <> nil then
@@ -9032,7 +9553,7 @@ begin
     fRoot.Data.AddItem('Outlines', fOutlineRoot.Data);
   end;
   CreateInfo;
-  fInfo.CreationDate := now;
+  fInfo.CreationDate := NowUtc; // written with 'Z', as UT
   fCurrentPages := CreatePages(nil); // nil -> create root Pages XObject
   fRoot.SetPages(fCurrentPages);
   needFileID := false;
@@ -9041,6 +9562,7 @@ begin
     NeedFileFormat(pdf15);
     dic := TPdfDictionary.Create(fXRef);
     dicD := TPdfDictionary.Create(fXRef);
+    dicD.AddItemText('Name', 'Default'); // required by PDF/A-2 and A-3 6.9
     dicD.AddItem('BaseState', 'ON');  // must be ON in default configuration
     dicD.AddItem('OFF', TPdfArray.Create(fXRef));
     dicD.AddItem('Order', TPdfArray.Create(fXRef));
@@ -9063,11 +9585,6 @@ begin
     end
     else
       NeedFileFormat(pdf14);
-    {$ifdef USE_PDFSECURITY}
-    if fEncryption <> nil then
-      raise EPdfInvalidOperation.Create(
-        'PDF/A not allowed when encryption is enabled');
-    {$endif USE_PDFSECURITY}
     fUseFontFallBack := true;
     fOutputIntents := TPdfArray.Create(fXRef);
     dic := TPdfDictionary.Create(fXRef);
@@ -9137,6 +9654,8 @@ var
 begin
   if fCurrentPages = nil then
     raise EPdfInvalidOperation.Create('AddPage');
+  if fCanvas.fPage <> nil then
+    fCanvas.CheckNoOpenContent; // before the document changes
   // create a new page object and add it to the current pages dictionary
   result := fTPdfPageClass.Create(self);
   fXRef.AddObject(result);
@@ -9231,11 +9750,22 @@ begin
   end;
 end;
 
+procedure TPdfDocument.CheckPdfAEncryption(Level: TPdfALevel);
+begin
+  {$ifdef USE_PDFSECURITY}
+  if (Level <> pdfaNone) and
+     (fEncryption <> nil) then
+    raise EPdfInvalidOperation.Create(
+      'PDF/A not allowed when encryption is enabled');
+  {$endif USE_PDFSECURITY}
+end;
+
 procedure TPdfDocument.FreeDoc;
 var
   i: PtrInt;
 begin
   FreeAndNil(fSaveToStreamWriter); // a SaveToStreamDirectBegin never ended
+  fSaveStarted := false;
   if fXObjectList <> nil then
   begin
     FreeAndNil(fXObjectList);
@@ -9254,6 +9784,9 @@ procedure TPdfDocument.SaveToStream(AStream: TStream; ForceModDate: TDateTime = 
 begin
   if fCanvas.Page = nil then
     RaiseInvalidOperation;
+  // before SaveToStreamDirectBegin, which consumes the document: the caller
+  // may close the element and save again
+  CheckStructClosed;
   SaveToStreamDirectBegin(AStream, ForceModDate);
   SaveToStreamDirectEnd;
 end;
@@ -9263,12 +9796,37 @@ begin
   raise EPdfInvalidOperation.Create('TPdfDocument.Document is null');
 end;
 
+procedure TPdfDocument.CheckStructClosed;
+begin
+  if fTagged and
+     (fStructTree <> nil) and
+     (fStructStack.Count > 0) then
+    raise EPdfInvalidOperation.CreateUtf8(
+      '% struct element(s) left open: missing EndStructContent',
+      [fStructStack.Count]);
+end;
+
+procedure TPdfDocument.CheckNotSaved;
+begin
+  // the first save consumed the document: every object keeps its offset and
+  // is never written again, the subsets and the structure tree are built
+  if fSaveStarted then
+    raise EPdfInvalidOperation.Create(
+      'TPdfDocument already saved: call NewDoc for another document');
+end;
+
 function TPdfDocument.SaveToFile(const aFileName: TFileName): boolean;
 var
   str: TStream;
 begin
+  CheckNotSaved; // before fmCreate empties the file of the first save
+  result := false;
   try
     str := TFileStreamEx.Create(aFileName, fmCreate);
+  except
+    exit; // the file cannot be created (opened in a reader?)
+  end;
+  try
     try
       SaveToStream(str);
       result := true;
@@ -9276,8 +9834,14 @@ begin
       str.Free;
     end;
   except
-    on E: Exception do // error on file creation (opened in reader?)
-      result := false;
+    on E: Exception do
+    begin
+      DeleteFile(aFileName); // never leave a truncated file
+      // a caller error or a conformance stop (a struct element left open,
+      // an unreadable font under PDF/A) keeps its message, as SaveToStream
+      if E.InheritsFrom(ESynException) then
+        raise;
+    end;
   end;
 end;
 
@@ -9290,15 +9854,6 @@ const
     ' ', 'A', 'B', 'A', 'B', 'A', 'B', 'U');
   // PDF/A conformation requires at least four binary (>#128) characters
   PDFA_MARKER: array[0..5] of byte = (ord('%'), 237, 238, 239, 240, 10);
-
-// the /Info text fields as XMP element content: a title such as 'R&D' would
-// otherwise make the whole packet unparsable
-function XmpText(const Value: string): RawUtf8;
-begin
-  // '&' first, so the entities added next are not escaped a second time
-  result := StringReplaceAll(StringToUtf8(Value),
-    ['&', '&amp;', '<', '&lt;', '>', '&gt;']);
-end;
 
 const
   // the namespaces of a PDF/A extension schema description (ISO 19005-1 6.7.8)
@@ -9323,6 +9878,8 @@ const
     '</rdf:li></rdf:Seq></pdfaSchema:property></rdf:li>';
   XMP_FACTURX_NS = 'urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#';
 
+// text as XMP element content: a title such as 'R&D' would otherwise make the
+// whole packet unparsable - '&' first, so the entities added next stay single
 function XmpTextUtf8(const Value: RawUtf8): RawUtf8;
 begin
   result := StringReplaceAll(Value, ['&', '&amp;', '<', '&lt;', '>', '&gt;']);
@@ -9376,6 +9933,7 @@ var
 begin
   if fSaveToStreamWriter <> nil then
     raise EPdfInvalidOperation.Create('SaveToStreamDirectBegin called twice');
+  CheckNotSaved;
   // /PageMode /UseAttachments needs PDF 1.6 (ISO 32000-1 table 28), which
   // PDF/A-1 (PDF 1.4) excludes - checked before anything is written
   if fRoot.PageMode = pmUseAttachments then
@@ -9388,9 +9946,10 @@ begin
   for i := 0 to fFontList.Count - 1 do
     if TPdfFont(fFontList.List[i]).fTrueTypeFontsIndex <> 0 then
       CheckFontProgram(TPdfFontTrueType(fFontList.List[i]));
+  fSaveStarted := true;
   // write all objects to specified stream
   if ForceModDate = 0 then
-    fInfo.ModDate := Now
+    fInfo.ModDate := NowUtc
   else
     fInfo.ModDate := ForceModDate;
   fRoot.SaveOpenAction;
@@ -9407,23 +9966,23 @@ begin
       Add('Z</xmp:CreateDate><xmp:ModifyDate>').
       AddIso8601(Info.ModDate).
       Add('Z</xmp:ModifyDate><xmp:CreatorTool>').
-      Add(XmpText(Info.Creator)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Creator'))).
       Add('</xmp:CreatorTool></rdf:Description>' +
       '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
       '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">').
-      Add(XmpText(Info.Title)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Title'))).
       Add('</rdf:li></rdf:Alt></dc:title>' +
       '<dc:creator><rdf:Seq><rdf:li xml:lang="x-default">').
-      Add(XmpText(Info.Author)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Author'))).
       Add('</rdf:li></rdf:Seq></dc:creator>' +
       '<dc:description><rdf:Alt><rdf:li xml:lang="x-default">').
-      Add(XmpText(Info.Subject)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Subject'))).
       Add('</rdf:li></rdf:Alt></dc:description>' +
       '</rdf:Description>').
       Add(Info.CustomMetadata).
       Add('<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">' +
       '<pdf:Keywords>').
-      Add(XmpText(Info.Keywords)).
+      Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Keywords'))).
       Add('</pdf:Keywords>' +
       '<pdf:Producer>' + PDF_PRODUCER + '</pdf:Producer></rdf:Description>' +
       '<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">' +
@@ -9477,12 +10036,15 @@ begin
     '<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/">' +
     '<xmp:CreateDate>').AddIso8601(Info.CreationDate).
     Add('Z</xmp:CreateDate><xmp:ModifyDate>').AddIso8601(Info.ModDate).
-    Add('Z</xmp:ModifyDate><xmp:CreatorTool>').Add(XmpText(Info.Creator)).
+    Add('Z</xmp:ModifyDate><xmp:CreatorTool>').
+    Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Creator'))).
     Add('</xmp:CreatorTool></rdf:Description>' +
     '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
-    '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">').Add(XmpText(Info.Title)).
+    '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">').
+    Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Title'))).
     Add('</rdf:li></rdf:Alt></dc:title>' +
-    '<dc:creator><rdf:Seq><rdf:li>').Add(XmpText(Info.Author)).
+    '<dc:creator><rdf:Seq><rdf:li>').
+    Add(XmpTextUtf8(Info.Data.PdfTextUtf8ValueByName('Author'))).
     Add('</rdf:li></rdf:Seq></dc:creator></rdf:Description>' +
     '<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">' +
     '<pdf:Producer>' + PDF_PRODUCER + '</pdf:Producer></rdf:Description>' +
@@ -9540,10 +10102,7 @@ begin
     // serialize Tagged PDF structure tree before writing pending objects
     if fTagged and (fStructTree <> nil) then
     begin
-      if fStructStack.Count > 0 then
-        raise EPdfInvalidOperation.CreateUtf8(
-          '% struct element(s) left open: missing EndStructContent',
-          [fStructStack.Count]);
+      CheckStructClosed; // streamed: pages are drawn after the begin
       SerializeStructTree;
       WriteTaggedMetadata;
     end;
@@ -9614,15 +10173,19 @@ type
     AltText: RawUtf8;
     /// indirect dictionary, assigned in SerializeStructTree
     Dic: TPdfDictionary;
-    /// true once BBox* hold the extent of what was drawn inside a Figure
+    /// true once BBox* hold the extent of what was drawn inside a Figure or
+    // a Table
     HasBBox: boolean;
-    /// extent of a Figure in PDF user space, written as its /BBox layout
-    // attribute (PDF/UA-1 7.3, PAC: "Figure element ... with no bounding box")
+    /// extent of a Figure or Table in PDF user space, written as its /BBox
+    // layout attribute (ISO 32000-1 Table 344; PDF/UA-1 7.3, PAC: "Figure
+    // element ... with no bounding box")
     BBoxLeft, BBoxBottom, BBoxRight, BBoxTop: single;
+    /// the page BBox* were drawn on; -2 once drawing went on another page
+    BBoxPage: integer;
     destructor Destroy; override;
     procedure AddKid(aKid: TPdfStructElement);
     procedure AddMCID(aMCID, aPageIndex: integer);
-    procedure ExtendBBox(x1, y1, x2, y2: single);
+    procedure ExtendBBox(x1, y1, x2, y2: single; aPage: integer);
   end;
 
 const
@@ -9665,7 +10228,7 @@ begin
   aKid.Parent := self;
 end;
 
-procedure TPdfStructElement.ExtendBBox(x1, y1, x2, y2: single);
+procedure TPdfStructElement.ExtendBBox(x1, y1, x2, y2: single; aPage: integer);
 var
   tmp: single;
 begin
@@ -9684,12 +10247,15 @@ begin
   if not HasBBox then
   begin
     HasBBox := true;
+    BBoxPage := aPage;
     BBoxLeft := x1;
     BBoxBottom := y1;
     BBoxRight := x2;
     BBoxTop := y2;
     exit;
   end;
+  if aPage <> BBoxPage then
+    BBoxPage := -2; // a box of two pages' coordinates means nothing
   if x1 < BBoxLeft then
     BBoxLeft := x1;
   if y1 < BBoxBottom then
@@ -9716,13 +10282,16 @@ begin
 end;
 
 procedure TPdfDocument.SerializeStructTree;
+type
+  TStructElemDynArray = array of TPdfStructElement;
 var
-  i, j, pageIdx, maxPage, mcid: integer;
+  i, j, pageIdx, maxPage, mcid, onePage: integer;
   elem: TPdfStructElement;
   docDic, parentTreeDic, attr: TPdfDictionary;
   kidsArr, numsArr, pageArr, mcrArr: TPdfArray;
   page: TPdfPage;
-  maxMCID: integer;
+  owners: array of TStructElemDynArray;
+  slots: TIntegerDynArray;
 
   // one /MCR dict for MCIDs[aIndex] - /Pg is written when the region sits on
   // another page than the element itself (a block split by a page break)
@@ -9747,6 +10316,24 @@ var
     for m := 0 to aElem.MCIDCount - 1 do
       if aElem.MCIDPages[m] <> aElem.PageIndex then
         exit;
+    result := true;
+  end;
+
+  // a container has no regions of its own: its descendants' decide
+  function TreeOnOnePage(aElem: TPdfStructElement; var aPage: integer): boolean;
+  var
+    m: integer;
+  begin
+    result := false;
+    for m := 0 to aElem.MCIDCount - 1 do
+      if aPage < 0 then
+        aPage := aElem.MCIDPages[m]
+      else if aElem.MCIDPages[m] <> aPage then
+        exit;
+    if aElem.Kids <> nil then
+      for m := 0 to aElem.Kids.Count - 1 do
+        if not TreeOnOnePage(TPdfStructElement(aElem.Kids.List[m]), aPage) then
+          exit;
     result := true;
   end;
 
@@ -9775,13 +10362,13 @@ var
           (aElem.KidSeqs[k] < aElem.MCIDSeqs[m])) then
       begin
         kid := TPdfStructElement(aElem.Kids.List[k]);
-        arr.AddItem(kid.Dic);
+        arr.AddNew(kid.Dic);
         WriteKids(kid);
         inc(k);
       end
       else
       begin
-        arr.AddItem(NewMCR(aElem, m));
+        arr.AddNew(NewMCR(aElem, m));
         inc(m);
       end;
     aElem.Dic.AddItem('K', arr);
@@ -9830,15 +10417,20 @@ begin
     // PDF/UA-1 7.5: a header cell has to name the cells it heads (PAC: "no
     // associated subcells") - psrTH heads its column,
     // psrTHRow its row, e.g. the label of a totals line
+    onePage := elem.PageIndex;
     if elem.Role = psrTH then
       elem.Dic.AddItem('A', TPdfRawText.Create('<</O/Table/Scope/Column>>'))
     else if elem.Role = psrTHRow then
       elem.Dic.AddItem('A', TPdfRawText.Create('<</O/Table/Scope/Row>>'))
-    // PDF/UA-1 7.3: a Figure on one page needs its bounding box (PAC: "Figure
-    // element on a single page with no bounding box")
-    else if (elem.Role = psrFigure) and
-            elem.HasBBox and
-            FigureOnOnePage(elem) then
+    // a Figure or Table on one page needs its bounding box (ISO 32000-1
+    // Table 344; PDF/UA-1 7.3, PAC: "Figure element on a single page with
+    // no bounding box")
+    else if elem.HasBBox and
+            (((elem.Role = psrFigure) and
+              FigureOnOnePage(elem)) or
+             ((elem.Role = psrTable) and
+              (elem.BBoxPage = elem.PageIndex) and
+              TreeOnOnePage(elem, onePage))) then
     begin
       attr := TPdfDictionary.Create(fXRef);
       attr.AddItem('O', 'Layout');
@@ -9856,7 +10448,7 @@ begin
         // one logical block, several regions (page break): /K is an MCR array
         mcrArr := TPdfArray.Create(fXRef);
         for j := 0 to elem.MCIDCount - 1 do
-          mcrArr.AddItem(NewMCR(elem, j));
+          mcrArr.AddNew(NewMCR(elem, j));
         elem.Dic.AddItem('K', mcrArr);
       end;
   end;
@@ -9867,7 +10459,7 @@ begin
     elem := TPdfStructElement(fStructElems[i]);
     if elem.Parent = nil then
     begin
-      kidsArr.AddItem(elem.Dic);
+      kidsArr.AddNew(elem.Dic);
       WriteKids(elem);
     end;
   end;
@@ -9888,43 +10480,50 @@ begin
       if elem.MCIDPages[j] > maxPage then
         maxPage := elem.MCIDPages[j];
   end;
+  // two passes over the elements, not a search per (page, MCID) slot, which
+  // is quadratic; the first element in creation order owns a slot, as that
+  // search found it
+  SetLength(slots, maxPage + 1); // the slots of each page: its highest MCID + 1
+  for i := 0 to fStructElems.Count - 1 do
+  begin
+    elem := TPdfStructElement(fStructElems[i]);
+    for j := 0 to elem.MCIDCount - 1 do
+    begin
+      pageIdx := elem.MCIDPages[j];
+      if (pageIdx >= 0) and
+         (elem.MCIDs[j] >= slots[pageIdx]) then
+        slots[pageIdx] := elem.MCIDs[j] + 1;
+    end;
+  end;
+  SetLength(owners, maxPage + 1);
+  for pageIdx := 0 to maxPage do
+    SetLength(owners[pageIdx], slots[pageIdx]); // nil slots
+  for i := 0 to fStructElems.Count - 1 do
+  begin
+    elem := TPdfStructElement(fStructElems[i]);
+    for j := 0 to elem.MCIDCount - 1 do
+    begin
+      pageIdx := elem.MCIDPages[j];
+      mcid := elem.MCIDs[j];
+      if (pageIdx >= 0) and
+         (mcid >= 0) and
+         (owners[pageIdx][mcid] = nil) then
+        owners[pageIdx][mcid] := elem;
+    end;
+  end;
   numsArr := TPdfArray.Create(fXRef);
   for pageIdx := 0 to maxPage do
   begin
-    maxMCID := 0;
-    for i := 0 to fStructElems.Count - 1 do
-    begin
-      elem := TPdfStructElement(fStructElems[i]);
-      for j := 0 to elem.MCIDCount - 1 do
-        if (elem.MCIDPages[j] = pageIdx) and
-           (elem.MCIDs[j] >= maxMCID) then
-          maxMCID := elem.MCIDs[j] + 1;
-    end;
-    if maxMCID = 0 then
+    if owners[pageIdx] = nil then
       continue;
     pageArr := TPdfArray.Create(fXRef);
-    for mcid := 0 to maxMCID - 1 do
-    begin
-      elem := nil;
-      for i := 0 to fStructElems.Count - 1 do
-      begin
-        for j := 0 to TPdfStructElement(fStructElems[i]).MCIDCount - 1 do
-          if (TPdfStructElement(fStructElems[i]).MCIDPages[j] = pageIdx) and
-             (TPdfStructElement(fStructElems[i]).MCIDs[j] = mcid) then
-          begin
-            elem := TPdfStructElement(fStructElems[i]);
-            break;
-          end;
-        if elem <> nil then
-          break;
-      end;
-      if elem <> nil then
-        pageArr.AddItem(elem.Dic)
+    for mcid := 0 to length(owners[pageIdx]) - 1 do
+      if owners[pageIdx][mcid] <> nil then
+        pageArr.AddNew(owners[pageIdx][mcid].Dic)
       else
-        pageArr.AddItem(TPdfNull.Create);
-    end;
-    numsArr.AddItem(TPdfNumber.Create(pageIdx));
-    numsArr.AddItem(pageArr);
+        pageArr.AddNew(TPdfNull.Create);
+    numsArr.AddNew(TPdfNumber.Create(pageIdx));
+    numsArr.AddNew(pageArr);
   end;
   parentTreeDic.AddItem('Nums', numsArr);
   // Step 6: fill StructTreeRoot with K, ParentTree, ParentTreeNextKey
@@ -10067,6 +10666,17 @@ begin
     end;
 end;
 
+function TPdfDocument.NotdefRefusedBy: RawUtf8;
+begin
+  // ISO 19005-2 6.2.11.8 and ISO 14289-1 7.21.8: no reference to .notdef
+  if fPdfA <> pdfaNone then
+    result := 'PDF/A'
+  else if fTagged then
+    result := 'PDF/UA'
+  else
+    result := '';
+end;
+
 function TPdfDocument.FontEmbedded(aFontIndex: integer): boolean;
 begin
   // PDF/UA (Tagged) needs every font embedded, as PDF/A does: EmbeddedTtf
@@ -10074,12 +10684,19 @@ begin
   result := (fPdfA <> pdfaNone) or
             fTagged or
             (EmbeddedTtf and
-             ((fEmbeddedTtfIgnore = nil) or
-              (fEmbeddedTtfIgnore.IndexOf(fTrueTypeFonts[aFontIndex]) < 0)));
+             not FontIgnored(aFontIndex));
+end;
+
+function TPdfDocument.FontIgnored(aFontIndex: integer): boolean;
+begin
+  result := (fEmbeddedTtfIgnore <> nil) and
+            (fEmbeddedTtfIgnore.IndexOf(fTrueTypeFonts[aFontIndex]) >= 0);
 end;
 
 procedure TPdfDocument.CheckFontProgram(aFont: TPdfFontTrueType);
 begin
+  // before fSaveStarted: the caller may undo it and save again
+  aFont.CheckEmbeddingKept;
   // a CFF face without CIDs (name-keyed, or one the reader refused) is
   // embedded as an OpenType font file (ISO 32000-1 table 126: PDF 1.6)
   if aFont.Unicode or
@@ -10168,8 +10785,10 @@ end;
 function CompareLogFontW(const L1: TFontRequest; const L2: TLogFontW): boolean;
   {$ifdef HASINLINE} inline;{$endif}
 begin
+  // the charset keys the font as in the other GetRegisteredTrueTypeFont
   if (L1.Weight <> L2.lfWeight) or
-     (L1.Italic <> L2.lfItalic) then
+     (L1.Italic <> L2.lfItalic) or
+     (L1.CharSet <> L2.lfCharSet) then
     // ignore lfHeight/lfUnderline/lfStrikeOut:
     // font size/underline/strike are internal to PDF graphics state
     result := false
@@ -10198,7 +10817,11 @@ procedure TPdfDocument.SetStandardFontsReplace(Value: boolean);
 begin
   // Standard PDF fonts (14 base fonts) are charset-independent: the PDF spec
   // defines them regardless of locale/codepage. Don't block them for non-ANSI charsets.
-  fStandardFontsReplace := Value;
+  // PDF/A and PDF/UA forbid them unembedded (ISO 19005-3 6.2.11.4.1, ISO
+  // 14289-1 7.21.4.1), whichever is set first
+  fStandardFontsReplace := Value and
+                           (fPdfA = pdfaNone) and
+                           not fTagged;
 end;
 
 function TPdfDocument.GetEmbeddedTtfIgnore: TRawUtf8List;
@@ -10294,7 +10917,8 @@ begin // from PDF 1.3 #5.5.2
        (result[i] >= #127) then
       Delete(result, i, 1); // spaces and not ASCII chars are removed
   if not IsAnsiCompatible(aFontName) then // unique non-void font name
-    result := result + PdfString(CardinalToHexLower(DefaultHasher(
+    // crc32c, not DefaultHasher: the same name on every CPU and in every run
+    result := result + PdfString(CardinalToHexLower(crc32c(
       0, pointer(aFontName), length(aFontName))));
   if pfsItalic in AStyle then
     if pfsBold in AStyle then
@@ -10311,20 +10935,32 @@ function TPdfDocument.TtfFontPostcriptName(aFontIndex: integer;
 const
   NAME_POSTCRIPT = 6;
 var
-  fName: TWordDynArray;
+  fName, fHead: TWordDynArray;
   name: ^TNameFmt4;
+  head: ^TCmapHEAD;
   aFontName: RawUtf8;
-  i, L: integer;
+  i, j, L, k: integer;
+  size, swapped: cardinal;
   Rec: ^TNameRecord;
-  PW: pointer;
+  PB: PByteArray;
+  u: SynUnicode;
+
+  // byte k of the table as the font file holds it
+  function TableByte(k: cardinal): word;
+  begin
+    if k < swapped then
+      k := k xor 1;
+    result := PB[k];
+  end;
+
 begin
   aFontName := fTrueTypeFonts[aFontIndex];
-  // also when the face has no English (3,1) PostScript name
+  // the family name when the face has no English (3,1) PostScript name;
+  // /BaseFont is that name otherwise, whatever the family (ISO 32000-1 9.6.3)
   result := TrueTypeFontName(aFontName, AStyle);
-  if IsAnsiCompatible(aFontName) or
-     (AFont = nil) then
-    exit; // no need to search for the PostScript name field in Ttf content
-  name := GetTtfData(AFont.fFace, 'name', fName);
+  if AFont = nil then
+    exit;
+  name := GetTtfData(AFont.fFace, 'name', fName, @size);
   if (name = nil) or
      (name^.format <> 0) then
     exit;
@@ -10335,17 +10971,31 @@ begin
        (Rec^.encodingID = 1) and
        (Rec^.languageID = $409) then
     begin
-      PW := PAnsiChar(name) + name^.stringOffset + Rec^.offset;
+      // GetTtfData() swapped every whole word, not a last odd byte: a
+      // string at an odd offset is read byte by byte (big-endian)
+      PB := pointer(name);
+      swapped := size and not 1;
+      k := name^.stringOffset + Rec^.offset;
       L := Rec^.length shr 1;
-      if Rec^.offset and 1 <> 0 then
-      begin // fix GetTtfData() wrong SwapBuffer()
-        dec(PByte(PW));
-        bswap16array(PW, L + 1); // restore big-endian original unaligned buffer
-        inc(PByte(PW));
-        bswap16array(PW, L);     // convert from big-endian at correct odd offset
+      if cardinal(k + L * 2) > size then
+        exit;
+      SetLength(u, L);
+      for j := 0 to L - 1 do
+        PWordArray(pointer(u))^[j] :=
+          (TableByte(k + j * 2) shl 8) or TableByte(k + j * 2 + 1);
+      RawUnicodeToUtf8(pointer(u), L, aFontName);
+      // the name of a styled face names its style (MicrosoftYaHei-Bold):
+      // a suffix only for a requested style the face lacks
+      head := GetTtfData(AFont.fFace, 'head', fHead);
+      if (head <> nil) and
+         (length(fHead) * 2 >= SizeOf(TCmapHEAD)) then
+      begin
+        if head^.macStyle and 1 <> 0 then
+          exclude(AStyle, pfsBold);
+        if head^.macStyle and 2 <> 0 then
+          exclude(AStyle, pfsItalic);
       end;
-      RawUnicodeToUtf8(PW, L, aFontName);
-      result := TrueTypeFontName(aFontName, AStyle); // adjust name and style
+      result := TrueTypeFontName(aFontName, AStyle);
       exit;
     end
     else
@@ -10353,6 +11003,12 @@ begin
 end;
 
 function TPdfDocument.CreateOutline(const Title: string; Level: integer;
+  TopPosition: single): TPdfOutlineEntry;
+begin
+  result := CreateOutlineUtf8(StringToUtf8(Title), Level, TopPosition);
+end;
+
+function TPdfDocument.CreateOutlineUtf8(const Title: RawUtf8; Level: integer;
   TopPosition: single): TPdfOutlineEntry;
 begin
   result := nil;
@@ -10372,7 +11028,7 @@ begin
       result := result.Parent;
   end;
   result := result.AddChild(trunc(TopPosition));
-  result.Title := Title;
+  result.TitleUtf8 := Title;
   result.Level := Level;
   fLastOutline := result;
 end;
@@ -10651,15 +11307,51 @@ const
   AFRelationshipNames: array[TPdfAFRelationship] of PDFString = (
     'Unspecified', 'Source', 'Data', 'Alternative', 'Supplement');
 
+// the bytes TPdfTextUtf8 writes for Value: a name tree is sorted by them
+// (ISO 32000-1 7.9.6) - Latin-1, or a byte order mark and UTF-16BE
+function PdfTextBytes(const Value: RawUtf8): RawByteString;
+var
+  u: RawByteString;
+  i: PtrInt;
+begin
+  if PdfDocLiteral(pointer(Value)) then
+  begin
+    result := Utf8ToWinAnsi(Value);
+    exit;
+  end;
+  u := Utf8DecodeToUnicodeRawByteString(Value); // UTF-16LE
+  SetLength(result, length(u) + 2);
+  result[1] := AnsiChar($fe);
+  result[2] := AnsiChar($ff);
+  i := 1;
+  while i < length(u) do
+  begin
+    result[i + 2] := u[i + 1];
+    result[i + 3] := u[i];
+    inc(i, 2);
+  end;
+end;
+
 function TPdfDocument.CreateFileAttachmentFrom(const Buffer: RawByteString;
   const Title, Description, MimeType: string; CreationDate, ModDate: TDateTime;
+  Stream: TStream; Relationship: TPdfAFRelationship): TPdfDictionary;
+begin
+  result := CreateFileAttachmentFromUtf8(Buffer, StringToUtf8(Title),
+    StringToUtf8(Description), StringToUtf8(MimeType), CreationDate, ModDate,
+    Stream, Relationship);
+end;
+
+function TPdfDocument.CreateFileAttachmentFromUtf8(const Buffer: RawByteString;
+  const Title, Description, MimeType: RawUtf8; CreationDate, ModDate: TDateTime;
   Stream: TStream; Relationship: TPdfAFRelationship): TPdfDictionary;
 var
   fs, ef, ndic, efdic, parms: TPdfDictionary;
   arr, af: TPdfArray;
   str: TPdfStream;
-  txt: TPdfTextString;
+  txt: TPdfTextUtf8;
   mime: RawUtf8;
+  key: RawByteString;
+  i: integer;
 begin
   // create embedded file stream with main attributes
   str := TPdfStream.Create(self);
@@ -10669,9 +11361,9 @@ begin
     str.Writer.AddFrom(Stream);
   str.Attributes.AddItem('Type', 'EmbeddedFile');
   if MimeType <> '' then
-    StringToUtf8(MimeType, mime)
-  else if Pos('.', Title) <> 0 then
-    mime := GetMimeContentType(Buffer, Title)
+    mime := MimeType
+  else if PosExChar('.', Title) <> 0 then
+    mime := GetMimeContentType(Buffer, Utf8ToString(Title))
   else
     mime := GetMimeContentType(Buffer);
   str.Attributes.AddItem('Subtype', mime);
@@ -10689,9 +11381,9 @@ begin
   fs := TPdfDictionary.Create(fXref);
   fXref.AddObject(fs);
   fs.AddItem('Type', 'Filespec');
-  fs.AddItemTextString('F', Title);
-  fs.AddItemTextString('UF', Title);
-  fs.AddItemTextString('Desc', Description);
+  fs.AddItemTextUtf8('F', Title);
+  fs.AddItemTextUtf8('UF', Title);
+  fs.AddItemTextUtf8('Desc', Description);
   fs.AddItem('AFRelationship', AFRelationshipNames[Relationship]);
   ef := TPdfDictionary.Create(fXref);
   ef.AddItem('F', str);
@@ -10714,10 +11406,15 @@ begin
   end
   else
     arr := efdic.PdfArrayByName('Names');
-  // add title and Filespec in Names array
-  txt := TPdfTextString.Create(Title);
-  arr.AddItem(txt);
-  arr.AddItem(fs);
+  // add title and Filespec in Names array, sorted by the key bytes (7.9.6)
+  txt := TPdfTextUtf8.Create(Title);
+  key := PdfTextBytes(txt.Value);
+  i := 0;
+  while (i < arr.ItemCount) and
+        (CompareBuf(PdfTextBytes(TPdfTextUtf8(arr.Items[i]).Value), key) <= 0) do
+    inc(i, 2);
+  arr.InsertItem(i, fs);
+  arr.InsertItem(i, txt);
   // PDF/A requires an AF (associated files) array at root
   if fPdfA >= pdfa2A then // no embedded file in PDF/A-1
   begin
@@ -10726,6 +11423,7 @@ begin
     begin
       af := TPdfArray.Create(fXRef);
       fxRef.AddObject(af);
+      af.fSaveAtTheEnd := true; // streamed: a file added after a page flush
       fRoot.Data.AddItem('AF', af);
     end;
     af.AddItem(fs);
@@ -10740,9 +11438,34 @@ begin
   NewDoc;
 end;
 
+procedure TPdfDocument.SetUseOutlines(Value: boolean);
+begin
+  fUseOutlines := Value;
+  // NewDoc creates the root only when the flag is set before it runs
+  if Value and
+     (fOutlineRoot = nil) then
+  begin
+    fOutlineRoot := TPdfOutlineRoot.Create(self);
+    fRoot.Data.AddItem('Outlines', fOutlineRoot.Data);
+  end;
+end;
+
+procedure TPdfDocument.SetDefaultLanguage(const Value: RawUtf8);
+begin
+  fDefaultLanguage := Value;
+  if fStructTree <> nil then // the first tagged page wrote /Lang already
+    if Value <> '' then
+      fRoot.Data.AddItemText('Lang', Value) // replaces it
+    else
+      fRoot.Data.RemoveItem('Lang');
+end;
+
 procedure TPdfDocument.SetPdfA(Value: TPdfALevel);
 begin
+  CheckPdfAEncryption(Value); // before anything changes
   fPdfA := Value;
+  if Value <> pdfaNone then
+    fStandardFontsReplace := false; // no unembedded base-14 face
   NewDoc;
 end;
 
@@ -10758,6 +11481,13 @@ begin
     result := Utf8ToString(fTrueTypeFonts[fFontFallBackIndex])
   else
     result := '';
+end;
+
+function TPdfDocument.PdfStringIsUtf8(const Text: PdfString): boolean;
+begin
+  result := fPdfStringUtf8 and
+            not IsAnsiCompatible(Text) and
+            IsValidUtf8(Text);
 end;
 
 function TPdfDocument.GetGeneratePdf15File: boolean;
@@ -10809,19 +11539,29 @@ procedure TPdfDocument.SetTagged(Value: boolean);
 begin
   // the font mode decides which metrics the whole document is measured with,
   // so switching it once pages exist would break lines with one face and set
-  // them with another
-  if Value and
-     (fRawPages.Count > 0) then
-    raise ESynException.Create('TPdfDocument.Tagged must be set before the ' +
-      'first AddPage: it selects the fonts the document is measured with');
+  // them with another; switched off, the catalog and the open BDCs of the
+  // tagged pages would stay without the tree they refer to
+  if fRawPages.Count > 0 then
+    if Value = fTagged then
+      exit // nothing to switch: the font flags set since stay as they are
+    else
+      raise ESynException.Create('TPdfDocument.Tagged must be set before ' +
+        'the first AddPage: it selects the fonts the document is measured with');
   {$ifdef USE_PDFSECURITY}
   // PDF/UA-1 7.16: assistive technology may extract the content of an
-  // encrypted file - P bit 10, always set by RC4-40
+  // encrypted file - P bit 10, or bit 5 for the revision 2 of RC4-40, which
+  // has no bit 10 (ISO 32000-1 table 22)
   if Value and
-     (fEncryption <> nil) and
-     (fEncryption.fFlags and $200 = 0) then
-    raise EPdfInvalidOperation.Create('TPdfDocument.Tagged (PDF/UA) needs ' +
-      'epContentExtraction in the encryption permissions');
+     (fEncryption <> nil) then
+    if fEncryption.fLevel = elRC4_40 then
+    begin
+      if fEncryption.fFlags and $10 = 0 then
+        raise EPdfInvalidOperation.Create('TPdfDocument.Tagged (PDF/UA) ' +
+          'needs epContentCopy in the permissions of elRC4_40');
+    end
+    else if fEncryption.fFlags and $200 = 0 then
+      raise EPdfInvalidOperation.Create('TPdfDocument.Tagged (PDF/UA) needs ' +
+        'epContentExtraction in the encryption permissions');
   {$endif USE_PDFSECURITY}
   fTagged := Value;
   if not fTagged then
@@ -10840,6 +11580,134 @@ end;
 
 
 { TPdfPage }
+
+// the next character of valid UTF-8 at P as UTF-16: returns its unit count
+function Utf8CharToUtf16(var P: PUtf8Char; Dest: PWideChar): integer;
+var
+  c: Ucs4CodePoint;
+begin
+  c := NextUtf8Ucs4(P);
+  if c >= UTF16_SURROGATE_MIN then
+  begin
+    dec(c, UTF16_SURROGATE_MIN);
+    Dest[0] := WideChar(UTF16_HISURROGATE_MIN + c shr 10);
+    Dest[1] := WideChar(UTF16_LOSURROGATE_MIN + c and $3ff);
+    result := 2;
+  end
+  else
+  begin
+    Dest[0] := WideChar(c);
+    result := 1;
+  end;
+end;
+
+// the width, in 1/1000 em, of a character as ShowText(PWideChar) draws it
+function UnicodeCharWidth(Font: TPdfFont; c: WideChar): integer;
+var
+  ansi: integer;
+  wa: TPdfFontTrueType;
+begin
+  if (c > #0) and
+     (c < ' ') then
+    c := ' '; // a control character is drawn as a space
+  if Font.FTrueTypeFontsIndex = 0 then
+  begin
+    // a base-14 font is written as WinAnsi, with ? for the rest
+    ansi := WideCharToWinAnsi(cardinal(c));
+    if ansi < 0 then
+      ansi := ord('?')
+    else if ansi = 160 then
+      ansi := 32;
+    if (TPdfFontWinAnsi(Font).fWinAnsiWidth <> nil) and
+       (ansi >= 32) then
+      result := TPdfFontWinAnsi(Font).fWinAnsiWidth[AnsiChar(ansi)]
+    else
+      result := TPdfFontWinAnsi(Font).fDefaultWidth;
+  end
+  else
+  begin
+    wa := TPdfFontTrueType(Font).WinAnsiFont;
+    result := wa.GetWideCharWidth(c);
+    // a character the font lacks: where it is drawn - the fallback
+    // font, or glyph 0 of this font, whose advance is its /DW; an
+    // ignorable one is not drawn at all (AddGlyphFromChar)
+    if (result = 0) and
+       wa.WideCharMissing(c) then
+      if IsDefaultIgnorable(ord(c)) then
+        result := 0
+      else if wa.FallbackOn then
+        result := wa.FallbackCharWidth(c)
+      else
+        result := wa.fDefaultWidth;
+  end;
+end;
+
+// true for a character the TrueType Font draws nothing for: an ignorable
+// one it lacks, which AddGlyphFromChar drops - no glyph for Tc either
+function UnicodeCharDropped(Font: TPdfFont; c: WideChar): boolean;
+begin
+  result := (Font.FTrueTypeFontsIndex <> 0) and
+            IsDefaultIgnorable(ord(c)) and
+            (WideCharToWinAnsi(ord(c)) < 0) and
+            TPdfFontTrueType(Font).WinAnsiFont.WideCharMissing(c);
+end;
+
+function TPdfPage.CharWidthAt(const Text: PdfString; var Index: integer;
+  Utf8: boolean; out Glyphs: integer): integer;
+var
+  p: PUtf8Char;
+  tmp: array[0..1] of WideChar;
+begin
+  if Utf8 and
+     (Text[Index] >= #$80) then
+  begin
+    // measured as ShowText draws it, from the same decoding
+    p := @Text[Index];
+    Glyphs := Utf8CharToUtf16(p, @tmp);
+    if Glyphs = 1 then
+    begin
+      result := UnicodeCharWidth(fFont, tmp[0]);
+      if UnicodeCharDropped(fFont, tmp[0]) then
+        Glyphs := 0;
+    end
+    else
+      result := UnicodeCharWidth(fFont, tmp[0]) +
+                UnicodeCharWidth(fFont, tmp[1]);
+    inc(Index, p - PUtf8Char(@Text[Index]));
+  end
+  else
+  begin
+    Glyphs := 1;
+    result := fFont.GetAnsiCharWidth(Text, Index);
+    if SysLocale.FarEast then
+      Index := NextCharIndex(Text, Index)
+    else
+      inc(Index);
+  end;
+end;
+
+procedure TPdfPage.AddCharWidth(const Text: PdfString; var Index: integer;
+  Utf8: boolean; var Units: Int64; var Chars: integer);
+var
+  w, glyphs: integer;
+begin
+  w := CharWidthAt(Text, Index, Utf8, glyphs);
+  inc(Units, w);
+  inc(Chars, glyphs); // Tc follows every glyph, one of no advance too (9.4.4)
+end;
+
+// summed in font units and counted spacings, not in rounded points: a long
+// line of a row that fits exactly would otherwise not; no Tc after the last
+// character, and Tz scales Tc and Tw as the glyphs (ISO 32000-1 9.4.4)
+function TPdfPage.SpacedWidth(Units: Int64; Chars, Spaces: integer): double;
+begin
+  result := Units * fFontSize / 1000 + Spaces * fWordSpace;
+  if Chars > 1 then
+    result := result + (Chars - 1) * fCharSpace;
+  if (fHorizontalScaling <> 0) and
+     (fHorizontalScaling <> 100) then
+    result := result * fHorizontalScaling / 100;
+end;
 
 constructor TPdfPage.Create(ADoc: TPdfDocument);
 begin
@@ -10887,35 +11755,36 @@ end;
 function TPdfPage.MeasureText(const Text: PdfString; Width: single): integer;
 var
   ch: AnsiChar;
-  w, tot: single;
-  i: integer;
+  fit: single;
+  i, next, chars, spaces: integer;
+  units: Int64;
+  utf8: boolean;
 begin
+  utf8 := (fDoc <> nil) and
+          fDoc.PdfStringIsUtf8(Text);
   result := 0;
-  tot := 0;
+  units := 0;
+  chars := 0;
+  spaces := 0;
   i := 1;
   while i <= Length(Text) do
   begin
     ch := Text[i];
-    w := fFont.GetAnsiCharWidth(Text, i) * fFontSize / 1000;
-    if (fHorizontalScaling <> 0) and
-       (fHorizontalScaling <> 100) then
-      w := w * fHorizontalScaling / 100;
-    if w > 0 then
-      w := w + fCharSpace
-    else
-      w := 0;
-    if (ch = ' ') and
-       (fWordSpace > 0) and
-       (i <> Length(Text)) then
-      w := w + fWordSpace;
-    tot := tot + w;
-    if tot > Width then
-      break;
-    if SysLocale.FarEast then
-      i := NextCharIndex(Text, i)
-    else
-      inc(i);
-    result := i;
+    next := i;
+    AddCharWidth(Text, next, utf8, units, chars);
+    // the prefix fits when its TextWidth does - no Tc and no Tw after its
+    // last character - computed the same way, 0.001 pt for the rounding
+    fit := SpacedWidth(units, chars, spaces);
+    if fit <= Width + 0.001 then
+      result := next - 1 // the bytes of the characters that fit
+    else if fCharSpace >= 0 then
+      break; // a longer prefix is no narrower: measuring it would register
+             // its characters for /ToUnicode; a negative Tc makes a glyph
+             // of no advance narrow the next prefix, so scan on there
+    if (ch in [#1..' ']) and // a control character is written as a space
+       (fWordSpace > 0) then
+      inc(spaces);
+    i := next;
   end;
 end;
 
@@ -10983,34 +11852,27 @@ end;
 
 function TPdfPage.TextWidth(const Text: PdfString): single;
 var
-  i: integer;
-  ch: AnsiChar;
-  w: single;
+  i, next, chars, spaces: integer;
+  units: Int64;
+  utf8: boolean;
 begin
-  result := 0;
+  utf8 := (fDoc <> nil) and
+          fDoc.PdfStringIsUtf8(Text);
+  units := 0;
+  chars := 0;
+  spaces := 0;
   i := 1;
   while i <= Length(Text) do
   begin
-    ch := Text[i];
-    w := fFont.GetAnsiCharWidth(Text, i) * fFontSize / 1000;
-    if (fHorizontalScaling <> 0) and
-       (fHorizontalScaling <> 100) then
-      w := w * fHorizontalScaling / 100;
-    if w > 0 then
-      w := w + fCharSpace
-    else
-      w := 0;
-    if (ch = ' ') and
+    next := i;
+    AddCharWidth(Text, next, utf8, units, chars);
+    if (Text[i] in [#1..' ']) and // a control character is written as a space
        (fWordSpace > 0) and
        (i <> Length(Text)) then
-      w := w + fWordSpace;
-    result := result + w;
-    if SysLocale.FarEast then
-      i := NextCharIndex(Text, i)
-    else
-      inc(i);
+      inc(spaces);
+    i := next;
   end;
-  result := result - fCharSpace;
+  result := SpacedWidth(units, chars, spaces);
 end;
 
 
@@ -11047,15 +11909,33 @@ begin
     raise EPdfInvalidOperation.Create('GetPage');
 end;
 
+procedure TPdfCanvas.CheckNoOpenContent;
+var
+  i: PtrInt;
+begin
+  if fArtifactOpen or
+     (fMarkedContentDepth > 0) then
+    raise EPdfInvalidOperation.Create('Page change inside an open artifact ' +
+      'or layer: call EndArtifact or EndMarkedContent first');
+  for i := 0 to fDoc.fStructStack.Count - 1 do
+    if TPdfStructElement(fDoc.fStructStack.List[i]).RegionOpen then
+      raise EPdfInvalidOperation.Create('Page change inside an open struct ' +
+        'region: call EndStructContent first');
+end;
+
 procedure TPdfCanvas.SetPage(APage: TPdfPage);
 begin
+  if fPage <> nil then
+    CheckNoOpenContent;
   // a path left unpainted must not carry its /Artifact into the next page
   EndPathArtifact;
   // every content stream starts with the default graphics state
   fLineWidth := 1;
   fGStateDepth := 0;
   fCTMDepth := 0;
-  fFontReselect := false;
+  // the page keeps its font, its content stream may not after a Q: a Tf is
+  // owed before the next text on it
+  fFontReselect := APage.fFont <> nil;
   fPage := APage;
   fPageFontList := fPage.GetResources('Font');
   fContents := TPdfStream(fPage.ValueByName('Contents'));
@@ -11074,6 +11954,10 @@ begin
       TPdfFontTrueType(AFont).CreateAssociatedUnicodeFont;
     AFont := TPdfFontTrueType(AFont).UnicodeFont;
   end;
+  if (AFont <> nil) and
+     (AFont.FTrueTypeFontsIndex <> 0) and
+     AFont.Unicode then
+    TPdfFontTrueType(AFont).WinAnsiFont.fType0Used := true;
   // check if this font is already the current font
   if (AFont = nil) or
      ((fPage.Font = AFont) and
@@ -11318,6 +12202,7 @@ var
   otm: TFontOutlineMetrics;
   abc: TFontCharAbcArray;
   c: AnsiChar;
+  noSimple, symbolic, symbolRead: boolean;
 begin
   result := false;
   if not FontPlatformRegistered then
@@ -11330,6 +12215,9 @@ begin
   else
     lf.Weight := 400; // FW_NORMAL
   lf.Italic := ord(fItalic);
+  // the charset the bridge and TGDIPages draw with unless Font.Charset is
+  // set: ANSI_CHARSET can make GDI map a face of SYMBOL_CHARSET only to another
+  lf.CharSet := DEFAULT_CHARSET;
   fFace := FontProvider.CreateFace(lf);
   if fFace = nil then
     exit;
@@ -11346,6 +12234,10 @@ begin
   for c := #32 to #255 do
     fWidth[ord(c)] := abc[ord(c) - 32].abcA + integer(abc[ord(c) - 32].abcB) +
       abc[ord(c) - 32].abcC;
+  // byte 173 as TPdfFontTrueType measures it: the advance of '-'
+  FaceCmapKind(fFace, 0, noSimple, symbolic, symbolRead);
+  if not symbolic then
+    fWidth[173] := fWidth[ord('-')];
   result := true;
 end;
 
@@ -11358,6 +12250,7 @@ end;
 function TPdfFaceMetrics.GlyphWidth(aCode: Ucs4CodePoint): integer;
 var
   glyph, adv: integer;
+  cff: TPdfCffInfo;
 begin
   // TPdfCanvas.TextOutW writes '?' for a code point outside WinAnsi in a
   // base-14 font, and draws each
@@ -11380,12 +12273,21 @@ begin
     fCmap := TPdfTtf.CreateCmap(fFace);
     // a symbol face too: TextOutW looks up U+F0xx in its (3,0) cmap
     if not fCmap.HasCmap then
-      FreeAndNil(fCmap);
+      FreeAndNil(fCmap)
+    else if PdfFaceCffInfo(fFace, cff) = pcCidKeyed then
+      fCmap.BoundByCff(cff); // as TPdfTtf.Create reads the cmap
   end;
   if fCmap = nil then
-    exit;
-  glyph := fCmap.GlyphOf(aCode);
-  if (glyph > 0) and
+    glyph := 0
+  else
+    glyph := fCmap.GlyphOf(aCode);
+  // as TextOutW draws them: a byte order mark, or an ignorable character
+  // the face lacks, not at all
+  if (aCode = $feff) or
+     ((glyph = 0) and
+      IsDefaultIgnorable(aCode)) then
+    result := 0
+  else if (glyph > 0) and
      fFace.GetGlyphAdvance(glyph, adv) then
     result := adv;
 end;
@@ -11672,26 +12574,16 @@ procedure TPdfCanvas.MultilineTextRect(ARect: TPdfRect; const Text: PdfString;
 var
   i, ln: integer;
   txt, s1, s2: PdfString;
-  xp, yp, xp2, w: single;
-  newline: boolean;
-
-  procedure ShowTextClip(txt: PdfString; w: single);
-  begin
-    ShowText(copy(txt, 1, MeasureText(txt, w))); // simple clipping
-  end;
-
+  yp, width: single;
+  newline, wrap: boolean;
 begin
   yp := ARect.Top - fPage.FontSize * 0.85;
-  xp := ARect.Left;
+  width := ARect.Right - ARect.Left;
   txt := Text;
   BeginText;
-  MoveTextPoint(xp, yp);
+  MoveTextPoint(ARect.Left, yp);
   i := 1;
   s2 := GetNextWord(txt, i);
-  xp := xp + TextWidth(s2);
-  if (s2 <> '') and
-     (s2[Length(s2)] = ' ') then
-    xp := xp + fPage.WordSpace;
   while i <= Length(txt) do
   begin
     ln := Length(s2);
@@ -11705,29 +12597,63 @@ begin
     else
       newline := false;
     s1 := GetNextWord(txt, i);
-    w := TextWidth(s1);
-    xp2 := xp + w;
-    if (WordWrap and (xp2 > ARect.Right)) or
-       newline then
+    // wraps where the clip below would cut: both measured by MeasureText,
+    // without the CRLF and the spaces that end the word, which it may cut -
+    // spaces or a line end alone never wrap
+    wrap := false;
+    if WordWrap then
+    begin
+      ln := Length(s1);
+      if (ln >= 2) and
+         (s1[ln] = #10) and
+         (s1[ln - 1] = #13) then
+        dec(ln, 2);
+      while (ln > 0) and
+            (s1[ln] = ' ') do
+        dec(ln);
+      if ln > 0 then
+        wrap := MeasureText(s2 + copy(s1, 1, ln), width) < Length(s2) + ln;
+    end;
+    if newline or
+       wrap then
     begin
       if s2 <> '' then
-        ShowTextClip(s2, ARect.Right - ARect.Left);
+        ShowText(copy(s2, 1, MeasureText(s2, width))); // simple clipping
       s2 := '';
       MoveToNextLine;
       ARect.Top := ARect.Top - fPage.Leading;
       if ARect.Top < ARect.Bottom + fPage.FontSize then
         break;
-      xp := ARect.Left;
     end;
-    xp := xp + w;
-    if (s1 <> '') and
-       (s1[Length(s1)] = ' ') then
-      xp := xp + fPage.WordSpace;
     s2 := s2 + s1;
   end;
+  ln := Length(s2); // the CRLF that ends the text ends no line to draw
+  if (ln >= 2) and
+     (s2[ln] = #10) and
+     (s2[ln - 1] = #13) then
+    s2 := copy(s2, 1, ln - 2);
   if s2 <> '' then
-    ShowTextClip(s2, ARect.Right - ARect.Left);
+    ShowText(copy(s2, 1, MeasureText(s2, width)));
   EndText;
+end;
+
+// a form inherits the text state at Do (ISO 32000-1 8.10.1), but its canvas
+// skipped Tc/Tw/Tz/TL equal to the defaults: reset what differs here, inside
+// the q/Q of the caller, so the cache of this canvas stays true after Q
+procedure TPdfCanvas.XObjectTextStateDefault;
+begin
+  if (fContents = nil) or
+     (fPage = nil) then
+    exit;
+  if fPage.CharSpace <> 0 then
+    fContents.Writer.Add('0 Tc'#10);
+  if fPage.WordSpace <> 0 then
+    fContents.Writer.Add('0 Tw'#10);
+  if (fPage.HorizontalScaling <> 0) and
+     (fPage.HorizontalScaling <> 100) then
+    fContents.Writer.Add('100 Tz'#10);
+  if fPage.Leading <> 0 then
+    fContents.Writer.Add('0 TL'#10);
 end;
 
 procedure TPdfCanvas.DrawXObjectPrepare(const AXObjectName: PdfString);
@@ -11760,6 +12686,7 @@ begin
   DrawXObjectPrepare(AXObjectName);
   ExtendFigure(X, Y, X + AWidth, Y + AHeight);
   GSave;
+  XObjectTextStateDefault;
   ConcatToCTM(AWidth, 0, 0, AHeight, X, Y);
   ExecuteXObject(AXObjectName);
   GRestore;
@@ -11774,6 +12701,7 @@ begin
   Rectangle(ClipX, ClipY, ClipWidth, ClipHeight);
   Clip;
   NewPath;
+  XObjectTextStateDefault;
   ConcatToCTM(AWidth, 0, 0, AHeight, X, Y);
   ExecuteXObject(AXObjectName);
   GRestore;
@@ -11797,6 +12725,7 @@ begin
     ts^.CharSpace := fPage.fCharSpace;
     ts^.HorizontalScaling := fPage.fHorizontalScaling;
     ts^.Leading := fPage.fLeading;
+    ts^.LineWidth := fLineWidth;
     ts^.FontReselect := fFontReselect;
   end;
   inc(fGStateDepth);
@@ -11811,6 +12740,7 @@ begin
   if fGStateDepth > 0 then
   begin
     dec(fGStateDepth);
+    inc(fGStateRestores);
     if (fPage <> nil) and
        (fGStateDepth < length(fTextStateSaved)) then
       begin
@@ -11829,6 +12759,7 @@ begin
         fPage.fCharSpace := ts^.CharSpace;
         fPage.fHorizontalScaling := ts^.HorizontalScaling;
         fPage.fLeading := ts^.Leading;
+        fLineWidth := ts^.LineWidth; // as Q restores w
       end;
   end;
   if fCTMDepth > fGStateDepth + 1 then
@@ -12070,9 +13001,11 @@ end;
 
 procedure TPdfCanvas.SetHorizontalScaling(hScaling: single);
 begin
-  if fPage.HorizontalScaling = hScaling then
+  if fPage.fHorizontalScaling = hScaling then
     exit;
-  fPage.SetHorizontalScaling(hScaling);
+  // the value given, not the one TPdfPage.HorizontalScaling clamps to
+  // 10..300: TextWidth measures with it and the next call compares with it
+  fPage.fHorizontalScaling := hScaling;
   if fContents <> nil then
     fContents.Writer.Add(hScaling).Add(' Tz'#10);
 end;
@@ -12099,10 +13032,10 @@ begin
     fContents.Writer.Add(ord(mode)).Add(' Tr'#10);
 end;
 
-procedure TPdfCanvas.SetTextRise(rise: word);
+procedure TPdfCanvas.SetTextRise(rise: single);
 begin
   if fContents <> nil then
-    fContents.Writer.Add(rise).Add(' Ts'#10);
+    fContents.Writer.AddWithSpace(rise).Add('Ts'#10);
 end;
 
 procedure TPdfCanvas.BeginText;
@@ -12160,11 +13093,32 @@ begin
 end;
 
 procedure TPdfCanvas.ShowText(const text: PdfString; NextLine: boolean);
+var
+  tmp: TSynTempBuffer;
+  p: PUtf8Char;
+  d: PWideChar;
 begin
   ReselectFont;
   if (fContents <> nil) and
      (text <> '') then
-    if ((fDoc.fCharSet = ANSI_CHARSET) or
+    if fDoc.PdfStringIsUtf8(text) then
+    begin
+      // no WinAnsi codes: drawn from the characters, decoded as
+      // TPdfPage.CharWidthAt measures them
+      tmp.Init(length(text) * 2 + 2);
+      try
+        p := pointer(text);
+        d := tmp.buf;
+        while p^ <> #0 do
+          inc(d, Utf8CharToUtf16(p, d));
+        d^ := #0;
+        fContents.Writer.AddUnicodeHexText(
+          tmp.buf, d - PWideChar(tmp.buf), NextLine, self);
+      finally
+        tmp.Done;
+      end;
+    end
+    else if ((fDoc.fCharSet = ANSI_CHARSET) or
         IsAnsiCompatible(text)) and
        ((fPage.fFont.FTrueTypeFontsIndex = 0) or
         not (TPdfFontTrueType(fPage.fFont).Type0Only or
@@ -12207,7 +13161,8 @@ begin
   // an image outside a Figure region is decoration as well
   BeginPathArtifact;
   if fContents <> nil then
-    fContents.Writer.Add('/').Add(xObject).Add(' Do'#10);
+    // escaped as TPdfName escapes the /XObject key: a name may hold a space
+    fContents.Writer.Add('/').AddEscapeName(pointer(xObject)).Add(' Do'#10);
   EndPathArtifact;
 end;
 
@@ -12223,8 +13178,17 @@ begin
     fContents.Writer.AddColorStr(Value).Add('RG'#10);
 end;
 
+procedure TPdfCanvas.CheckCmykAllowed;
+begin
+  if (fDoc <> nil) and
+     (fDoc.fPdfA <> pdfaNone) then
+    raise EPdfInvalidOperation.Create(
+      'DeviceCMYK under PDF/A: the output intent is RGB - use an RGB color');
+end;
+
 procedure TPdfCanvas.SetCMYKFillColor(C, M, Y, K: integer);
 begin
+  CheckCmykAllowed;
   if fContents <> nil then
     fContents.Writer.AddWithSpace(C / 100).AddWithSpace(M / 100).
       AddWithSpace(Y / 100).AddWithSpace(K / 100).Add('k'#10);
@@ -12232,6 +13196,7 @@ end;
 
 procedure TPdfCanvas.SetCMYKStrokeColor(C, M, Y, K: integer);
 begin
+  CheckCmykAllowed;
   if fContents <> nil then
     fContents.Writer.AddWithSpace(C / 100).AddWithSpace(M / 100).
       AddWithSpace(Y / 100).AddWithSpace(K / 100).Add('K'#10);
@@ -12246,6 +13211,7 @@ var
 begin
   if fContents = nil then
     exit;
+  fDoc.NeedFileFormat(pdf14); // /ca and /CA are PDF 1.4 entries
   if Value < 0 then
     Value := 0
   else if Value > 1 then
@@ -12277,6 +13243,7 @@ var
 begin
   if fContents = nil then
     exit;
+  fDoc.NeedFileFormat(pdf14); // /ca and /CA are PDF 1.4 entries
   if Value < 0 then
     Value := 0
   else if Value > 1 then
@@ -12306,42 +13273,14 @@ end;
 
 function TPdfCanvas.UnicodeTextWidth(PW: PWideChar): single;
 var
-  s: PdfString;
-  i, w, w2: integer;
-  wa: TPdfFontTrueType;
+  w: integer;
 begin
   w := 0;
   if PW <> nil then
-    if fPage.fFont.FTrueTypeFontsIndex = 0 then
+    while PW^ <> #0 do
     begin
-      fDoc.Engine.UnicodeBufferToAnsiVar(PW, StrLenW(PW), s);
-      i := 1;
-      while i <= length(s) do
-      begin // loop is MBCS ready
-        inc(w, fPage.fFont.GetAnsiCharWidth(s, i));
-        if SysLocale.FarEast then
-          i := NextCharIndex(s, i)
-        else
-          inc(i);
-      end;
-    end
-    else
-    begin
-      wa := TPdfFontTrueType(fPage.fFont).WinAnsiFont;
-      while PW^ <> #0 do
-      begin
-        w2 := wa.GetWideCharWidth(PW^);
-        // a character the font lacks: where it is drawn - the fallback
-        // font, or glyph 0 of this font, whose advance is its /DW
-        if (w2 = 0) and
-           wa.WideCharMissing(PW^) then
-          if wa.FallbackOn then
-            w2 := wa.FallbackCharWidth(PW^)
-          else
-            w2 := wa.fDefaultWidth;
-        inc(w, w2);
-        inc(PW);
-      end;
+      inc(w, UnicodeCharWidth(fPage.fFont, PW^));
+      inc(PW);
     end;
   result := (w * fPage.fFontSize) / 1000;
 end;
@@ -12371,9 +13310,24 @@ begin
 end;
 
 procedure TPdfCanvas.RoundRect(x1, y1, x2, y2, cx, cy: single);
+var
+  half: single;
 begin
   cx := cx / 2;
   cy := cy / 2;
+  // a corner larger than the box is clamped per axis: the path stays inside
+  half := abs(x2 - x1) / 2;
+  if abs(cx) > half then
+    if cx < 0 then
+      cx := -half
+    else
+      cx := half;
+  half := abs(y2 - y1) / 2;
+  if abs(cy) > half then
+    if cy < 0 then
+      cy := -half
+    else
+      cy := half;
   MoveTo(x1 + cx, y1);
   LineTo(x2 - cx, y1);
   CurveToC(x2 - cx + BEZIER * cx, y1, x2, y1 + cy - BEZIER * cy, x2, y1 + cy);
@@ -12669,15 +13623,27 @@ begin
   end
   else
     fContents.Writer.Add('/OC BMC'#10);
+  inc(fMarkedContentDepth);
 end;
 
 procedure TPdfCanvas.EndMarkedContent;
 begin
   if (fContents <> nil) and
      fDoc.UseOptionalContent then
+  begin
     fContents.Writer.Add('EMC'#10);
+    if fMarkedContentDepth > 0 then
+      dec(fMarkedContentDepth);
+  end;
 end;
 
+
+procedure TPdfCanvas.CheckStructOnPage;
+begin
+  if self <> fDoc.fCanvas then
+    raise EPdfInvalidOperation.Create('Tagged content inside a form ' +
+      'XObject is not supported: draw it on the page canvas');
+end;
 
 procedure TPdfCanvas.BeginStructContent(ARole: TPdfStructRole;
   const AAltText: RawUtf8);
@@ -12688,6 +13654,7 @@ var
 begin
   if (fContents = nil) or not fDoc.fTagged then
     exit;
+  CheckStructOnPage;
   elem := TPdfStructElement.Create;
   elem.Role := ARole;
   elem.AltText := AAltText;
@@ -12708,13 +13675,14 @@ begin
     Add(' <</MCID ').Add(mcid);
   if AAltText <> '' then
   begin
-    // /Alt holds a PDF string, so it needs its parenthesis and its escaping -
-    // a bare text made the marked-content dictionary unparsable (PAC: "unexpected
-    // token", Acrobat: damaged page); same encoding rule as TPdfTextUtf8, but
+    // /Alt holds a PDF string - a literal one with its parenthesis and its
+    // escaping (ISO 32000-1 7.3.4.2), or a hexadecimal UTF-16BE one - bare
+    // text is no valid dictionary value; same
+    // encoding rule as TPdfTextUtf8, but
     // AddEscape instead of AddEscapeContent: a content stream is encrypted as a
     // whole, so its strings must not be encrypted a second time
     fContents.Writer.Add(' /Alt ');
-    if IsWinAnsiU8Bit(pointer(AAltText)) then
+    if PdfDocLiteral(pointer(AAltText)) then
     begin
       ansi := Utf8ToWinAnsi(AAltText);
       fContents.Writer.Add('(').
@@ -12736,6 +13704,7 @@ var
 begin
   if (fContents = nil) or not fDoc.fTagged then
     exit;
+  CheckStructOnPage;
   elem := TPdfStructElement.Create;
   elem.Role := ARole;
   elem.PageIndex := fPage.fStructParents;
@@ -12753,8 +13722,10 @@ var
   elem: TPdfStructElement;
 begin
   if (fContents = nil) or
-     not fDoc.fTagged or
-     (fDoc.fStructStack.Count = 0) then
+     not fDoc.fTagged then
+    exit;
+  CheckStructOnPage;
+  if fDoc.fStructStack.Count = 0 then
     exit;
   elem := TPdfStructElement(fDoc.fStructStack.List[fDoc.fStructStack.Count - 1]);
   if elem.RegionOpen or
@@ -12801,6 +13772,7 @@ var
 begin
   if (fContents = nil) or not fDoc.fTagged then
     exit;
+  CheckStructOnPage;
   if cardinal(AStructIndex) >= cardinal(fDoc.fStructElems.Count) then
     raise EPdfInvalidOperation.CreateUtf8(
       'ResumeStructContent(%): no such struct element', [AStructIndex]);
@@ -12883,8 +13855,8 @@ begin
   for i := 0 to fDoc.fStructStack.Count - 1 do
   begin
     elem := TPdfStructElement(fDoc.fStructStack.List[i]);
-    if elem.Role = psrFigure then
-      elem.ExtendBBox(x1, y1, x2, y2);
+    if elem.Role in [psrFigure, psrTable] then
+      elem.ExtendBBox(x1, y1, x2, y2, fPage.fStructParents);
   end;
 end;
 
@@ -13202,15 +14174,52 @@ end;
 
 { TPdfImage }
 
+type
+  /// the lookup string of an /Indexed color space, written as hex
+  // - a string of the file: encrypted with the document (ISO 32000-1 7.6.2)
+  TPdfPaletteHex = class(TPdfObject)
+  protected
+    fPalette: RawByteString;
+    procedure InternalWriteTo(W: TPdfWrite); override;
+  end;
+
+procedure TPdfPaletteHex.InternalWriteTo(W: TPdfWrite);
+var
+  {$ifdef USE_PDFSECURITY}
+  enc: RawByteString;
+  {$endif USE_PDFSECURITY}
+  i: PtrInt;
+begin
+  {$ifdef USE_PDFSECURITY}
+  if W.fDoc.fEncryption <> nil then
+  begin
+    SetLength(enc, W.fDoc.fEncryption.GetEncryptedSize(length(fPalette)));
+    W.fDoc.fEncryption.EncodeBuffer(pointer(fPalette)^, pointer(enc)^,
+      length(fPalette));
+    W.Add('<').AddHex(enc).Add('>');
+    exit;
+  end;
+  {$endif USE_PDFSECURITY}
+  // '<rrggbb rrggbb ... >', each entry followed by a space
+  W.Add('<');
+  for i := 1 to length(fPalette) do
+  begin
+    W.Add(HexChars[ord(fPalette[i]) shr 4]).
+      Add(HexChars[ord(fPalette[i]) and $F]);
+    if i mod 3 = 0 then
+      W.Add(' ');
+  end;
+  W.Add('>');
+end;
+
 
 constructor TPdfImage.CreatePixels(aDoc: TPdfDocument;
   const aPixels: TPdfImagePixels; DontAddToFXref: boolean);
 var
-  pal: PdfString;
+  pal: TPdfPaletteHex;
   ca: TPdfArray;
   row: PAnsiChar;
-  y, i: integer;
-  P: PAnsiChar;
+  y: integer;
 begin
   CheckPixels(aPixels);
   inherited Create(aDoc, DontAddToFXref);
@@ -13221,28 +14230,13 @@ begin
   row := aPixels.Data;
   if aPixels.Format = ipfIndexed8 then
   begin
-    // '<rrggbb rrggbb ... >', each entry followed by a space
-    SetLength(pal, 7 * 256 + 2);
-    P := pointer(pal);
-    P^ := '<';
-    inc(P);
-    for i := 0 to 767 do
-    begin
-      P[0] := HexChars[ord(aPixels.Palette[i + 1]) shr 4];
-      P[1] := HexChars[ord(aPixels.Palette[i + 1]) and $F];
-      inc(P, 2);
-      if i mod 3 = 2 then
-      begin
-        P^ := ' ';
-        inc(P);
-      end;
-    end;
-    P^ := '>';
+    pal := TPdfPaletteHex.Create;
+    pal.fPalette := aPixels.Palette;
     ca := TPdfArray.Create(nil);
     ca.AddItem(TPdfName.Create('Indexed'));
     ca.AddItem(TPdfName.Create('DeviceRGB'));
     ca.AddItem(TPdfNumber.Create(255));
-    ca.AddItem(TPdfRawText.Create(pal));
+    ca.AddItem(pal);
     fAttributes.AddItem('ColorSpace', ca);
     for y := 0 to fPixelHeight - 1 do
     begin
@@ -13371,6 +14365,7 @@ begin
   res.AddItem('ProcSet',
     TPdfArray.CreateNames(nil, ['PDF', 'Text', 'ImageC']));
   fPage := TPdfPage.Create(nil);
+  fPage.fDoc := aDoc; // TextWidth reads the document code page
   fPage.PageHeight := H;
   aDoc.ShareFormResources(res, fPage);
   fCanvas := TPdfCanvas.Create(aDoc);
@@ -13402,6 +14397,37 @@ end;
 
 { TPdfEncryption }
 
+// true if a UTF-16 string holds a surrogate without its pair: the conversion
+// to UTF-8 stops there or makes up a code point, so the password would be cut
+// or changed without an error (never with a code-page string)
+function HasUnpairedSurrogate(const Password: string): boolean;
+var
+  i, c: integer;
+begin
+  result := true;
+  i := 1;
+  while i <= length(Password) do
+  begin
+    c := ord(Password[i]);
+    if (c >= $DC00) and
+       (c <= $DFFF) then
+      exit; // a low surrogate first
+    if (c >= $D800) and
+       (c <= $DBFF) then
+    begin
+      inc(i);
+      if i > length(Password) then
+        exit; // a high surrogate at the end
+      c := ord(Password[i]);
+      if (c < $DC00) or
+         (c > $DFFF) then
+        exit; // a high surrogate alone
+    end;
+    inc(i);
+  end;
+  result := false;
+end;
+
 constructor TPdfEncryption.Create(aLevel: TPdfEncryptionLevel;
   aPermissions: TPdfEncryptionPermissions;
   const aUserPassword, aOwnerPassword: string);
@@ -13412,7 +14438,19 @@ begin
   if aOwnerPassword = '' then
     EPdfInvalidOperation.RaiseUtf8(
       '% expect a non void owner password', [self]);
+  if HasUnpairedSurrogate(aUserPassword) or
+     HasUnpairedSurrogate(aOwnerPassword) then
+    EPdfInvalidOperation.RaiseUtf8(
+      '% password with an unpaired UTF-16 surrogate', [self]);
   fOwnerPassword := aOwnerPassword;
+end;
+
+destructor TPdfEncryption.Destroy;
+begin
+  // the key decrypts the saved file: no copy left on the freed heap
+  if fInternalKey <> nil then
+    FillCharFast(fInternalKey[0], length(fInternalKey), 0);
+  inherited Destroy;
 end;
 
 class function TPdfEncryption.New(aLevel: TPdfEncryptionLevel;
@@ -13457,6 +14495,12 @@ const
   // bit of each permission in /P, 0-based
   PDF_FLAGBIT: array[TPdfEncryptionPermission] of byte = (
     2, 3, 4, 5, 8, 9, 10, 11);
+
+destructor TPdfEncryptionRC4MD5.Destroy;
+begin
+  FillCharFast(fLastRC4Key, SizeOf(fLastRC4Key), 0);
+  inherited Destroy;
+end;
 
 procedure TPdfEncryptionRC4MD5.AttachDocument(aDoc: TPdfDocument);
 
@@ -13560,7 +14604,8 @@ begin
   aDoc.fEncryptionObject.AddItem('Filter', 'Standard');
   aDoc.fEncryptionObject.AddItem('V', DICT[fLevel].v);
   aDoc.fEncryptionObject.AddItem('R', DICT[fLevel].r);
-  aDoc.fEncryptionObject.AddItem('Length', DICT[fLevel].L);
+  if DICT[fLevel].v >= 2 then // ISO 32000-1 Table 20: /Length only for V 2 or 3
+    aDoc.fEncryptionObject.AddItem('Length', DICT[fLevel].L);
   aDoc.fEncryptionObject.AddItem('P', fFlags); // expected to be written as signed integer
   aDoc.fEncryptionObject.AddItem('O',
     TPdfClearText.Create(@fOwnerPass, SizeOf(fOwnerPass)));
@@ -13728,8 +14773,8 @@ begin
   md5.Update(fDoc.fCurrentGenerationNumber, 2);
   md5.Update(AES_SALT, SizeOf(AES_SALT));
   md5.final(dig);
-  // generate random IV
-  RandomBytes(@iv, SizeOf(iv));
+  // an unpredictable IV, as CBC needs: RandomBytes is a predictable generator
+  Random128(@iv);
   outP := @BufOut;
   MoveFast(iv, outP^, SizeOf(iv));
   inc(outP, SizeOf(iv));
@@ -13935,7 +14980,7 @@ begin
   stdcf := TPdfDictionary.Create(aDoc.fXRef);
   stdcf.AddItem('AuthEvent', 'DocOpen');
   stdcf.AddItem('CFM', 'AESV3');
-  stdcf.AddItem('Length', 32); // bytes, as Acrobat and qpdf write it
+  stdcf.AddItem('Length', 32); // the AESV3 key length in bytes
   cf := TPdfDictionary.Create(aDoc.fXRef);
   cf.AddItem('StdCF', stdcf);
   aDoc.fEncryptionObject.AddItem('Filter', 'Standard');

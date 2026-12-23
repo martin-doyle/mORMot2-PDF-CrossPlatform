@@ -8,10 +8,10 @@ it produced in `.claude/skills/` — this file repeats neither.
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 1947 assertions on Windows (FPC 3.3.1,
-FPC 3.2.2 Win32 and Win64, Delphi 7 and Delphi 13; Delphi 2010 is not
-measured on every change), 1999 on macOS and 1958 on Linux (2026-12-06,
-pin `5dd86a7ca`). **Delphi:** layer
+`test_runner` is green with 2879 assertions on Windows with FPC 3.3.1
+(2875 with Delphi 7, 2880 with Delphi 13, 2879 with FPC 3.2.2 Win32 and
+Win64; Delphi 2010 is not measured on every change), 2909 on macOS and
+2866 on Linux (2026-12-23, fork `69a60e2ae`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC. Delphi 13
@@ -36,6 +36,78 @@ here until the post is written, then the list is emptied. It is the only such
 list: the CHANGELOG entry of the next release is written from it. Emptied for
 v0.10.0 (2026-09-30).
 
+- **Fixed:** `TPdfCanvas.SetFillAlpha` and `SetStrokeAlpha` wrote the
+  PDF 1.4 entries `/ca` and `/CA` under a `%PDF-1.3` header; they raise
+  `FileFormat` to `pdf14` now
+- **Fixed:** `TPdfCanvas.SetTextRise` took a `word`: the negative rise of
+  a subscript was written as `65533 Ts`, the text drawn far above the page.
+  It takes a `single` now, as the other text-state setters do
+- **Fixed:** `PdfA :=` on an encrypted document raised after it had set
+  the level and freed the document: a caller that caught the exception
+  saved an access violation. It raises now before anything changes
+- **Fixed:** `DefaultLanguage` changed after the first tagged page was
+  dropped without a word: the first page had written `/Lang`. The
+  setter replaces it now; the catalog is written at the end
+- **Fixed:** the AES-128 IVs came from `RandomBytes`, mORMot's predictable
+  L'Ecuyer generator; they come from `Random128` now, as the AES-256
+  handler's do
+- **Fixed:** a stream of 2,147,483,616 to 2,147,483,647 bytes, grown past
+  2 GiB by AES's IV and padding, wrote a negative `/Length` and raised an
+  access violation; it raises `EPdfInvalidOperation` now, as an offset past
+  2 GiB does
+- **Fixed:** a freed RC4 or AES-128 handler left its file key, and RC4
+  the key schedule of its last object, on the heap; both are erased now,
+  as the AES-256 handler erases its key
+- **Fixed:** `TGDIPages.DrawHeading` took a title of spaces only: a blank
+  bookmark without an H element, and before `NewPage` a heading on page
+  -1 that the export read past its pages; it raises `EPdfReport` now, as
+  for an empty title
+- **Fixed:** in the preview's zoom field, Home and End jumped to the first
+  or last page instead of moving the caret; the field keeps its keys now,
+  and a page or zoom key the preview handles no longer scrolls the page
+  view as well
+- **Fixed:** the preview's Fit Page and Fit Width could set a zoom outside
+  the 25% to 400% of its buttons and field, after which zooming in (a
+  small page) or out did nothing; every zoom stays in that range now
+- **Fixed:** the preview and `PrintReport` rounded a zoomed font to a whole
+  point size - 10 pt at 75% drawn at 7 pt - so text did not scale with
+  the positions and overflowed or fell short of its cells; the font is set
+  by its pixel height now. The PDF export is unchanged
+- **Fixed:** the `AlternateRowColor` stripes of a `TGDIPages` table went
+  out of phase at every page break: the repeated header counted as a body
+  row, so the first row of the new page took the colour of the last row
+  before it
+- **Fixed:** a `TGDIPages` drawing call after `EndDoc` raised only with
+  room left on the page: at its bottom the automatic page break reopened
+  the report and recorded a stray page. `NewPage` raises after `EndDoc`
+  now, called or automatic
+- **Fixed:** the `/Encrypt` dictionary of RC4-40 (`/V 1`) has no `/Length`, which ISO 32000-1 Table 20 allows only for `/V 2` or 3; its 40 bits are the default
+- **Fixed:** the default `/CreationDate` and `/ModDate` (and the XMP dates) are UTC, as the `Z` they are written with says; they were the local time. `Info.CreationDate`, `Info.ModDate` and the dates of `CreateFileAttachmentFrom` are documented as UTC, and the report's attachments use `NowUtc`
+- **Fixed:** `TPdfCanvas.SetHorizontalScaling` outside 10..300 is no longer measured at the value `TPdfPage` clamps it to, and a following call is no longer skipped as equal to that value
+- **Fixed:** a tagged `Figure`'s `/BBox` is widened by the line width `GRestore` brings back, not by one set between `GSave` and `GRestore` (layer 1)
+- **Fixed:** a destination's negative `Left` or `Top` (`TPdfDestination`, `dtXYZ`, `dtFitH`/`dtFitBH`, `dtFitV`/`dtFitBV`) is written as `null`, so the viewer keeps its current coordinate (ISO 32000-1 12.3.2.2); it was written as `-1`
+- **Fixed:** `UseOutlines := true` after the constructor left the
+  document without an outline root: `CreateOutline` raised and a save
+  would have run into nil. The setter creates the root now, as
+  `AUseOutlines` of the constructor does
+- **Fixed:** `TPdfDocument.SaveToFile` turned every error into `false`
+  and left the file it had begun: a struct element left open, a font
+  PDF/A cannot embed or read gave an empty or truncated PDF and no
+  message. It raises that `ESynException` now, as `SaveToStream` does,
+  and deletes the file; `false` stays for a file that cannot be written
+- **Fixed:** a second `SaveToStream` of one `TPdfDocument` skipped every
+  object the first had written and kept their offsets in the
+  cross-reference, a broken file without an error; `SaveToFile` to the
+  same name emptied the first file and returned false. Both raise
+  `EPdfInvalidOperation` now; `NewDoc` starts the next document
+- **Fixed:** `Tagged := false` after the first `AddPage` was accepted:
+  the file kept `/MarkInfo`, an empty `/StructTreeRoot` and the open
+  `BDC` of the tagged pages without their `EMC`. It raises
+  `ESynException` now, as `Tagged := true` does there
+- **Fixed:** with AES encryption an empty string or stream - the
+  empty `/Desc` of an attachment, an empty embedded file - was written
+  as nothing, without the IV and the padding block ISO 32000-1 7.6.2
+  asks for; it is encrypted as 32 bytes now, as RC4 leaves it empty
 - **Fixed:** the WinAnsi `/Widths` and the advances of shaped glyphs were
   not always those of the embedded program, which PDF/A (6.2.11.5) and
   PDF/UA (7.21.5) require. On Windows they were GDI's, hinted at the size
@@ -133,10 +205,12 @@ v0.10.0 (2026-09-30).
   `EPdfInvalidOperation` when the encryption does not allow content
   extraction for accessibility (`epContentExtraction`, `/P` bit 10), which
   PDF/UA-1 requires; `PDF_PERMISSION_NOCOPY` and
-  `PDF_PERMISSION_NOCOPYNORPRINT` lack it (`elRC4_40` always sets the
-  bit). Such a file was written as PDF/UA, against veraPDF's rule 7.16-1.
+  `PDF_PERMISSION_NOCOPYNORPRINT` lack it. Such a file was written as
+  PDF/UA, against veraPDF's rule 7.16-1.
   Use `PDF_PERMISSION_NOCOPY + [epContentExtraction]`: copying stays
-  refused
+  refused. `elRC4_40` (revision 2) has no bit 10 - the copy bit 5 covers
+  extraction for accessibility there (ISO 32000-1 table 22) - so with it
+  `Tagged` needs `epContentCopy`
 - **New (encryption):** `elAES_256` - AES-256 with the security handler of
   ISO 32000-2 (revision 6), written as PDF 1.7 with the Adobe extension
   level 8, as current readers expect. `TPdfEncryption.New` returned nil for
@@ -614,6 +688,470 @@ v0.10.0 (2026-09-30).
   `RenderMetaFile` on it, sees 96 instead of 120 or 144. Set it before the first page; a value of 0 or
   less raises `EPdfInvalidValue` - also when Windows gives no screen
   resolution, where a division by zero followed before
+- **Fixed:** a paragraph, heading, caption or quote of `TGDIPages` that
+  wraps lost the space at each line break in its text: a tagged export read
+  the last word of a line and the first of the next as one word. Each
+  wrapped line keeps its space now (invisible in the PDF, nothing moves; an
+  underlined paragraph underlines one more space at each line end in the
+  preview and in print)
+- **Fixed:** a PDF/A export without tagging still drew Arial, Times New
+  Roman and Courier New as the unembedded base-14 faces when
+  `StandardFontsReplace` (`ExportPdfStandardFonts`, true by default in the
+  report) was set, which PDF/A forbids; `StandardFontsReplace` set after
+  `Tagged` did the same under PDF/UA. The flag stays off under PDF/A and
+  Tagged now, in any order. `ExportPdfLevel` raises `EPdfReport` when set
+  after the first page where it changes the font flags, as `ExportPdfTagged`
+  does
+- **Fixed:** on Linux and macOS, where a document's code page is UTF-8 by
+  default, `TextOut`, `TextRect` and `MultilineTextRect` drew a character
+  beyond ASCII of a `PdfString` as its UTF-8 bytes in WinAnsi - an e acute
+  as two glyphs - and `TextWidth` and `MeasureText` measured those bytes.
+  Such text is drawn and measured as its characters now; a string that is
+  no valid UTF-8 takes the path it took before (`MultilineTextRect` decides
+  per word and per line). `UnicodeTextWidth`
+  measures a base-14 font as `TextOutW` draws it: WinAnsi, `?` for the rest
+  (it converted to the document code page)
+- **Fixed:** `MeasureText` returned the index after the last character that
+  fits, one more than the byte count of those characters, so
+  `MultilineTextRect` drew one character past its rectangle - in UTF-8 the
+  first byte of the next character. It returns the byte count now:
+  `copy(Text, 1, MeasureText(Text, Width))` is the text that fits, measured
+  as `TextWidth` measures it. `MultilineTextRect` wraps where that clip
+  would cut, so a word is wrapped, not dropped
+- **Fixed:** `TextWidth` left out the character spacing (`Tc`) after a
+  glyph of no advance, such as a combining accent, which the PDF applies
+  after every glyph, and summed rounded widths, so a long line that fits
+  exactly measured a little wider
+- **Fixed:** the bridge's `Ellipse` drew half its size, in the upper right
+  quarter of its box: it passed the centre and the radii where
+  `TPdfCanvas.Ellipse` takes the corner and the size. It fills the box now,
+  as `Rectangle` with the same corners does
+- **Fixed:** the palette of an 8-bit palette image (`/Indexed`: a palette
+  `TBitmap`, a gray LCL bitmap, `ipfIndexed8`) was written in clear in an
+  encrypted document, beside its encrypted pixels, though the file's
+  strings are decrypted before use (ISO 32000-1 7.6.2). It is encrypted
+  with the document now
+- **Fixed:** `BeginTable` with fewer alignments than column widths - none
+  at all, or a `TTableLayout` without `ColumnAligns` - wrote past the end
+  of its alignment array; the columns without one are left-aligned now, as
+  documented
+- **Fixed:** EMF text clipped to its box under a clip region
+  (`IntersectClipRect`, `SelectClipRgn`) ended with `q ... re W Q n`, a
+  clip path closed by `Q` instead of its painting operator (ISO 32000-1
+  8.5.4), with no effect on the clip; it is no longer written
+- **Fixed:** a coordinate or matrix value of infinity or NaN was written
+  as `+Inf` or `Nan`, which is no PDF number; a very large value, or
+  `ConcatToCTM` with many decimals, could write past the writer's buffer,
+  or, on Delphi Win32, be written with an exponent. Infinity and NaN are
+  written as 0 now, a finite value at most as 1e35, with at most 64
+  decimals
+- **Fixed:** an EMF in `MM_ISOTROPIC` was mapped with the printer
+  resolution instead of its recorded window and viewport extents: its
+  shapes came out at the wrong size, always mirrored, often off the page.
+  It maps as the playback of GDI does where that keeps a square, which
+  `MetaFileIsotropic` compares with there: the recorded extents, the viewport extent of the larger
+  ratio shrunk and kept so for the extents that follow, a zero extent
+  refused, and without extents those of `MM_LOMETRIC` on the reference
+  device. The units are square in device pixels, as the renderer draws a
+  pixel; where GDI's playback does not keep a square square, the test
+  skips the comparison with GDI
+- **Fixed:** `PrintReport` without the LCL's printer backend - the
+  `osprinters` unit of the package `Printer4Lazarus`, which neither GUI
+  demo linked - ended in an access violation on a nil `Printer`. It raises
+  `EPdfReport` with that hint now, and both demos link the backend
+- **Fixed:** `PrintReport` ended the print job as complete (`EndDoc`)
+  when a page raised. It calls `Printer.Abort` instead now and passes the
+  exception on
+- **Fixed:** `PrintReport` stretched each page onto the printable area of
+  the printer, each axis on its own, while the fonts follow the height:
+  a page of another aspect than the paper came out distorted. One scale
+  fits the page now, from the top left; its geometry keeps its aspect on
+  paper also where the printer's resolution differs across and down
+- **Fixed (Linux, macOS):** with `UseUniscribe` and `RightToLeftText`, a
+  number came out reversed - `123` as `321`, alone or inside Arabic text.
+  HarfBuzz shapes a number in right-to-left text as a left-to-right run of
+  its own now, ordered by its bidi level
+- **Fixed (Linux, macOS):** an italic face got `/ItalicAngle 0`: the
+  FreeType backend reads `post.italicAngle` now
+- **Fixed (Linux, macOS):** the FreeType backend scaled a negative
+  metric one unit toward zero - `/Descent` and the lower left corner of
+  `/FontBBox` (Test Sans: descender -293 written as -292), and the text
+  metrics built from the descender
+- **Fixed:** a Unicode font whose program is not embedded had
+  `/CIDToGIDMap /Identity`, which ISO 32000-1 allows only beside an
+  embedded program
+- **Fixed:** on Delphi, the image reuse key of a pf15bit `TBitmap` read its
+  rows as 15 bits per pixel, though the DIB holds 16: two bitmaps that
+  differed only near the right edge became one image; it reads 16 now
+- **Fixed (docs):** the bridge's unit header and `VclCanvas` said only
+  Delphi loses calls through a plain `TCanvas` reference; on FPC `FillRect`,
+  `Polyline`, `Polygon` and `StretchDraw` are reintroduced as well, which
+  `API_REFERENCE.md` now says too
+- **Fixed:** the TCanvas bridge's `FillRect` left `Brush.Style` at `bsSolid`
+  and `Pen.Style` at `psSolid`, so the next shape or line was drawn with
+  styles the caller had not set; it restores them now
+- **Fixed:** the TCanvas bridge stroked a shape with `Pen.Style = psClear`
+  when the brush was `bsClear`, and drew a `Polyline` under `psClear`; it
+  draws nothing then, as `LineTo` already did
+- **Fixed:** `rtl_demo` and `chinese_demo` laid out their lines in 96-dpi
+  pixels but took the screen's dpi: on a scaled Windows display (150%) the
+  lines were drawn into each other; both pin `ScreenLogPixels := 96` now
+- **Fixed:** `tests\build_delphi7.bat` stopped on a fresh clone at the
+  `{$R *.res}` of a demo that carries one (`chinese_demo`, run) - the file
+  lazbuild makes, not versioned. It compiles an empty resource file in its
+  place now when the project folder has none; `build_delphi2010.bat` does
+  the same, not yet run on Delphi 2010
+- **Fixed:** a `TTableLayout` background left at 0 filled its cells black
+  under the black cell text (header, data rows, a footer setting only some
+  `Footer*` fields), and `BeginTable(ColWidths, ColAligns)` kept the layout
+  of the table before; 0 is a default now - header light grey, data rows
+  white, footer the header's
+- **Fixed:** the TCanvas bridge flipped Y against `DefaultPageHeight`, not
+  the page drawn on: on a page made landscape after `AddPage` (or resized,
+  or with the default changed after it) the content was shifted vertically,
+  partly off the page; it takes the page's own height now
+- **Fixed:** a format 4 cmap with its segments out of order was read as
+  it stood: the binary search of the drawn codes missed characters the
+  face maps, drawing them as `.notdef`; such a table is no cmap now, as a
+  format 12 one out of order
+- **Fixed:** a cmap glyph past `maxp.numGlyphs` was drawn and measured as
+  a glyph of the face; it is missing now, drawn by the fallback font or
+  refused under PDF/A
+- **Fixed:** in a CID-keyed CFF face with fewer charstrings than glyphs, a
+  cmap glyph past them was drawn as CID 0, `.notdef`, also under PDF/A; it
+  is missing now
+- **Fixed:** a `CFF ` table of several fonts (a FontSet) was read as its
+  first font, its program written as a CFF font of one; the CFF reader
+  refuses it now, so the face is handled as any CFF face it refuses
+  (fonts.md, "Not conforming")
+- **Fixed:** a PostScript or CFF name longer than 127 bytes went into
+  `/FontName` and `/BaseFont` whole; it is cut at 127 bytes with its tag
+- **Fixed:** a face with a (3,1) cmap record pointing outside its cmap
+  table and a format 12 cmap was written as a simple TrueType font with
+  no (3,0) or (3,1) cmap in its program (ISO 32000-1 9.6.6.4 maps a simple
+  font's codes through (3,1) or (3,0), else (1,0)); the broken record no
+  longer counts as a simple cmap
+- **Fixed:** an offset past 2 GiB - a file grown that large, or a stream
+  already past it - wrapped in the 32-bit offsets of the cross-reference
+  table: zero offsets, a negative `startxref`, objects written twice, no
+  error. The save raises `EPdfInvalidOperation` now when an offset it
+  records would pass 2 GiB; only the trailer after the last offset may end
+  beyond. Larger files are not supported
+- **Fixed:** saving a tagged document took time quadratic in its size: the
+  `/ParentTree` searched every struct element for each marked-content slot,
+  and each array of the struct tree searched itself before every append.
+  320 pages of 100 paragraphs took 3.5 s to save here, 0.15 s now; the
+  output is the same
+- **Fixed:** on Unicode Delphi an AES-256 password with an unpaired UTF-16
+  surrogate was cut there or changed in its UTF-8 form, a lone one down to
+  an empty password; `TPdfEncryption.New` raises `EPdfInvalidOperation`
+  for it now, at every level
+- **Fixed:** a tagged `TGDIPages` export with a table left open (no
+  `EndTable`) failed with the engine's error about an open struct
+  element; it raises `EPdfReport` naming the table now
+- **Fixed:** `/BaseFont` and `/FontName` of a TrueType face with an ASCII
+  family name were the family name without its spaces (`mORMotTestSans`,
+  `Calibri,Bold`); they are its PostScript name now, name ID 6 of the
+  English (3,1) record, as ISO 32000-1 9.6.3 asks
+  (`mORMotTestSans-Regular`, `Calibri-Bold`); such a name at an odd
+  offset at the end of the `name` table lost its last character
+  (`CorbelLigh`)
+- **Fixed:** a tagged `TGDIPages` export with neither a `Title` nor a
+  level 1 heading wrote `pdfuaid:part` 1 with an empty `dc:title` (PDF/UA
+  7.1); it is refused now (`EPdfReport` with `aRaiseException`, false
+  otherwise)
+- **Fixed:** a family name beyond ASCII drawn bold or italic took the
+  PostScript name of the styled face and added the style again
+  (`MicrosoftYaHei-Bold,Bold`); the suffix now names only a style the face
+  lacks
+- **Fixed:** a TrueType family name beyond ASCII without an English
+  PostScript name got a `/BaseFont` suffix that changed with the CPU and,
+  with AES-NI, from run to run; it is the name's CRC-32C now
+- **Fixed (Windows):** the PDF export of `TGDIPages` took the screen DPI
+  of a DPI-aware program for its canvas: at 150 % scaling body text
+  sat a quarter of its size higher and the rules were thinner than at
+  100 %; the export draws at 96 dpi now
+- **Fixed (Windows):** the measurer of the TCanvas bridge and `TGDIPages`
+  asked GDI for `ANSI_CHARSET`, which can map a face of `SYMBOL_CHARSET` only
+  (Wingdings, Webdings) to another face: text in it was measured with
+  other widths than drawn
+- **Fixed:** `TextWidth` and `MeasureText` added `Tc` and `Tw` unscaled by
+  the horizontal scaling (`Tz`), which scales them as the glyphs, and an
+  empty text measured `-Tc`; `MultilineTextRect` drew the CRLF that ends
+  the whole text as two characters of the last line
+- **Fixed (EMF):** an `n` with no path object open, which the content
+  grammar of ISO 32000-1 (8.2, figure 9) does not allow: after the `q` or
+  `Q` of a clip pushed or popped and of clipped text, before a path
+  bracket, a fill of a brush (`PATCOPY`, `ETO_OPAQUE`), a gradient or a
+  polypolygon, and after a painted path (`FillPath`, `StrokePath`,
+  `StrokeAndFillPath`)
+- **Fixed (EMF):** a pixel set with `SetPixelV` (`Canvas.Pixels[]`) after
+  a pen change took the colour or width of the line drawn before it, as
+  it compared with the pen selected, not with what was written last
+- **Fixed (EMF):** the background of upright text in the `OPAQUE` mode
+  without a clip rectangle was filled at the reference point, beside text
+  aligned `TA_RIGHT`, `TA_CENTER` or `TA_BOTTOM`, and the height of the font
+  only, short by its internal leading for a font of negative height (every
+  VCL font); it fills the cell where the text is drawn now. Text at a font
+  angle, under a world rotation or shear, or mirrored on one axis keeps the
+  box at the reference point
+- **Fixed (Delphi):** a pf8bit bitmap given a palette of fewer than 256
+  entries in code raised "no 256-color palette" when drawn or exported; it
+  is written indexed now, the missing entries black
+- **Fixed (TCanvas bridge):** `Draw` and `StretchDraw` of a `TJpegImage`
+  decoded it and stored the pixels - for a photograph several times the size
+  of its JPEG; the JPEG is embedded as `CreateGraphicImage` embeds it now:
+  its own bytes, or under `ForceJPEGCompression` encoded at that quality
+  (set on the `TJpegImage`), and drawn twice it is one image; a CMYK JPEG
+  is still decoded. The golden file `images_bridge` gets the JPEG as
+  `/DCTDecode`
+- **Fixed (TCanvas bridge):** `Draw` and `StretchDraw` of a graphic that is
+  no `TBitmap` left their bitmap of its own behind when the graphic raised
+  while drawn on it
+- **Fixed (TCanvas bridge):** text in a font of negative `Size` - set so,
+  or from a positive `Font.Height` - was drawn with its baseline the size
+  above the requested top instead of below it, twice the size too high.
+  The golden file `canvas_bridge_shapes` moves its three texts down
+- **Fixed (TCanvas bridge):** a pen of style `psDash`, `psDot`,
+  `psDashDot` or `psDashDotDot` drew a solid line; it draws the dash
+  pattern the EMF path uses for these styles now. Drawings with solid pens
+  only are written as before, unless they change the page with `SetPage`:
+  the first stroke after it writes the solid pattern again
+- **Fixed (EMF):** the line join of a pen was never written, so every
+  corner was mitred; the join of `ExtCreatePen` is written now, round for
+  a `CreatePen` pen. The golden files `emf_canvas`, `emf_render` and
+  `emf_form` gain the `1 j` of their pens. With it, selecting `BLACK_PEN`
+  or `WHITE_PEN` now sets a solid pen one pixel wide; they kept the width
+  and style of the pen selected before them
+- **Fixed (EMF):** a bitmap drawn with `SetDIBitsToDevice` was missing
+  from the page; it is drawn now when the record holds the whole bitmap.
+  `MaskBlt` and `PlgBlt` are still not drawn
+- **Fixed (EMF):** `ScaleWindowExtEx` and `ScaleViewportExtEx` were
+  ignored, so what followed them was drawn at the extent before; they
+  scale the extent now under `MM_ISOTROPIC` and `MM_ANISOTROPIC`, as the
+  matching `Set...ExtEx` would
+- **Fixed (EMF):** `ExcludeClipRect`, `OffsetClipRgn` and
+  `ExtSelectClipRgn` with `RGN_AND` were ignored, so
+  what GDI clips away was drawn; they change the clip now. `RGN_OR`,
+  `RGN_DIFF` and `RGN_XOR` still leave it as it was
+- **Fixed (EMF):** a mono or DIB pattern brush was not registered, so its
+  shapes were filled with the brush selected before it; it fills nothing
+  now. With it: a pie or chord under an empty brush was filled, and
+  `FillRgn` left its own brush selected for the shapes after it. Hatched
+  brushes still fill as a solid area in their colour, and patterns are
+  not drawn (a tiling pattern: after the freeze)
+- **Fixed (EMF):** the private comments of a metafile from outside were
+  trusted: `pgcJpegDirect` read and embedded any file it named, and
+  `pgcBeginMarkContent` followed the object address it held; a file name
+  is read now only when `GdiCommentJpegDirect` recorded it in the running
+  process, and a group only when it is one of the document's `/OCGs`
+- **Fixed (EMF):** an `ExtTextOut` record of a metafile from outside whose
+  characters (`nChars`, `offString`) do not fit the record read past it,
+  up to an access violation out of `RenderMetaFile`, or put the bytes after
+  it into the page text; such a record is skipped now (its advances were
+  checked with the `ETO_PDY` fix)
+- **Fixed (EMF):** an `ExtSelectClipRgn` record of a metafile from outside
+  read its region's rectangles by their count, unchecked: a count beyond
+  the record raised out of `RenderMetaFile` or wrote garbage clip
+  rectangles; a `FillRgn` record read its region's bounds even when the
+  record held no region. Both are skipped now when the region data does
+  not fit the record
+- **Fixed (EMF):** the bitmap records (`BitBlt`, `StretchBlt`,
+  `StretchDIBits`, `TransparentBlt`, `AlphaBlend`) of a metafile from outside
+  used their bitmap header and bits unchecked: an offset beyond the record
+  raised an access violation out of `RenderMetaFile`, a header asking for
+  more bits than the record holds put bytes from after it into the image;
+  such a record draws no image now
+- **Fixed (EMF):** a poly record (`Polygon`, `Polyline`, `PolyBezier`,
+  `PolyPolygon`, `PolyDraw` and their 16-bit and `To` forms) of a metafile
+  from outside whose point counts do not fit its size read past the record,
+  up to an access violation out of `RenderMetaFile`; such a record, and a
+  bezier record without whole curves, is skipped now
+- **Fixed (EMF):** `StretchDIBits` with a raster operation that needs no
+  source, as `PATCOPY`, drew an image read from past its record instead of
+  the fill; the record's source is used only when it lies within the
+  record, and `PATCOPY` fills the destination with the brush, as `BitBlt`
+  and `StretchBlt` do
+- **Fixed (EMF):** the `ETO_OPAQUE` rectangle of `ExtTextOut` was filled in
+  the brush colour, and not at all with a white or null brush or with no
+  characters; its rectangle also clipped the text without `ETO_CLIPPED`.
+  It is filled in the background colour now, with no characters too -
+  except white, the start value, which still fills nothing - and only
+  `ETO_CLIPPED` clips the text
+- **Fixed (EMF):** text written by `ExtTextOut` with `ETO_PDY`, whose
+  advances are x,y pairs, was measured and placed as if every value were an
+  x advance: shifted, scaled or stretched. The x advances alone give its
+  width now, and with `tpExactTextCharacterPositining` the position of each
+  character (a run of glyph indices is placed as a whole, as before); with
+  a y advance other than 0 the text is drawn on one line, as with
+  `tpSetTextJustification`
+- **Fixed (EMF):** `RenderMetaFile` with a negative `ScaleX` wrote a
+  negative line width (`-1.5 w`), which ISO 32000-1 does not allow; the
+  width is taken from the size of the scale now
+- **Fixed (EMF):** after a `SetPixelV`, the lines of a pen of width 0 were
+  stroked at `0 w`, the thinnest line the device can draw; they get the
+  width written for that pen without the pixel again
+- **Fixed (EMF):** `PolyDraw` from the current position, outside a path,
+  began with `l` or `c` and no `m`; it starts with its own `m` now. A
+  closed figure is closed with `h`, to the start of its subpath, and a
+  bezier triple cut short by the end of the record ends the drawing instead
+  of reading past it
+- **Fixed (EMF):** `Polyline`, `Polygon`, `PolyBezier`, `PolyPolyline`,
+  `PolyPolygon` and `SetPixelV` moved the current position to their last
+  point, so a `LineTo` after them started there; outside a path they keep
+  the current position now
+- **Fixed (EMF):** a `LineTo` or `ArcTo` between `EndPath` and the painting
+  record, with no `MoveTo` after the path, was written as `l` with no `m`
+  before it - the `m` of the path had gone with the path; it starts with
+  its own `m` at the current position now
+- **Fixed:** a form XObject (`TPdfFormWithCanvas`, `TPdfForm`) drawn on a
+  page that had set `SetCharSpace`, `SetWordSpace`, `SetHorizontalScaling`
+  or `SetLeading` took that spacing for its own text, which its canvas had
+  measured with the defaults; `DrawXObject` draws a form with the default
+  character and word spacing, horizontal scaling and leading now (text rise
+  and rendering mode are still inherited)
+- **Fixed (Delphi 7):** an export of `TGDIPages` wrote its title, author,
+  subject, creator, outline entries and attachment names through the ANSI
+  `string`, so a character outside the code page arrived as `?` in `/Info`,
+  the XMP, the outline and the file spec; they go through as UTF-8 now. New
+  beside the `string` calls: `TPdfDocument.CreateOutlineUtf8`,
+  `CreateFileAttachmentFromUtf8` and `TPdfOutlineEntry.TitleUtf8`; the XMP
+  reads the UTF-8 value of `/Info`
+- **Fixed:** `AddPage` or `SetPage` inside an open struct region,
+  `BeginArtifact` or layer split its BDC/BMC and EMC over two content
+  streams, both unbalanced; they raise `EPdfInvalidOperation` now (a struct
+  container may stay open, a suspended region too)
+- **Fixed:** struct tags on the canvas of a form XObject
+  (`TPdfFormWithCanvas`) were filed under page 0, their MCIDs clashing with
+  the page's; in a tagged document they raise `EPdfInvalidOperation` now
+  (tagged forms: after R-28)
+- **Fixed:** `SetCMYKFillColor`/`SetCMYKStrokeColor` wrote DeviceCMYK into
+  PDF/A files, whose only output intent is RGB (ISO 19005-1 6.2.3.3,
+  -2/-3 6.2.4.3); under PDF/A
+  they raise `EPdfInvalidOperation` now
+- **Fixed:** `TPdfCanvas.RoundRect` with a corner larger than its box (also
+  through the TCanvas bridge and EMF) drew a self-intersecting path reaching
+  outside the box; the corner is clamped to the box now
+- **Fixed:** a tagged `Table` that lies on one page had no `/BBox` layout
+  attribute, which ISO 32000-1 Table 344 asks of tables as of figures; it
+  gets the box of what was drawn inside it now, as a `Figure` does - when
+  that is the page it was opened on (`pdf-engine.md`, Tagged PDF)
+- **Fixed:** with `UseOptionalContent`, the default optional-content
+  configuration `/D` had no `/Name`, which PDF/A-2 and A-3 require (6.9);
+  it is named `Default` now
+- **Fixed:** streamed page by page (`SaveToStreamDirectBegin`), a file
+  attached after a page flush was missing from the catalog's `/AF` array
+  (PDF/A-3 6.8) when an earlier file had been attached before that flush:
+  the array was written at the flush; it is written at the end now
+- **Fixed:** the `/EmbeddedFiles` name tree kept the attachments in the
+  order they were added; ISO 32000-1 7.9.6 wants its keys sorted, and a
+  reader may look a file up by them. It is sorted by the bytes of the keys
+  now
+- **Fixed:** the outline `/Count` counted every descendant, those under
+  a closed entry too: the root of `markdown_demo` said 26 for two closed
+  entries. It counts the entries a reader shows now (ISO 32000-1 Table
+  152, 153), a closed entry minus the number it would show opened, and
+  the root none while no entry is open
+- **Fixed:** an XObject name with a space, a delimiter or another
+  character a name escapes - `AddXObject('Company Logo', ...)` - was
+  escaped in the `/XObject` resources but written bare in the `Do`
+  operator, so `Do` could not resolve the intended XObject; both are
+  escaped alike now
+- **Fixed:** `CreateHyperLink` wrote a URL with a character beyond ASCII
+  as a Latin-1 or UTF-16 string, where `/URI` is 7-bit ASCII (ISO 32000-1
+  12.6.4.7); such a character, a control and a space are percent encoded
+  as UTF-8 now
+- **Fixed:** a text string - `/Title`, `/Alt`, an outline title - with
+  U+00A0 or U+00AD was written as a literal of the WinAnsi bytes A0 and AD,
+  which PDFDocEncoding reads as the euro sign and an undefined code (ISO
+  32000-1 D.2); such a string is UTF-16 now
+- **Fixed:** a TAB, CR or LF in a text was written as its byte into a
+  WinAnsi string, a code the font has no glyph and no `/ToUnicode` value
+  for (ISO 19005-2/-3 6.2.11.4, 6.2.11.7), or drawn as its own glyph by a
+  face drawn by glyphs only; both draw it as a space now, and measure it
+  as one, word spacing included - a standard 14 font measured it as 0.
+  A shaped run is left as it was
+- **Fixed:** the `/W` array of a Unicode font could have more than 8191
+  elements - a long CJK text of more than 4095 runs of glyph IDs, or 8192
+  consecutive ones - which PDF/A-1 does not allow (ISO 19005-1 6.1.12);
+  the smallest gaps between runs are now bridged at `/DW`, and a run is
+  split at 8191 widths
+- **Fixed:** of two characters of one glyph (a Latin and a Cyrillic
+  letter alike), the smaller gave the glyph's `/ToUnicode` value even when it was
+  only measured - a word `MultilineTextRect` measured and did not draw -
+  and the other one drawn. A character drawn unshaped wins now; a shaped
+  run or glyph-index text marks every character registered for its glyph
+  so far as drawn, so there the smaller still gives the value
+- **Fixed:** a byte order mark (U+FEFF) inside a text was drawn by a face
+  that maps it and written as its `/ToUnicode` value, which PDF/A-2/3
+  forbids; in unshaped text it is neither drawn nor written now. A
+  default-ignorable character beyond WinAnsi the face lacks is measured as
+  nothing, as it is drawn - by the canvas, the measurer of the TCanvas
+  bridge and `TGDIPages`, and without a character spacing
+- **Fixed:** a soft hyphen (U+00AD) in a simple TrueType font is byte 173,
+  which WinAnsiEncoding names `hyphen`, and ISO 32000-1 has it drawn by
+  the glyph of U+002D. A subset of a text without `-` lost that glyph
+  (HarfBuzz), and a face whose U+00AD has another advance than `-` got
+  that advance in `/Widths` and in the layout
+- **Fixed:** a standard 14 font (`StandardFontsReplace`) had `/FirstChar`
+  and `/LastChar` without `/Widths` and `/FontDescriptor`, which ISO
+  32000-1 wants all or none; it has none of them now
+- **Fixed:** with `EmbeddedTtf` off, text beyond WinAnsi was written
+  through `/Identity-H` as glyph indexes of a face that was not in the
+  file, which ISO 32000-1 forbids. A Type0 font selected on a page embeds
+  its face now, as `EmbeddedTtf` would (a subset unless `EmbeddedWholeTtf`),
+  unless `EmbeddedTtfIgnore` names it; a face whose file cannot be read
+  stays unembedded. A face without a (3,1) or (3,0) cmap draws all its
+  text through the Type0 font then
+- **Fixed (Windows):** `/ItalicAngle` of an italic TrueType face was
+  written in tenths of a degree, as GDI states it - Times New Roman
+  Italic as -164 instead of -16.4
+- **Fixed:** a simple TrueType font was symbolic in its `/Flags` only when
+  `SYMBOL_CHARSET` was asked for, and a symbolic one still had
+  `/Encoding /WinAnsiEncoding`, which PDF/A-2/3 and PDF/UA-1 forbid. A
+  face whose (3,1)-less cmap the engine reads at (3,0) is symbolic now
+  whatever the charset, without `/Encoding`; a readable cmap without
+  (3,0) is nonsymbolic, also under `SYMBOL_CHARSET`. On Linux and macOS a
+  symbol face asked for without `SYMBOL_CHARSET` is now embedded whole, as
+  symbolic fonts are there (R-15b)
+- **Fixed (Linux, macOS):** a symbol font with a Unicode platform cmap
+  beside its (3,0) one, holding the symbol codes U+F0xx only, got the
+  `.notdef` width in `/Widths` for its bytes: the FreeType backend looked
+  them up in that cmap. It reads the (3,0) cmap now where the engine
+  takes its glyphs from it: format 4, no (3,1) beside it
+- **Fixed (Linux, macOS):** a glyph whose outline FreeType refuses was
+  measured 0 by the FreeType backend - the width `/Widths` is built from -
+  and got no advance by glyph index, though its `hmtx` states the advance
+  the embedded font has
+- **Fixed (Windows):** a symbol font whose (3,0) cmap maps the bytes at
+  U+0020-00FF got the `.notdef` width in `/Widths`, not the advance of
+  the glyph its cmap maps the byte to
+- **Fixed (Linux, macOS):** a shaped glyph out of the cmap whose `hmtx`
+  advance is 0 got the shaper's positioned advance in `/W` instead, a
+  negative one as 65496 - a width that disagrees with the embedded font;
+  `/W` says 0 now, and the `TJ` array moves the pen by the shaper's advance
+- **Fixed:** a change of the font's charset alone kept the font
+  registered for the other charset - its `/Flags`, and the charset the
+  font backend was asked for - in the
+  TCanvas bridge (`Font.Charset`) and in metafiles (`lfCharSet`)
+- **Fixed:** the TCanvas bridge kept its font after a change through
+  `TPdfCanvas` (`GRestore`, `SetFont`, `SetPage`, `TPdfDocument.AddPage`):
+  its next text came out in the wrong font, or raised an access violation
+  on a page with no font selected. At layer 1, `SetPage` dropped the `Tf`
+  a page owed after `Q`: text on a page returned to could have no font
+- **Fixed:** after a text that ended on a character of the fallback font,
+  the next text with the same font was drawn in the fallback font - at
+  layer 1 and through the TCanvas bridge and `TGDIPages`, whose unchanged
+  font is not selected again; characters the fallback font lacks came out
+  as `.notdef`. The caller's font is selected again after each text
+- **Fixed:** a tagged document (`Tagged`, which claims PDF/UA-1) without a
+  PDF/A level drew `.notdef` for a character neither the font nor the
+  fallback font has; ISO 14289-1 7.21.8 forbids it as PDF/A does. It raises
+  `EPdfInvalidOperation` now, as under PDF/A - **a new error** for tagged
+  callers: `TGDIPages.ExportPDF` raises it, `ExportPdfStream` returns
+  false unless `aRaiseException`; at layers 1-2, `UseFontFallBack` with a
+  `FontFallBackName` that has the character avoids it, in a report only
+  another font
 - **Coming with R-20** (announce when done): the preview and the GUI demos
   on Delphi
 
@@ -633,7 +1171,7 @@ a PAC error like "unbalanced marked content" then names no culprit.
 | Delphi build and Win32 run (R-19, R-20, R-25) | **Windows** VM with Delphi 7 and Delphi 2010 (`dcc32`) |
 | Delphi 13: Win32, Win64 (R-27) | **Windows**, in every check session |
 | Delphi 13: Linux64, Android64 (R-27) | none of ours — the community; a change is not re-run there unless a contributor does it |
-| `veraPDF` (`ua1`, `3b`, `3u`, `3a`) | installed on macOS since 2026-09-22; the Windows and Linux files are copied there |
+| `veraPDF` (`ua1`, `3b`, `3u`, `3a`) | scripted in the Linux CI job (`ua1` on the tagged demos, `3u` on `zugferd_demo`, with Mustang: `docs/CI.md`); by hand on macOS since 2026-09-22 for the check sessions, the Windows and Linux files copied there |
 
 **PAC caveat.** The traffic-light status is not enough: a flat tree of
 individually valid `Table`/`TR`/`TD` elements passes while the nesting is
@@ -655,8 +1193,8 @@ static libraries for aarch64-win64, so `mormot.defines.inc` takes the pure
 pascal fallbacks there, and the ORM parts (`mormot_demo`) need an aarch64
 `sqlite3-64.dll`. Build every project with `-B`: stale
 `.ppu` files in `examples/*/lib/` outlive a unit-path change and will hide it.
-Where the only `pdftotext` available is xpdf's rather than poppler's, there is
-no `-bbox` — use `-layout` for column and line alignment. Without `pdffonts`,
+Where `pdftotext` has no `-bbox`, use `-layout` for column and line
+alignment. Without `pdffonts`,
 `/BaseFont` survives as plain text in an uncompressed file, so
 `grep -a -oE "/BaseFont[ ]*/[A-Za-z0-9+,#_-]+"` tells a subset (six-letter
 prefix) from a whole face well enough.
@@ -783,6 +1321,12 @@ Linux64 and Android64, `tests/delphi13/android` is the FMX host for Android
   there — an FMX adapter would be the way, feeding `TPdfImagePixels`
 - HarfBuzz and hb-subset on Android: not packaged, their tests skip;
   an NDK build as for FreeType would add shaping and subsetting
+- the test fonts on Android: `tests/delphi13/android` deploys the runner,
+  `libfreetype.so` and the manifest files, no font, and `TestFontFile`
+  looks for `tests/fonts` above the executable, so the suites on the test
+  fonts find none there;
+  deploy them (e.g. as assets) and look them up there - not checked on an
+  emulator yet
 - Delphi for macOS (OSX64/OSXARM64) untried
 
 ### R-22 — Source Comments Back to the Why — after R-28
@@ -860,6 +1404,12 @@ test that fails before its fix. Item 1 is also in the trunk's
    first column's paragraph in the tagged reading order (the renderer
    continues a block only from the command before): it needs the structure
    elements kept by block, decided with the tagging
+
+Left as it is (decided 2026-12-22, review of 2026-12): a cross-reference
+stream (PDF 1.5 and later, PDF/A-2 and A-3) gives the free object 0
+generation 255, the largest value of its one-byte field; ISO 32000-1
+7.5.4 asks 65535 of a cross-reference table, 7.5.8.3 names no value for a
+stream. Object 0 is never reused, so the field has no effect.
 ### Underline and Strike-Out Are Not Drawn — bug, fix after R-28
 
 Found on 2026-10-10 in `invoice_demo` (branch `feature/invoice-demo`), whose
@@ -920,10 +1470,10 @@ structure, as for table grids and frames:
   `/O /Layout /BBox` on `Figure`). On a `Link` the role says enough, the
   attribute does no harm
 
-Screen readers hardly announce `TextDecorationType` (NVDA, JAWS; not
-tested): where a strike-out carries meaning, a cancelled price, it belongs
-in the text ("statt 50,00") or an `/ActualText` - the caller's part, not
-the engine's.
+Where a strike-out carries meaning, a cancelled price, it belongs in the
+text ("statt 50,00") or an `/ActualText` - the caller's part, not the
+engine's; what screen readers announce of `TextDecorationType` is not
+tested here.
 
 Tests: the line in the content stream for both styles, on layer 1 and
 through `TGDIPages`; in tagged output the line inside `/Artifact BMC … EMC`
@@ -1043,9 +1593,9 @@ is compact, but it is two tables in the structure tree. Two ways to get one:
 
 ### R-24 — Tests on GitHub Actions — priority 2, alongside R-28
 
-**Why.** `test_runner` runs by hand on three machines today; a push should
-build and test by itself — on Linux first (`ubuntu-26.04`, Lazarus 4.4),
-Windows and macOS later.
+**Why.** A push should build and test by itself. The Linux job runs
+(`ubuntu-26.04`, Lazarus 4.4: build, `test_runner`, `no_hbsubset.sh`,
+veraPDF and Mustang, `docs/CI.md`); Windows and macOS later.
 
 **How:** `docs/CI.md` — the rule against unmaintained actions
 (`gcarreno/setup-lazarus` rejected 2026-09-26), the three ways to install
@@ -1065,7 +1615,7 @@ passed the `zugferd_demo` files of all five with R-26. `chinese_demo` and
 | Open | Why it matters |
 |---|---|
 | HarfBuzz older than 2.9 | loads, but lacks `hb_subset_or_fail`. The **missing** library is covered by `tests/no_hbsubset.sh`; an old one is still the default on Ubuntu 22.04 LTS and RHEL 9 (2.7.4) — untested here. HarfBuzz 8.3.0 (< 10.0) was tested this way: an `ubuntu:24.04` container running the Debian-built `test_runner`, with `libgtk2.0-0t64`, `xvfb` and the README fonts |
-| veraPDF in the routine runs | installed on macOS with `ua1`, `3a`, `3b`, `3u` (path in `CLAUDE.local.md`); run by hand on each platform's files, not scripted |
+| veraPDF in the routine runs | scripted for the Linux files in the Linux CI job (`ua1`, `3u`, and Mustang); the macOS, Windows, PAC and cross-platform checks stay by hand (veraPDF on macOS with `ua1`, `3a`, `3b`, `3u`, path in `CLAUDE.local.md`) |
 | Delphi GUI | the preview and the demo windows — R-20 steps 7 and 8 |
 
 **Comparing the platforms — but not pixel by pixel.** The demos resolve
@@ -1206,12 +1756,13 @@ not restricting Windows — give `IFontProvider` a character-to-glyph lookup
 (FreeType has `FT_Get_Char_Index`) and let `AddToSubsetRequest` fill the glyph
 list on both platforms, then drop the exclusion.
 
-`TestSubsetSymbolFont` covers both sides where Wingdings, Webdings or Symbol
-is installed (Windows: subset by FontSub; macOS: Symbol embedded whole); no
-demo uses a symbolic face.
+`TestSubsetSymbolFont` covers both sides with `mORMot Test Symbol`
+(Windows: subset by FontSub; Linux and macOS: embedded whole); no demo uses
+a symbolic face.
 
-Related and equally untested: what `CreateFontPackage` does with a **CFF** face
-on Windows - Windows 11 ships none; a failed subset embeds the whole face.
+Related: `TestSubsetAcceptsCff` checks that FontSub refuses the CFF test
+face (Test CJK) on Windows, so the whole face is embedded (golden case
+`cjk_subset`); a CFF system face on Windows is untested.
 The CFF series of R-28 tests the CFF programs, the PDF/A-1 refusal of a
 name-keyed face and the routing with a synthetic face (`test_pdf_cff`, not
 tagged); veraPDF and PAC on real CFF output (macOS) are still to run.
@@ -1226,7 +1777,8 @@ trunk's `TGdiPages` properties `ExportPdfEncryptionLevel`,
 `TPdfDocumentVcl` that `ExportPdfStream` creates (its constructor takes
 one). Needs a password and permission policy; PDF/A
 refuses encryption (the engine raises), PDF/UA needs `epContentExtraction`
-(`Tagged` raises without it; RC4-40 always sets the bit).
+(`Tagged` raises without it; RC4-40, whose revision 2 has no bit 10,
+needs `epContentCopy`).
 
 ### R-10 — Table Row Pagination — unprioritised
 
@@ -1246,7 +1798,7 @@ The used characters are keyed by code point (step 1, "Done"), but the text
 paths still look up one UTF-16 unit, so a character beyond the BMP - emoji,
 CJK Extension B, mathematical alphanumerics - is never found in the plain
 path, on any face: each surrogate is looked up alone, then in the fallback
-font the same way, then `.notdef` (a raise under PDF/A). The format 12
+font the same way, then `.notdef` (a raise under PDF/A or PDF/UA). The format 12
 reader keeps only the BMP part of a cmap for this reason. Shaped text may
 draw such glyphs, without a real `/ToUnicode` ("Shaped Text: Real
 /ToUnicode").
@@ -1275,6 +1827,18 @@ Only face index 0 of a `.ttc` is reachable, because `TFontFileMap` carries no
 face index. Add one so the remaining faces can be selected by name. The
 FreeType backend already extracts a single face as a standalone sfnt
 (`ExtractSfntFromTtc`), so the embedding side needs no change.
+
+### Named Instances of Variable Fonts (Windows) — unprioritised
+
+GDI offers a named instance of a variable font as a family of its own
+(`Bahnschrift Condensed`) and reports the instance's advances for it, but
+`GetFontData` returns the whole variable file (with `fvar`), whose `hmtx`
+holds the advances of the default instance. The engine measures with
+those: the widths are those of the default instance, not of the one asked
+for - GDI reports the condensed `A` narrower than the engine measures it
+(`TestVariableInstanceIsDefault`). What the embedded program shows is not
+measured. A fix needs a static instance of the
+font - a feature, not before R-28. The POSIX backend was not measured.
 
 ### R-30 — Rebuild the Published Accessibility References — after R-28 and the merge of R-29
 

@@ -104,14 +104,15 @@ glyphs. The golden case `cjk_subset` draws with Test CJK (Adobe-Identity,
 454 of 550 CIDs not their index); `SystemFaceCids` checks Hiragino. The
 codes of a `CIDFontType0` are CIDs (ISO 32000-1 9.7.4.2), not glyph
 indexes: glyph indexes under Identity-H would draw the wrong glyph for
-those 288, hence `GlyphCode` (below). A veraPDF log line
-`The Top DICT does not begin with ROS operator` does not make a face
-name-keyed: read the face with `PdfFaceCffInfo`.
+those 288, hence `GlyphCode` (below). Whether a face is name-keyed or
+CID-keyed is decided by reading it with `PdfFaceCffInfo`, not from a
+validator's log.
 
 `PdfCffParse` (`mormot.pdf`) reads a bare `CFF ` table bounded - every INDEX
 offset, the Top DICT operands, the charset formats 0/1/2 - and refuses
 (`pcInvalid`) rather than guesses: duplicate CIDs, a predefined charset in a
-CIDFont (TN #5176 13), a ROS string that is a CFF standard string (no real
+CIDFont (TN #5176 13), a FontSet of more than one font (one name, one Top
+DICT: `CffFontSet`), a ROS string that is a CFF standard string (no real
 face does that; the 391 names are not carried), CFF2 (variable OpenType:
 no PDF 1.x font program). `PdfFaceCffInfo` reads the table raw through
 `GetFontData` - `GetTtfData` swaps 16-bit words. A name-keyed face (a Latin
@@ -127,10 +128,13 @@ its Type0 font. A simple font cannot take a CID-keyed CFF program (9.6.2.1,
 table 126). An unembedded
 name-keyed face keeps its Latin text in the simple font: without a program
 its glyph indexes mean nothing to a viewer, a WinAnsi font it substitutes.
-The descendant, `/CIDToGIDMap` and the names follow `GetCff <> pcNone`.
-Embedding switched on after such a face was created renames its simple font
-`/Type1`; switched off after a name-keyed face was created embedded, the save
-raises `EPdfInvalidOperation` (its text is glyph indexes without a program).
+The descendant and the names follow `GetCff <> pcNone`; `/CIDToGIDMap`
+also needs the embedded program (below).
+Embedding switched on after such a face was created - or asked for by its
+used Type0 font - renames its simple font `/Type1`; `EmbeddedTtf` switched
+off after a name-keyed face drew embedded keeps the program (its Type0 font
+was used), `EmbeddedTtfIgnore` naming it then makes the save raise
+`EPdfInvalidOperation` (its text is glyph indexes without a program).
 
 **A face without a (3,1) or (3,0) cmap takes the same path:**
 a viewer reaches the glyphs of a simple TrueType font through its (3,1) or
@@ -139,12 +143,15 @@ a viewer reaches the glyphs of a simple TrueType font through its (3,1) or
 be `.notdef` (golden case `arabic_system`). `LoadCmap` falls back to the Unicode
 platform then and sets `TPdfTtf.NoSimpleCmap`, as does the format 12
 reader (§5); an embedded `glyf` face with it is `Type0Only`
-(`FaceLacksSimpleCmap`, beside `PdfFaceCffInfo` in the constructor) -
+(`FaceCmapKind`, beside `PdfFaceCffInfo` in the constructor) -
 CIDFontType2 in `/FontFile2`, Identity, `/ToUnicode`.
-A (1,0) does not count: hb-subset drops it (it keeps (0,3), (0,4), (3,1),
-(3,10) and format 14, filtered, and adds none). Not embedded, the simple
-font stays, as for a name-keyed CFF face; embedding switched on after the
-face was created keeps it too, with its gap - set `EmbeddedTTF` first.
+A (1,0) does not count: no test shows which cmaps a subset keeps, so the
+engine does not rely on a (1,0) surviving one. With `EmbeddedTTF` off
+such a face is `Type0Only` as well - its used Type0 font embeds the program
+(below), which its simple font could not use; only a face named in
+`EmbeddedTtfIgnore` keeps the simple font unembedded, and embedding switched
+on after the face was created keeps it too, with its gap - set `EmbeddedTTF`
+first.
 GDI loads no face without a (3,1) or (3,0) cmap - it gives another font -
 so `TestUnicodeOnlyCmap` (Test Unicode Only, (0,3) alone) and
 `TestFormat12Cmap` (Test Format12, (3,10) format 12 alone) check the path
@@ -180,8 +187,11 @@ and the rejections on tables built in code.
   Type0 glyph string with a word spacing is a `TJ` array with
   `-1000 * WordSpace / FontSize` after each U+0020/U+00A0, the next line
   written before it as `T*` (TJ has no next-line form) - for a Type0Only
-  face only: a glyf face keeps its plain `<...> Tj` - the one space allowed
-  inside a Unicode run and the spaces of a symbol font get no adjustment.
+  face only: a glyf face keeps its plain `<...> Tj` - a space between its
+  glyphs leaves the string and is drawn as WinAnsi code 32, where `Tw`
+  applies (`TestGlyfSpaceLeavesGlyphRun`), unless the face misses the
+  space; in a symbol font a space starts a new glyph string, with the
+  characters after it that have no WinAnsi code, and gets no adjustment.
   Spaces inside a shaped run and `ShowGlyph` get no adjustment
   (open: HarfBuzz gives clusters, Uniscribe not)
 - **q/Q:** `GSave` keeps the page's font, size, word and character
@@ -209,7 +219,9 @@ and the rejections on tables built in code.
   subset tag (tables 117, 122): the CIDFontName of a bare CFF
   (`TPdfCffInfo.FontName`), the PostScript name (name ID 6,
   `SfntPostScriptName`) of an OpenType font file, which may differ from its
-  CFF name. A space in a name is `#20` (7.3.5, `ESCAPENAME`)
+  CFF name. A space in a name is `#20` (7.3.5, `ESCAPENAME`); the name with
+  its tag is cut at 127 bytes, the limit of ISO 32000-1 annex C
+  (`LongPostScriptName`)
 - **Not conforming, left as before:** a CFF face the reader refuses
   (malformed, CFF2) is embedded as an OpenType font file with glyph-index
   codes. No name-keyed-to-CID-keyed rewriter (cairo and LuaTeX have one)
@@ -266,6 +278,16 @@ Each face is subset once, so its fonts share identical bytes and
 the WinAnsi, CIDFont and Type0 objects get the same `ABCDEF+` tag, derived from
 `crc32c` of the subset (deterministic output).
 
+The name behind the tag is the face's PostScript name, name ID 6 of the
+(3,1,0x409) `name` record (ISO 32000-1 9.6.3; `TtfFontPostcriptName`), for
+every family: `mORMotTestSans-Regular`, `Calibri-Bold` - the family name
+without its spaces only when the face has no such record, with a CRC-32C
+suffix for a family beyond ASCII. With the PostScript name, a
+`,Bold`/`,Italic` suffix names only a requested style the face lacks
+(`head.macStyle`): a synthesized bold keeps it, a real bold face does not
+(`TestBaseFontPostScriptName`); the family name takes the requested style
+(the symbol faces, a few Arabic ones).
+
 ### Windows subset input (`CreateFontPackage`)
 
 The same request as on POSIX, through `FontSubsetter`
@@ -284,7 +306,7 @@ Hiragino Sans GB and Helvetica on macOS (the FreeType side, face 0), and run
 wherever one of the fonts is installed - on Windows, or on a Mac with the
 Office fonts (face 0 only there: `TFontFileMap` reaches no other, R-11).
 `TestSubsetSymbolFont`
-subsets Wingdings (`SYMBOL_CHARSET`: only that makes a font symbolic) and
+subsets `mORMot Test Symbol` (its (3,0) cmap makes the font symbolic) and
 checks `SupportsSymbolic`. The subset has no `name` table left (`ReduceTtf`), and the faces of
 these collections share `glyf` and `hmtx`: the test tells them apart by `cmap`
 (`MS UI Gothic` maps 'H' to glyph 18634, `MS PGothic` to 16116) and `hhea`
@@ -292,12 +314,11 @@ these collections share `glyf` and `hmtx`: the test tells them apart by `cmap`
 from the face the platform selects. The whole face is embedded for PDF/A-1,
 as on POSIX.
 
-The 32-bit `fontsub.dll` writes `language` = `0x0008CA34` into the format 12
-(3/10) `cmap` subtable of a subset, the 64-bit one 0 (spec: 0). Source face and
-our input both say 0 and the tables are copied unchanged, so it is the DLL's
-own output — stable, ignored by viewers and validators. It is the one
-byte-level difference between Delphi/Win32 and FPC/Win64 subsets
-(`chinese_demo`'s Microsoft YaHei; faces without format 12 are identical).
+The subsets of `chinese_demo`'s Microsoft YaHei differed between
+Delphi/Win32 and FPC/Win64 only in the `language` field of the format 12
+(3/10) `cmap` subtable (check session of 2026-10-02, `docs/REFACTORING.md`;
+faces without format 12 were identical). Source face and our input both say
+0 (spec: 0); the cause is not decided.
 
 ---
 
@@ -323,8 +344,10 @@ CJK and Arabic output:
   `/FirstChar 32 /LastChar 32` and the width of the space. Dropping the peer
   altogether is open (ROADMAP "The Unused WinAnsi Peer Beside a CJK or
   Arabic Font").
-- **`/CIDToGIDMap /Identity`** is written for every `CIDFontType2`, not for
-  PDF/A only: PDF/UA-1 7.21.3.2 wants it although Identity is the default. A
+- **`/CIDToGIDMap /Identity`** is written for every embedded `CIDFontType2`,
+  not for PDF/A only: PDF/UA-1 7.21.3.2 wants it although Identity is the
+  default; ISO 32000-1 table 117 allows it only beside an embedded program
+  (`TestCidToGidMapEmbeddedOnly`). A
   `CIDFontType0` (CFF) never has one (table 117 defines it for Type2 only).
 `TestTaggedUnicode` (`test_pdf_smoke`) asserts both for glyf faces,
 `EmbeddedPrograms` (`test_pdf_cff`) the CFF side.
@@ -348,7 +371,7 @@ CJK and Arabic output:
 TUsedWide = array of packed record
   case byte of
     0: (Width: word; Glyph: word;);   // access Width and Glyph separately
-    1: (Used: integer;);              // copy as single 32-bit: (Width shl 16) or Glyph
+    1: (Used: integer;);              // Width and Glyph copied as one 32-bit word
 end;
 ```
 
@@ -386,7 +409,7 @@ Reads its tables from the face through `GetTtfData` (`IFontFace.GetFontData`):
      (Times, Tahoma, SimSun, Yu Gothic, Source Code Pro). `GetTtfData` adds
      a zero word past the table: both readers stop before it
      (`length(fhmtx) - 1`), so a glyph past the end of a `hmtx` shorter than
-     `hhea` says gets `W`, the width of `.notdef`, here, and 0 from
+     `hhea` says gets `W`, the width of `.notdef`, here, and -1 from
      `GlyphHmtxWidth`, whose callers fall back. `ShortHmtxWidths` (Test
      Format12's `hmtx` cut after glyph 66) checks the loop; `GlyphHmtxWidth`'s
      bound has no test: it is reached through a shaper only.
@@ -415,12 +438,13 @@ Preference order, in `TPdfTtf.LoadCmap`:
    character beyond the BMP is unsupported in the plain path for every
    face (ROADMAP "Supplementary-Plane Text"). Groups out of order or
    overlapping, or a glyph beyond 65535, make the cmap unreadable rather
-   than guessed. Sets `NoSimpleCmap` unless a (3,0)/(3,1) record exists;
+   than guessed. Sets `NoSimpleCmap` unless a (3,0)/(3,1) record exists
+   whose offset lies in the table (`BrokenSimpleCmapRecord`);
    leaves `Symbol` as `LoadCmap` set it, so a face with a (3,0) of another
    format stays a symbol font. Apple Color Emoji (format 12 under `(0,4)`)
    is read too, and still draws no emoji: its pictures are `sbix` bitmaps,
    its `glyf` outlines empty placeholders except space, `#`, `*` and the
-   digits: its WinAnsi text is drawn, ©, ™, ☀ come out empty (PDFKit).
+   digits: what has no outline there draws nothing.
    Color bitmaps are out of reach of a PDF font.
 
 Formats 4 and 12 are parsed; `HasCmap` says whether one was read.
@@ -436,6 +460,19 @@ a segment with `startCode > endCode` holds no code. Both choose between
 `idDelta` and the glyph array by `idRangeOffset = 0`, never by the index
 offset computed from it, which is 0 for a segment whose codes index the
 array directly (`Format4CmapRangeOffset`).
+Segments out of order or overlapping (an `endCode` not above the one before,
+or a code segment starting at or below it) make the format 4 table unread,
+as format 12 (`Format4CmapOrder`): the drawn codes are found by a binary
+search of `fUsedWideChar`, which needs them in order.
+
+A cmap glyph at or past `maxp.numGlyphs` is glyph 0, missing
+(`CmapGlyphPastFace`): in `TPdfTtf.Create` and in `GlyphOf`
+(`TPdfTtf.NumGlyphs`; for a CID-keyed CFF face the bound is its charstrings
+if fewer, set by `Create` and by `BoundByCff`, which a reader of
+`CreateCmap` calls - `WinAnsiMissing`, `TPdfFaceMetrics` - `CidPastCharStrings`),
+so the fallback font or the PDF/A refusal takes the
+character, never a CID the program lacks. `Create` reads no cmap from a face
+without `maxp`; `CreateCmap` then bounds nothing.
 
 ### Odd subtable offsets
 
@@ -475,12 +512,22 @@ AddUnicodeHexTextNoUniScribe:
   for each WideChar PW^:
     if WideCharToWinAnsi(PW^) > 0:            // a WinAnsi character
       SetPdfFont(Ttf) if not the page font
-      Add('(') … Add(') Tj')                   // one string per run
+      Add('(') … Add(') Tj')                   // one string per run; U+00A0
+                                               // as a space; U+0001..U+001F
+                                               // (TAB, CR, LF) too, as they
+                                               // are measured, with Tw: a font
+                                               // has no glyph and no Unicode
+                                               // value for them (AddEscapeText
+                                               // too; AddGlyphFromChar maps
+                                               // them to U+0020 for a symbol
+                                               // or Type0Only face)
       Ttf.AddUsedWinAnsiChar(ansi)             // marks it in fWinAnsiUsed
     else:                                      // non-Latin char
       AddGlyphFromChar(PW^, Canvas, Ttf)       // §8: registers the code point,
                                                // SetPdfFont(UnicodeFont), '<XXXX'
-      (one space between non-Latin characters stays in the glyph string)
+      (a space ends the glyph string: WinAnsi code 32; a new glyph string
+       for a symbol face; kept in it for a Type0Only face or one missing
+       the space)
       AddGlyphFlush                            // '> Tj'
 ```
 
@@ -561,8 +608,8 @@ if new entry (result = insertion index):
   i := UnicodeFont.fUsedWideChar.IndexOf(aCode)
   if i < 0 and a symbol font: look up $F000/$F100/$F200 + its WinAnsi byte
                               (the ranges of a (3,0) cmap, ISO 32000-1 9.6.6.4)
-  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)):
-    i := 0                           — char absent from CMAP → .notdef glyph
+  if (i < 0) or (i >= length(UnicodeFont.fUsedWide)) or aCode = U+FEFF:
+    i := 0                           — char absent from CMAP (or the BOM) → .notdef glyph
   else:
     i := UnicodeFont.fUsedWide[i].Used
   fUsedWide[result].Used := i               — copies Width + Glyph as one int32
@@ -584,6 +631,12 @@ if idx < length(Ttf.fUsedWide) then
 else
   Glyph := 0
 if Glyph = 0 and IsDefaultIgnorable(Char): exit   — a control: nothing to draw
+  (a character beyond WinAnsi: measured 0 by UnicodeCharWidth and
+  TPdfFaceMetrics, and no glyph for Tc in CharWidthAt; U+FEFF always counts
+  as missing in FindOrAddUsedCodePoint, so in unshaped text a face mapping
+  the BOM neither draws it nor writes it to /ToUnicode - PDF/A-2/3
+  6.2.11.7.2; ByteOrderMarkNotDrawn. The reverse lookups of shaped glyphs
+  skip U+FEFF: a glyph a shaper returns for it is drawn as before)
 
 if Glyph = 0 and doc.fUseFontFallBack and doc.fFontFallBackIndex >= 0:
   fnt := Canvas.SetFont('', size, style, -1, fFontFallBackIndex)   — switch to fallback
@@ -595,7 +648,7 @@ if Glyph = 0 and doc.fUseFontFallBack and doc.fFontFallBackIndex >= 0:
 else:
   fnt := Ttf
   (a switch between main and fallback face flushes the open string first)
-if Glyph = 0 and Canvas.fDoc.fPdfA <> pdfaNone: raise EPdfInvalidOperation — PDF/A forbids .notdef
+if Glyph = 0 and Canvas.fDoc.NotdefRefusedBy <> '': raise EPdfInvalidOperation — PDF/A and PDF/UA (Tagged) forbid .notdef
 
 Canvas.SetPdfFont(fnt.UnicodeFont, size)  — switch page font to CID font for output
 '<' (or '[<' for a TJ with word spacing, §3) when a new string starts
@@ -606,6 +659,11 @@ AddHex4(fnt.GlyphCode(Glyph))             — the code of the face drawing it
 XObject's canvas has a page of its own, the document's canvas none before
 the first `AddPage` - never choose the fallback font through
 `TPdfDocument.Canvas` (`TestFormFallback`).
+**The caller's font is selected again** at the end of
+`AddUnicodeHexText` when a text ends in the fallback face (its own Unicode
+twin needs no `Tf`): the next text and its measure belong to the font the
+caller chose, and the bridge's `SyncFont`, which skips an unchanged font,
+relies on it (`TestFallbackFontRestored`).
 **A WinAnsi character the face lacks takes this path too:**
 `AddUnicodeHexTextNoUniScribe` writes WinAnsi
 text as a `(...)` string in the simple font only while
@@ -614,12 +672,14 @@ from the face's own cmap (`TPdfTtf.CreateCmap` + `GlyphOf`, the reader of
 `TPdfTtf.Create` on its own), never through the Unicode instance, which
 would add a font object to every document. It applies only where a missing
 character has a way out - `UseFontFallBack` with a fallback face, or PDF/A
-(which raises) - and not to symbol fonts or an unreadable cmap; elsewhere
+or `Tagged` (which raise) - and not to symbol fonts or an unreadable cmap; elsewhere
 the simple font draws it. `ShowText(PdfString)` sends such a text
 the Unicode way (`WinAnsiTextMissing`), and `GetWideCharWidth` gives 0 for
-it, so `UnicodeTextWidth` measures it in the fallback face. PDF/A raises for
-every glyph left 0 - fallback off, none registered, or the fallback face
-lacking it too (ISO 19005-2 6.2.11.8).
+it, so `UnicodeTextWidth` measures it in the fallback face. PDF/A and
+PDF/UA (`Tagged`, which claims PDF/UA-1) raise for every glyph left 0 -
+fallback off, none registered, or the fallback face lacking it too (ISO
+19005-2 6.2.11.8, ISO 14289-1 7.21.8); `TPdfDocument.NotdefRefusedBy` names
+the standard for the message.
 
 ### `GetAndMarkGlyphAsUsed(aGlyph)` — `TPdfFontTrueType`
 
@@ -633,7 +693,8 @@ Step 1: scan WinAnsiFont.fUsedWide[0..Count-1].Glyph == aGlyph,
         then WinAnsiFont.fShapedGlyph
           → found: already registered, return aGlyph unchanged (fast path)
 
-Step 2: scan UnicodeFont.fUsedWide[0..Count-1].Glyph == aGlyph  (reverse CMAP)
+Step 2: scan UnicodeFont.fUsedWide[0..Count-1].Glyph == aGlyph  (reverse CMAP),
+        skipping the entry of U+FEFF
           → found: WinAnsiFont.FindOrAddUsedCodePoint(UnicodeFont.fUsedWideChar.Values[i])
                    return WinAnsiFont.fUsedWide[idx].Glyph
                    (the index is one of the WinAnsi instance's fUsedWide[], not of
@@ -641,6 +702,7 @@ Step 2: scan UnicodeFont.fUsedWide[0..Count-1].Glyph == aGlyph  (reverse CMAP)
           → not found: fall through to Step 3
 
 Step 3: GSUB-substituted glyph — not in CMAP at all (rare ligature, etc.),
+  or a glyph a shaper returned for U+FEFF,
   on every platform:
           fFace.GetGlyphAdvance(aGlyph, w)
                                     ← by glyph index, 1000/em units
@@ -668,19 +730,31 @@ after `PrepareFontSubsets` (§3). Runs for **both** WinAnsi and Unicode instance
 ### Unicode font branch: builds CID font dictionary
 
 ```
-/DW  = WinAnsiFont.fDefaultWidth               (space char width, e.g. 167 for Tahoma)
+/DW  = WinAnsiFont.fDefaultWidth               (space char width, e.g. 313 for Tahoma)
 
 PdfUsedCodes(WinAnsiFont)   GetUsedGlyphs: characters (fUsedWide[]) and
                             glyphs without a code point (fShapedGlyph),
                             merged in key order (§8); each glyph's code
                             GlyphCode() (the CID of a CID-keyed CFF face),
-                            sorted by code, one entry per code - the
-                            smallest code point wins (packed as GlyphCode
-                            shl 37 + code point shl 16 + width: 16 + 21 +
-                            16 bits)
+                            sorted by code, one entry per code - a drawn
+                            code point before one only measured
+                            (fDrawnCode, set by AddGlyphFromChar; a shaped
+                            or glyph-index lookup marks every code point
+                            registered for its glyph so far, as it cannot
+                            tell which one the run held),
+                            then the smallest wins (packed
+                            as GlyphCode shl 38 + measured-only bit 37 +
+                            code point shl 16 + width: 16 + 1 + 21 + 16
+                            bits; Type0AliasMeasuredOnly)
 /W array construction, for every face (a fixed-pitch one too: a viewer
 draws a code missing from /W at /DW, the space width):
-  c [w1 w2 ...] per run of consecutive codes
+  c [w1 w2 ...] per run of consecutive codes (WriteWidthArray)
+  PDF/A-1 (ISO 19005-1 6.1.12, PDF 1.4 Appendix C) allows 8191 elements in
+  an array: an inner array is split at 8191 widths, and beyond 4000 runs
+  (a long CJK text, its glyph IDs scattered) the smallest gaps between runs
+  are bridged with /DW - their codes are never drawn, so their width does
+  not matter. Up to 4000 runs, none longer than 8191 codes, the output is
+  as before, at every level (WidthArrayLimit)
 
 ToUnicode CMap codespace = <0000> <FFFF>, bfchar sorted by code (§3)
 ```
@@ -689,6 +763,11 @@ ToUnicode CMap codespace = <0000> <FFFF>, bfchar sorted by code (§3)
 
 ```
 /FirstChar, /LastChar, /Widths built from fWinAnsiUsed + WinAnsi ABC widths
+(byte 173, a soft hyphen, is named 'hyphen' in WinAnsiEncoding - ISO 32000-1
+D.2 - and reached through U+002D (9.6.6.4): a nonsymbolic face gives it the
+advance of '-' - in TPdfFaceMetrics too - and the subset request keeps
+U+002D beside U+00AD;
+TestSoftHyphenWidth, TestSoftHyphenKeepsHyphen)
 
 Font embedding decision:
   if EmbeddedWholeTtf = true, for PDF/A-1, or with no FontSubsetter (or a
@@ -696,6 +775,11 @@ Font embedding decision:
     fFace.GetFaceFile(ttf)                       → the face as one font file
     (no face → the save raises EPdfInvalidOperation; IsEmbedded is true for
     PDF/A, for Tagged, or with EmbeddedTtf unless in EmbeddedTtfIgnore)
+    a used Type0 font embeds too (fType0Used, set on the WinAnsi peer by
+    TPdfCanvas.SetPdfFont): Identity-H needs the program (9.7.5.2) - not
+    when EmbeddedTtfIgnore names the face; with only this cause, a face
+    whose file cannot be read is written unembedded instead of raising
+    (TestType0EmbedsProgram, test_pdf_cff EmbeddedPrograms)
     safe for all scripts; shaped GSUB glyph IDs are valid in the complete font
     .ttc: just the face, rebuilt as an sfnt (ExtractSfntFromTtc) - FreeType
           the face it loaded, GDI the face TtcFaceIndex finds
@@ -728,13 +812,36 @@ succeeds and draws with the other face (`platform-backends.md`, "Registered
 Fonts"; `call-graph.md` 4a). It does not filter the cmap: `GetFontData`
 returns the whole `cmap` table of the selected face,
 and `TPdfTtf.LoadCmap` picks the subtable from the table itself - (3,1), else
-(3,0), a symbol face, else (0,3)/(0,4). `SYMBOL_CHARSET (2)` also sets
-`PDF_FONT_SYMBOLIC` in the font's `/Flags` (the `TPdfFontTrueType`
-constructor), which `IsSymbolic` reads (§3). Pass `DEFAULT_CHARSET` when
+(3,0), a symbol face, else (0,3)/(0,4). The subtable it picks, not the
+charset, makes the font symbolic (`FaceCmapKind`): (3,0) sets
+`PDF_FONT_SYMBOLIC` in the font's `/Flags`, which `IsSymbolic` reads (§3),
+and leaves out `/Encoding` (ISO 19005-2 6.2.11.6, ISO 14289-1 7.21.6: the
+codes go to the (3,0) cmap, which both backends measure through). As
+before, `SYMBOL_CHARSET (2)` makes a face symbolic whose (3,0) cmap stands
+beside a (3,1) one, or whose cmap cannot be read - these keep
+`/Encoding /WinAnsiEncoding`, untested (no test font has both cmaps); a
+readable cmap without (3,0) is nonsymbolic (`TestSymbolicFromCmap`, the
+`SYMBOL_CHARSET` case off Windows only). On Linux and macOS a symbol face
+is now symbolic without `SYMBOL_CHARSET` too, so it is embedded whole
+(R-15b). Pass
+`DEFAULT_CHARSET` when
 calling `SetFont` directly with a non-Latin face.
 
 On Unix/macOS: `fCodePage = CP_UTF8 → fCharSet = ANSI_CHARSET (0)`
-(`CodePageToCharSet`) — safe regardless.
+(`CodePageToCharSet`) — right for selecting the face, but the bytes of a
+`PdfString` are UTF-8 there, no WinAnsi codes. `ShowText(PdfString)` therefore
+draws a `PdfString` of a CP_UTF8 document that is valid UTF-8 beyond ASCII
+(`PdfStringIsUtf8`) through the Unicode path, and `TPdfPage.TextWidth`/
+`MeasureText` measure it per character (`CharWidthAt`) - both decode with
+`Utf8CharToUtf16`, so they agree. Bytes that are no valid UTF-8 take the old
+path, WinAnsi codes in a simple font: callers on POSIX pass them
+(`TestPlainFallback` does). The test is per string: `MultilineTextRect`
+measures word by word and draws line by line, so a text that mixes UTF-8 with
+other bytes is measured and drawn differently. Only CP_UTF8 is treated so:
+another code page that `CodePageToCharSet` does not know keeps the WinAnsi
+path, as in the trunk.
+`UnicodeTextWidth` measures a base-14 font as WinAnsi with `?` for the rest,
+what `TextOutW` writes, whatever the document code page.
 
 ### Arabic rendering
 
@@ -764,7 +871,12 @@ platform. A HarfBuzz run brings its own advances, so Linux/macOS use
   `GetAndMarkGlyphAsUsed`
 - the width written to `/W` comes from `GlyphHmtxWidth()`, i.e. the font's own
   `hmtx` advance. `aWidth` — the HarfBuzz `x_advance` — is only a fallback for
-  when the tables cannot be read.
+  when the tables cannot be read (`GlyphHmtxWidth` -1: an advance of 0, a
+  mark's, is a real one - `TestShapedGlyphZeroAdvance`), and never below
+  0, as `/W` holds words (no test face lacks `hmtx`: the clamp is
+  untested). `AddShapedRun` corrects a `/W` of 0 to the shaper's advance
+  in `TJ`; a `.notdef` (an entry with `Used = 0`) is not in `/W` and
+  moves by `/DW`, as it is measured (`TestShapedZeroWidthGlyph`).
 - **The two are not the same number.** HarfBuzz returns the *positioned*
   advance, so a glyph with a GPOS cursive adjustment comes back shortened by
   exactly the amount it is offset. `/W` must state the unpositioned advance
@@ -796,28 +908,16 @@ U+06xx code points mean Step 2, PUA U+E0xx values mean Step 3.
 
 ### HarfBuzz scaling — do NOT use FT_LOAD_NO_SCALE
 
-`hb_ft_font_create` copies its scale out of `ft_face^.size^.metrics`, so the
-FT_Face **must be sized first** — `FreeTypeSetEmSize1000()` in the FreeType backend
-does this (1000 units per em at 72 dpi). `CreateFace` deliberately does not size
-the face, because every other entry point uses `FT_LOAD_NO_SCALE` or reads
-design-unit fields.
-
-HarfBuzz (~2.6.5 and later) has no "`FT_LOAD_NO_SCALE` returns raw design
-units" behaviour: it always multiplies the advance by a factor derived from
-the font scale. With an unsized face that factor is 0, so **every advance comes
-back as 0** and all shaped glyphs stack on one spot. HarfBuzz
-10.2.0 with Noto Naskh Arabic (correct design units: 253 292 636 404 456):
-
-| face sized | load flags | resulting advances |
-|---|---|---|
-| no | default | 0 0 0 0 0 |
-| no | `NO_SCALE` | 0 0 1 0 0 |
-| **yes** | **default / `NO_HINTING`** | **253 292 636 404 456** (26.6, `div 64`) |
-| yes | `NO_SCALE` | 0 0 1 0 0 |
-
-`Shape` therefore sizes the face, sets `FT_LOAD_NO_HINTING`, and converts
-26.6 to PDF units with `From26Dot6()`. Regression test:
-`TestTextShaperAdvances` in `tests/test_pdf_crossplatform.pas`.
+The FT_Face is **sized before shaping** — `FreeTypeSetEmSize1000()` in the
+FreeType backend (1000 units per em at 72 dpi) — and loaded with
+`FT_LOAD_NO_HINTING` where the HarfBuzz library exports
+`hb_ft_font_set_load_flags` (optional), never with `FT_LOAD_NO_SCALE`;
+`From26Dot6()` converts the
+26.6 advances to PDF units. `CreateFace` deliberately does not size the face,
+because every other entry point uses `FT_LOAD_NO_SCALE` or reads design-unit
+fields. What HarfBuzz returns for an unsized face or with `FT_LOAD_NO_SCALE`
+is not decided here: `TestTextShaperAdvances` (`tests/test_pdf_crossplatform.pas`)
+pins the sized path only.
 
 ### Arabic on Linux/macOS — Status
 
@@ -873,8 +973,9 @@ item `ScriptLayout` orders: `for j := 0 to count - 1 do i :=
 VisualToLogical[j]`. The level `ScriptLayout` gets is `uBidiLevel and $1f`:
 the byte holds state bits above the five level bits (an override control
 sets one), which would reorder the runs. Do not itemize the `#0` after the
-text and skip the last item as a sentinel: the RTL level places that item
-at visual position 0, and it may hold real text before the `#0`.
+text and skip the last item as a sentinel: on a line of `rtl_demo` with
+digits the items and the bidi levels came out otherwise with the `#0`
+(measured 2026-10-09, `docs/REFACTORING.md`).
 
 ---
 
@@ -905,8 +1006,10 @@ On Unix/macOS: no HFONT; FreeType reads CMAP directly from the TTF file.
 ```
 
 **Symbol fonts:** the symbol subtable (3,0) is chosen by `LoadCmap` from the
-table when the face has no (3,1), whatever the charset. `SYMBOL_CHARSET (2)` makes the font symbolic in
-its `/Flags` (§10). Set `Font.Charset := SYMBOL_CHARSET` before rendering;
+table when the face has no (3,1), whatever the charset, and makes the font
+symbolic in its `/Flags`, without `/Encoding` (§10). On Windows the charset
+still decides which face GDI selects: set `Font.Charset := SYMBOL_CHARSET`
+before rendering;
 `SyncFont` passes it through unchanged.
 
 ---

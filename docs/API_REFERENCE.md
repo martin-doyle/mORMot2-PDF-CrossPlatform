@@ -2,7 +2,13 @@
 
 ## TPdfDocumentVcl — TCanvas Methods
 
-Coordinates in pixels, origin top-left. Requires LCL.
+Coordinates in pixels, origin top-left. Requires the LCL (FPC) or the VCL
+(Delphi).
+
+`C` is `Doc.VclCanvas`, of type `TPdfVclCanvas`: keep that type. Through a
+plain `TCanvas` reference the methods reintroduced by the bridge - all of
+them on Delphi; `FillRect`, `Polyline`, `Polygon` and `StretchDraw` on FPC -
+bypass the bridge: nothing reaches the PDF.
 
 ### Text
 
@@ -27,7 +33,7 @@ Coordinates in pixels, origin top-left. Requires LCL.
 |---|---|
 | `C.Rectangle(X1, Y1, X2, Y2)` | Rectangle with pen and brush |
 | `C.Ellipse(X1, Y1, X2, Y2)` | Ellipse with pen and brush |
-| `C.RoundRect(X1, Y1, X2, Y2, RX, RY)` | Rounded rectangle |
+| `C.RoundRect(X1, Y1, X2, Y2, X3, Y3)` | Rounded rectangle; X3, Y3 are the width and height of the corner ellipse (twice the radius) |
 | `C.FillRect(Rect)` | Fill rectangle only (no border) |
 
 ### Lines & Polygons
@@ -52,7 +58,7 @@ Coordinates in pixels, origin top-left. Requires LCL.
 |---|---|
 | `C.Pen.Color` | TColor value |
 | `C.Pen.Width` | Line width in pixels (1, 2, 3, ...) |
-| `C.Pen.Style` | `psSolid`, `psClear` |
+| `C.Pen.Style` | `psSolid`, `psClear`, `psDash`, `psDot`, `psDashDot`, `psDashDotDot` (other styles draw solid) |
 | `C.Brush.Color` | TColor value |
 | `C.Brush.Style` | `bsSolid`, `bsClear` |
 
@@ -67,6 +73,8 @@ Available on `TPdfDocumentVcl` (delegates to `TPdfCanvas`):
 Doc.BeginStructContent(psrH1);           // open a structure element
 Doc.EndStructContent;                    // close it
 Doc.BeginStructContent(psrFigure, 'Company logo');  // /Alt text for figures
+// draw the logo
+Doc.EndStructContent;                    // every element is closed
 
 // Transparency (PDF 1.4+)
 Doc.SetFillAlpha(0.5);    // fill opacity 0..1
@@ -79,14 +87,14 @@ Doc.SetStrokeAlpha(0.8);  // stroke opacity 0..1
 
 | Property | Type | Description |
 |---|---|---|
-| `DefaultPaperSize` | `TPdfPaperSize` | psA4, psLetter, psA3, psA5, psA6, psB4, psB5 |
+| `DefaultPaperSize` | `TPdfPaperSize` | psA4, psA5, psA3, psA2, psA1, psA0, psLetter, psLegal, psUserDefined |
 | `DefaultPageLandscape` | boolean | Landscape orientation |
 | `EmbeddedTtf` | boolean | Embed TrueType fonts |
 | `StandardFontsReplace` | boolean | Use Type1 fonts instead of TTF |
 | `PdfA` | `TPdfALevel` | pdfaNone, pdfa1A, pdfa1B, pdfa2A, pdfa2B, pdfa3A, pdfa3B, pdfa3U — pass it to the constructor: the setter calls `NewDoc` |
 | `FileFormat` | `TPdfFileFormat` | pdf13 (default) … pdf17; auto-raised by PdfA / Tagged / encryption / optional content, and never set below what they need |
-| `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); auto-raises `FileFormat` to pdf17 |
-| `DefaultLanguage` | string | BCP-47 language tag for `/Lang` (default `'en'`) |
+| `Tagged` | boolean | Enable Tagged PDF (ISO 32000-1 §14); auto-raises `FileFormat` to pdf17; a character no font has raises `EPdfInvalidOperation` |
+| `DefaultLanguage` | `RawUtf8` | BCP-47 language tag for `/Lang` (default `'en'`); when tagged, a change after the first page still reaches the catalog |
 | `Info.Title` | string | PDF metadata |
 | `Info.Author` | string | PDF metadata |
 | `Info.Subject` | string | PDF metadata |
@@ -121,9 +129,10 @@ Doc := TPdfDocumentVcl.Create(false, 0, pdfaNone, Enc);
 | `elAES_256` | 1.7 + Adobe extension level 8 | AES-256-CBC, ISO 32000-2 revision 6; UTF-8 passwords up to 127 bytes, not SASLprep-prepared: beyond ASCII, give a password already prepared by SASLprep (RFC 4013) for readers that apply it |
 
 A tagged document (PDF/UA) needs `/P` bit 10, `epContentExtraction`:
-`Tagged := true` raises `EPdfInvalidOperation` without it (`elRC4_40`
-always sets the bit). `PDF_PERMISSION_NOCOPY + [epContentExtraction]` keeps
-copying refused.
+`Tagged := true` raises `EPdfInvalidOperation` without it.
+`PDF_PERMISSION_NOCOPY + [epContentExtraction]` keeps copying refused.
+`elRC4_40` (revision 2) has no bit 10: there the copy bit 5 covers
+accessibility, and `Tagged` needs `epContentCopy`.
 
 Predefined permission sets:
 
@@ -144,11 +153,14 @@ Structure roles defined in `mormot.pdf.pas`:
 ```pascal
 TPdfStructRole = (
   psrDocument,                                    // root (implicit)
-  psrH1, psrH2, psrH3, psrH4, psrH5, psrH6,    // headings
+  psrH1, psrH2, psrH3, psrH4, psrH5, psrH6,       // headings
   psrP,                                           // paragraph
   psrSpan,                                        // inline span
   psrFigure,                                      // image / graphic
-  psrTable, psrTR, psrTH, psrTD);                // table structure
+  psrTable, psrTR, psrTH, psrTD,                  // table structure
+  psrL, psrLI, psrLbl, psrLBody,                  // list, item, label, body
+  psrTHead, psrTBody, psrTFoot,                   // table row groups
+  psrTHRow);                                      // a TH heading its row (/Scope /Row)
 ```
 
 Low-level usage via `TPdfCanvas` or `TPdfDocumentVcl`:
@@ -168,13 +180,17 @@ C.StretchDraw(Rect(...), Bitmap);
 Doc.EndStructContent;
 
 Doc.BeginStructContent(psrTable);
-  Doc.BeginStructContent(psrTR);
-    Doc.BeginStructContent(psrTH); C.TextOut(..., 'Date');   Doc.EndStructContent;
-    Doc.BeginStructContent(psrTH); C.TextOut(..., 'Amount'); Doc.EndStructContent;
+  Doc.BeginStructContent(psrTHead);
+    Doc.BeginStructContent(psrTR);
+      Doc.BeginStructContent(psrTH); C.TextOut(..., 'Date');   Doc.EndStructContent;
+      Doc.BeginStructContent(psrTH); C.TextOut(..., 'Amount'); Doc.EndStructContent;
+    Doc.EndStructContent;
   Doc.EndStructContent;
-  Doc.BeginStructContent(psrTR);
-    Doc.BeginStructContent(psrTD); C.TextOut(..., '2026-01'); Doc.EndStructContent;
-    Doc.BeginStructContent(psrTD); C.TextOut(..., '1,500');   Doc.EndStructContent;
+  Doc.BeginStructContent(psrTBody);
+    Doc.BeginStructContent(psrTR);
+      Doc.BeginStructContent(psrTD); C.TextOut(..., '2026-01'); Doc.EndStructContent;
+      Doc.BeginStructContent(psrTD); C.TextOut(..., '1,500');   Doc.EndStructContent;
+    Doc.EndStructContent;
   Doc.EndStructContent;
 Doc.EndStructContent;
 ```
@@ -182,9 +198,14 @@ Doc.EndStructContent;
 High-level via `TGDIPages` (automatic tagging):
 
 ```pascal
-Report.ExportPdfTagged   := True;   // wraps all drawing commands automatically
+Report.ExportPdfTagged   := True;   // before the first page: wraps all drawing commands
 Report.ExportPdfLanguage := 'en';
-Report.ExportPdfStream(Stream);
+Report.Title := 'Annual Report';    // PDF/UA needs a title: Title or a first H1
+Report.NewPage;
+Report.DrawHeading(1, 'Annual Report');
+Report.DrawText('...');
+Report.EndDoc;
+Report.ExportPdfStream(Stream, {aRaiseException=}true);
 ```
 
 `RenderPageToCanvas` wraps each command: headings → `psrH1..H6`, paragraphs → `psrP`, bitmaps → `psrFigure`, table structure → `psrTable / psrTR / psrTH / psrTD`.
@@ -223,8 +244,8 @@ Table colours are fields of `TTableLayout`, not of a format.
 | `H5` | Minor heading | 39% of H1 | 100 before, 200 after |
 | `H6` | Smallest heading | 36% of H1 | 100 before, 100 after |
 | `P` | Paragraph | body font | 0 before, 300 after |
-| `Strong` | Bold inline | body font, bold | 0 before/after |
-| `Em` | Italic inline | body font, italic | 0 before/after |
+| `Strong` | defined, read by nothing: `DrawStrong` adds bold to the current font | body font, bold | 0 before/after |
+| `Em` | defined, read by nothing: `DrawEm` adds italic to the current font | body font, italic | 0 before/after |
 | `Code` | Monospace inline | 90% mono font, dark red | 0 before/after |
 | `Quote` | Block quote | body font, italic, grey | 200 before, 300 after |
 | `LI` | List item | body font | 0 before, 100 after |
@@ -241,10 +262,10 @@ Table colours are fields of `TTableLayout`, not of a format.
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `LineHeightFactor` | `single` | `1.1` | Line-height multiplier applied to `FontTextHeight`; raise to e.g. `1.3` for more open layouts |
-| `ExportPdfTagged` | boolean | `false` | Wrap all drawing commands in Tagged PDF struct elements on export |
+| `ExportPdfTagged` | boolean | `false` | Wrap all drawing commands in Tagged PDF struct elements on export; the export needs a `Title` or a level 1 heading |
 | `ExportPdfLanguage` | RawUtf8 | `'en'` | BCP-47 language tag written to `/Lang` when `ExportPdfTagged = true` |
 | `ExportPdfCreator` | RawUtf8 | `''` | `/Creator`; empty = executable name. A GUI application passes `StringToUtf8(Application.Title)` |
-| `ExportPdfLevel` | `TPdfALevel` | `pdfaNone` | PDF/A level of the export, `pdfaNone` … `pdfa3U` |
+| `ExportPdfLevel` | `TPdfALevel` | `pdfaNone` | PDF/A level of the export, `pdfaNone` … `pdfa3U`; another level than `pdfaNone` embeds every font (`ExportPdfStandardFonts` off), so set it before the first page |
 | `ExportPdfMetadataExtension` | RawUtf8 | `''` | Raw XMP for a PDF/A export, e.g. `PdfMetadataFacturX('EN 16931')` |
 
 ### PDF/A-3 Attachments
@@ -283,22 +304,24 @@ TTableLayout = record
   HeaderFontName:    RawUtf8;   // '' = current document font
   HeaderFontSize:    Integer;  // 0 = current font size
   HeaderFontStyle:   TFontStyles;
-  HeaderBkColor:     TColor;
+  HeaderBkColor:     TColor;   // 0 = light grey $E0E0E0
   BodyFontName:      RawUtf8;
   BodyFontSize:      Integer;
   BodyFontStyle:     TFontStyles;
-  BodyBkColor:       TColor;
+  BodyBkColor:       TColor;   // 0 = clWhite
   AlternateRowColor: TColor;   // 0 = no alternation
   FooterFontName:    RawUtf8;   // closing row (DrawTableFooter); leave all
   FooterFontSize:    Integer;  // four Footer* fields at their default to
   FooterFontStyle:   TFontStyles; // make the footer look like the header
-  FooterBkColor:     TColor;
+  FooterBkColor:     TColor;   // 0 = the header's background
   GridColor:         TColor;   // cell borders; 0 = clBlack (the default)
   FooterRowHeader:   boolean;  // first footer cell = row header (TH /Scope /Row)
 end;
 ```
 
 Empty `FontName` and `FontSize = 0` inherit the current document font. The table automatically picks up the font set by `Report.SetFont()`.
+
+**Backgrounds left at 0** are a default, never black under the black cell text: the header light grey (`$E0E0E0`), the data rows white, the footer the header's background; `$000001` gives a near-black fill. `BeginTable(ColWidths, ColAligns)` uses this default layout too, nothing of a table before.
 
 **Cell borders:** `GridColor` colours the borders of every cell — header, data and footer rows. They are one pixel wide at 96 dpi (0.75 pt), the thinnest the canvas bridge draws; a light grey such as `clSilver` makes them recede.
 
@@ -310,7 +333,9 @@ Empty `FontName` and `FontSize = 0` inherit the current document font. The table
 
 ## Spacing Units
 
-All spacing and position values in `TGDIPages` use **1/100 millimetre**:
+All spacing and position values in `TGDIPages` use **1/100 millimetre**,
+except `AddVerticalSpace(mm)`, which takes whole millimetres
+(`MoveToNextLine` takes 1/100 mm):
 
 | Value | Equals |
 |---|---|
@@ -339,6 +364,9 @@ procedure GetReportFonts(Embedded: boolean;
 | Windows | Calibri | Cambria | Consolas |
 | macOS | Trebuchet MS | Georgia | Andale Mono |
 | Linux | Liberation Sans | Liberation Serif | Liberation Mono |
+
+On Android, where `TGDIPages` is not built (layer 1 only), `GetPdfFonts`
+of `mormot.pdf` gives Roboto, Noto Serif and Droid Sans Mono.
 
 `Embedded = False` → PDF standard fonts (all platforms): Helvetica, Times, Courier
 

@@ -75,7 +75,8 @@ Application
   TPdfDocument.CreateOrGetImage(Pixels, DrawAt, ClipRc)   → Path 5
   │  creates a TPdfImage; reuses one of the same pixels (CRC32C lanes)
   │
-  TPdfDocument.SaveToFile(FileName): boolean   ← false on any exception
+  TPdfDocument.SaveToFile(FileName): boolean   ← false when the file cannot be written;
+  │  an ESynException of SaveToStream raised, the begun file deleted
   TPdfDocument.SaveToStream(Stream)  ← raises if no page was added
      SaveToStreamDirectBegin: '%PDF-1.x' header (from FileFormat); PDF/A
        writes its XMP packet here
@@ -121,7 +122,9 @@ Application
   │  TextOutFrac → StringToSynUnicode (TextOutUtf8: Utf8ToSynUnicode)
   │  → TextOutDecoded: SyncFont (Path 4e), then
   │    X_pdf = (X + OriginX) * ScaleX              ScaleX = 72 / ScreenLogPixels
-  │    Y_pdf = PageH - (Y + Font.Size + OriginY) * ScaleY   (Y-flip, baseline)
+  │    Y_pdf = PageH - (Y + abs(Font.Size) + OriginY) * ScaleY   (Y-flip, baseline;
+  │      abs: a Size set from a cell height is negative)
+  │    PageH: the height of the page drawn on (PageHeightPt), not the default
   │  → TPdfCanvas.TextOutW(X_pdf, Y_pdf, W)       → Path 1
   │
   TPdfVclCanvas.Rectangle(X1,Y1,X2,Y2)
@@ -129,7 +132,10 @@ Application
   │
   TPdfVclCanvas.Draw(X, Y, Graphic)
   TPdfVclCanvas.StretchDraw(Rect, Graphic)
-  │  a graphic other than TBitmap is drawn into a temporary TBitmap first
+  │  GraphicXObject: a TJpegImage of 8 or 24 bits → SaveJpegData → crc128c
+  │  → GetXObjectImageName, else TPdfImage.CreateJpeg → RegisterImage;
+  │  another graphic other than TBitmap (a CMYK JPEG too) is drawn into a
+  │  temporary TBitmap first
   │  → CreateOrGetBitmapImage(fPdfDoc, Bitmap) → image name (Path 5)
   │  → TPdfCanvas.DrawXObject(x, y, w, h, name)
   │
@@ -197,6 +203,8 @@ Application
   │              TDrawCommand(dckDrawRect, Layout.GridColor, LineWidth 1)
   │              EmitTextCmd → TDrawCommand(dckDrawText)
   │                (footer with FooterRowHeader: first cell RowHeader)
+  │    Inc(fTableRowIndex), except for kind 2: a repeated header keeps the
+  │      stripes of the body rows in phase across the break
   │    TDrawCommand(dckEndTR)
   │  DrawTableRow:
   │    RowHeight := LineHeightMM + CELL_PADDING  ← measured BEFORE SaveLayout
@@ -242,11 +250,12 @@ ShowReportPreview(Report)                       (mormot.pdf.report.preview)
   │  │  FontScale: BaseHeight := MMToPixels(full page height, ACanvas.Font.PixelsPerInch)
   │  │             FontScale  := ZH / BaseHeight   ← equals fZoom at 96 DPI
   │  │  white background (FillRect, not on the PDF bridge)
-  │  │  header: Font.Size := Round(fFontSize * FontScale); {#}/{total} substituted
+  │  │  header: SetFontSize(fFontSize); {#}/{total} substituted
   │  │  iterates TPageData.Commands[]
   │  │  State: InTableRow, InHeaderRow, InListItem (all false at start)
   │  │  per command:
-  │  │    dckDrawText   → ApplyFont (Font.Size := Round(Cmd.FontSize * FontScale))
+  │  │    dckDrawText   → ApplyFont (SetFontSize(Cmd.FontSize): Font.Height of the
+  │  │                    zoomed size, Font.Size := Round(Size * FontScale) for the PDF)
   │  │                    + EmitCanvasText → ACanvas.TextOut
   │  │    dckDrawLine   → Pen.Color + Pen.Width := Max(1,LineWidth) + MoveTo/LineTo
   │  │    dckFillRect   → Brush.* + Pen.Style=psClear + Rectangle (not FillRect!); Pen.Style restored
@@ -258,7 +267,7 @@ ShowReportPreview(Report)                       (mormot.pdf.report.preview)
   │  │    dckBeginTR    → InHeaderRow := Color in [1, 2]; InTableRow := true
   │  │    dckEndTR      → InTableRow := false; InHeaderRow := false
   │  │    dckBeginLI/dckEndLI → InListItem
-  │  │    dckHeading    → Font.Size := Round(Format.FontSize * FontScale) + TextOut
+  │  │    dckHeading    → SetFontSize(Format.FontSize) + TextOut
   │  │  footer: as the header, below the page body
   │  └─ ACanvas here is the screen TCanvas
 ```
@@ -267,7 +276,8 @@ ShowReportPreview(Report)                       (mormot.pdf.report.preview)
 
 ```
 TGDIPages.ExportPdfStream(aDest: TStream; aRaiseException = false): boolean
-  │  no page → false (EPdfReport with aRaiseException)
+  │  no page, tagged with a table left open or without Title and H1
+  │    → false (EPdfReport with aRaiseException)
   │
   │  Doc := TPdfDocumentVcl.Create(UseOutlines, 0, ExportPdfLevel)
   │  Doc.Info: Title (tagged without one: the first H1), Creator
@@ -320,8 +330,8 @@ TGDIPages.ExportPdfStream(aDest: TStream; aRaiseException = false): boolean
   │    fActivePdfDoc := nil
   │    Doc.SaveToStreamDirectPageFlush
   │
-  │  AddHeadingsToOutline(Doc)   ← fHeadings → Doc.CreateOutline (Path 7)
-  │  Doc.CreateFileAttachmentFrom(...)  per AddExportPdfAttachment entry
+  │  AddHeadingsToOutline(Doc)   ← fHeadings → Doc.CreateOutlineUtf8 (Path 7)
+  │  Doc.CreateFileAttachmentFromUtf8(...)  per AddExportPdfAttachment entry
   │  Doc.SaveToStreamDirectEnd    ← fonts, StructTreeRoot + ParentTree,
   │                                 catalog (/AF, /EmbeddedFiles), xref
   └─ true on success; an exception → false, or re-raised with aRaiseException
@@ -335,11 +345,13 @@ TGDIPages.ExportPDF(FileName, Protect, Encrypt, Title, Company)
 
 ```
 PrintReport(Report, From = 0, To_ = all)        (mormot.pdf.report.preview)
+  │  Printer = nil (no osprinters linked) → EPdfReport, before anything else
   │  no dialog: prints on the LCL's current printer (Printers.Printer); the range is clipped
   │  Printer.BeginDoc
   │  for PageIndex := From to To_ do
   │    Printer.NewPage  (except first page)
-  │    TGDIPages.RenderPageToCanvas(Printer.Canvas, PageIndex, PageWidth, PageHeight)   ← SourceDPI=0
+  │    TGDIPages.RenderPageToCanvas(Printer.Canvas, PageIndex, w, h)   w x h: the page's aspect on paper (XDPI, YDPI), fitted into PageWidth x PageHeight   ← SourceDPI=0
+  │  a page raises → Printer.Abort instead of EndDoc, the exception re-raised
   └─ Printer.EndDoc
 ```
 
@@ -383,7 +395,7 @@ TPdfDocument.GetRegisteredTrueTypeFont(index + 1, Style, CharSet)
 │  │  fFace := FontProvider.CreateFace(Request)   (mormot.lib.core)
 │  │    none → TPdfNoFace (no metrics)
 │  │    (the Windows overload taking a TLogFontW: GdiCreateFace(LOGFONT))
-│  │  name: TtfFontPostcriptName; PdfFaceCffInfo → fInternal for a CFF face
+│  │  name: TtfFontPostcriptName (name ID 6); PdfFaceCffInfo → fInternal for a CFF face
 │  │    or one without a (3,1)/(3,0) cmap (Type0Only)
 │  │  fFace.GetTextMetrics / GetOutlineMetrics / GetCharAbcWidths(32, 255)
 │  │    → fWinAnsiWidth, fDefaultWidth (space advance), FontDescriptor
@@ -419,9 +431,12 @@ TPdfWrite.AddUnicodeHexTextNoUniScribe:
   loop over the text:
     run of WinAnsi characters the face has (WideCharToWinAnsi > 0, not
     WinAnsiMissing):
-      SetPdfFont(WinAnsiFont); '(' … ') Tj'   (\ before ( ) \; U+00A0 as space)
+      SetPdfFont(WinAnsiFont); '(' … ') Tj'   (\ before ( ) \; U+00A0 and
+                                              a control character as space)
       Ttf.AddUsedWinAnsiChar(ch)              ← char marked as used
-    run of other characters (one space inside stays in the run):
+    run of other characters (a space ends it and is drawn as WinAnsi 32;
+    a symbol face starts a new glyph string with it; it stays in the run
+    for a Type0Only face or one missing the space):
       per character: AddGlyphFromChar(ch, Canvas, Ttf, @NextLine)
       AddGlyphFlush → '> Tj' (or '>] TJ')
 
@@ -431,7 +446,8 @@ TPdfWrite.AddGlyphFromChar(ch, Canvas, Ttf, NextLine):
   glyph 0 of a default-ignorable code point → nothing drawn
   glyph 0 and font fallback on → the fallback font (Canvas.SetFont with a
     forced index, page font kept), its glyph; a font change flushes the string
-  glyph 0 under PDF/A → EPdfInvalidOperation (no .notdef, ISO 19005-2 6.2.11.8)
+  glyph 0 under PDF/A or Tagged (PDF/UA) → EPdfInvalidOperation (no .notdef,
+    ISO 19005-2 6.2.11.8, ISO 14289-1 7.21.8; NotdefRefusedBy)
   SetPdfFont(fnt.UnicodeFont)
   new string: '<', or '[<' for a Type0Only face with word spacing (each space
     then followed by a TJ adjustment, as Tw applies to code 32 only)
@@ -484,7 +500,7 @@ TPdfWrite.AddUnicodeHexText — UseUniscribe gates the one shaper:
                ShapeRun with the fallback face; fsoDone → AddShapedRun(r,
                fallback), done
              fskPlain or fsoUnknown → AddUnicodeHexTextNoUniScribe(copy + #0)
-             fskShaped              → (fsoMissingGlyphs under PDF/A: raise)
+             fskShaped              → (fsoMissingGlyphs under PDF/A or PDF/UA: raise)
                                       AddShapedRun(Run, WinAnsiTtf)
              fskSkip                → nothing
 
@@ -537,7 +553,9 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
     exit unless FontSubsetter <> nil (hb-subset on POSIX, FontSub on Windows)
                 and not EmbeddedWholeTtf and PdfA not in [pdfa1A, pdfa1B]
                 (PDF/A-1 needs a /CIDSet, which is not written)
-    for every WinAnsi TPdfFontTrueType that IsEmbedded, and not IsSymbolic
+    for every WinAnsi TPdfFontTrueType that IsEmbedded (FontEmbedded, or its
+    Type0 font selected by SetPdfFont - fType0Used - unless EmbeddedTtfIgnore
+    names the face), and not IsSymbolic
     unless FontSubsetter.SupportsSymbolic (FontSub: yes, hb-subset: no):
       GetFaceData → whole face (fFace.GetFontData, tag 0): FreeType
                     extracts a .ttc face; GDI hands its tables with the
@@ -563,7 +581,8 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
 
     Unicode font branch (builds CID dictionary):
       descendant: CIDFontType0 for a CFF face, CIDFontType2 with
-        /CIDToGIDMap /Identity otherwise; /CIDSystemInfo the ROS of a
+        /CIDToGIDMap /Identity otherwise (embedded only, table 117);
+        /CIDSystemInfo the ROS of a
         CID-keyed face, Adobe-Identity-0 otherwise
       /BaseFont of both from the WinAnsi font (tag prefix included: the
         WinAnsi instances are prepared first)
@@ -571,17 +590,21 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
       PdfUsedCodes ← WinAnsiFont.GetUsedGlyphs(keys, used): fUsedWide[] and
         fShapedGlyph merged in key order (a shaped glyph under $E000 + gid
         mod 4096); per used entry GlyphCode(Glyph) (the CID of a CID-keyed
-        CFF face), sorted, one entry per code (the smallest code point wins)
+        CFF face), sorted, one entry per code (a drawn code point before one
+        only measured - fDrawnCode - then the smallest wins)
       /W array from the codes, for every face (a fixed-pitch one too):
-        c [w1 w2 ...] per run of consecutive codes
+        c [w1 w2 ...] per run of consecutive codes (WriteWidthArray); no
+        array over 8191 elements (PDF/A-1): beyond 4000 runs the smallest
+        gaps are bridged at /DW, an inner array split at 8191 widths
       ToUnicode codespace = <0000> <FFFF>, bfchar sorted by code, 99 per block
 
     WinAnsi font branch (builds /Widths, embeds font file):
       /FirstChar, /LastChar, /Widths from fWinAnsiUsed + ABC widths
         (no WinAnsi character used: 32..32, the space width - required for a
          simple TrueType font)
-      Type0Only face no longer embedded → EPdfInvalidOperation, except a
-        CID-keyed CFF face, whose codes are its CIDs
+      Type0Only face that drew (fType0Used) no longer embedded →
+        EPdfInvalidOperation, except a CID-keyed CFF face, whose codes are
+        its CIDs
 
       if IsEmbedded:
         GetSubset <> nil (prepared above):
@@ -589,8 +612,9 @@ TPdfDocument.SaveToStream / SaveToFile → SaveToStreamDirectEnd
           (the Unicode instance copies the prefixed name to its CIDFont and
            Type0 /BaseFont)
         else: fFace.GetFaceFile(ttf) - the whole face, a .ttc face extracted
-        no bytes → RaiseNotEmbeddable (EPdfInvalidOperation): an embedded
-          font is never written without its font file
+        no bytes → RaiseNotEmbeddable (EPdfInvalidOperation) when
+          FontEmbedded asked for it; asked for only by the used Type0 font
+          (fType0Used), the font is written unembedded, as before
 
         a CFF face: /FontName and /BaseFont := tag + program name
         CID-keyed: SfntTableOf(ttf, 'CFF ') → /FontFile3 /CIDFontType0C
@@ -612,7 +636,16 @@ with it on, both shapers leave such text to this path.
 
 ```
 TPdfVclCanvas.SyncFont                              (mormot.pdf.canvas)
-│  skipped while name, size and style are unchanged (fill color reapplied)
+│  skipped while name, size, style and charset are unchanged (fill color
+│  reapplied) - the charset keys the registered font as the name does
+│  and the page still has the TPdfFont and size it selected, or the Unicode
+│  twin: when GRestore, a direct SetFont or SetPage below the bridge left
+│  another font or size, it selects its own again; when they left the same
+│  one, the Tf a Q took away comes from TPdfCanvas.ReselectFont, which
+│  SetPage keeps owing (fFontReselect := page font <> nil - do not reset
+│  it to false). TPdfDocumentVcl.AddPage overrides the base one, so
+│  TPdfDocument(Doc).AddPage resets the cache too
+│  (TestVclCanvasFontAfterPdfCanvas)
 │  fPdfCanvas.SetFont(Font.Name, Abs(Font.Size), style, Font.Charset)
 │  Font.Charset = DEFAULT_CHARSET (1) by default
 │
@@ -724,6 +757,7 @@ TPdfCanvas.DrawXObject(X, Y, W, H, 'SynImg0')
 ```
 TPdfDocument.UseOptionalContent := true
 │  /OCProperties in the catalog (NewDoc), FileFormat >= pdf15
+│  its default configuration /D named 'Default' (PDF/A-2 and A-3 6.9)
 │
 TPdfDocument.CreateOptionalContentGroup(Parent, 'Layer Name', Visible)
 │  creates TPdfOptionalContentGroup (PDF /OCG dictionary), listed in /OCGs
@@ -752,10 +786,13 @@ TGDIPages.DrawHeading(1, 'Title')  → THeadingInfo in fHeadings
   → ExportPdfStream, after all pages: AddHeadingsToOutline(Doc)
     per heading: Doc.Canvas.SetPage(its page); Y in points from the page
     bottom: (page height + bottom margin - heading Y) * 72 / 2540
-    TPdfDocument.CreateOutline('Title', 1, Y_pdf)
+    TPdfDocument.CreateOutlineUtf8(Title, 1, Y_pdf)   (CreateOutline: the same from a string)
     │  nothing without UseOutlines
     │  creates a TPdfOutlineEntry below the last one of a lower level
-    └─ linked into the /Outlines tree at SaveToStream
+    └─ linked into the /Outlines tree at SaveToStream; /Count from the
+       entries a reader shows (OutlineVisible, Table 152/153): an open
+       entry's count, minus it for a closed one (entries start closed);
+       the root's only while an entry is open (OutlineAnyOpen)
 
 // From application (manual):
 TPdfDocument.CreateBookMark(Y_pdf, 'anchor')
@@ -767,7 +804,8 @@ TPdfDocument.CreateLink(Rect, 'anchor')
   → TPdfAnnotation(asLink) on the current page, /Dest of the bookmark
 
 TPdfDocument.CreateHyperLink(Rect, 'https://...')
-  → TPdfAnnotation(asLink) with a /URI action
+  → TPdfAnnotation(asLink) with a /URI action, 7-bit ASCII (12.6.4.7):
+    a byte beyond it, a control or a space percent encoded (UriAscii)
 ```
 
 ---
@@ -797,7 +835,7 @@ TPdfEncryptionAES128.AttachDocument(aDoc)   ← from NewDoc, after the /ID
 TPdfEncryptionAES128.EncodeBuffer(BufIn, BufOut, Count)
   Per-object key (Algorithm 3.1a):
     MD5(fInternalKey[16] || objNum[3] || genNum[2] || 'sAlT') → objKey[16]
-  RandomBytes → iv[16]   ← written first to BufOut
+  Random128 → iv[16]     ← written first to BufOut
   PKCS7-pad BufIn to padLen := ((Count div 16)+1)*16
   TAesCbc.Create(objKey, 128); aes.IV := iv; aes.Encrypt(padBuf, BufOut+16, padLen)
 
@@ -938,7 +976,7 @@ SaveToStreamDirectEnd (called by ExportPdfStream):
     SerializeStructTree, then WriteTaggedMetadata:
       if fMetaData <> nil and fPdfA=pdfaNone:
         fMetaData filled with PDF/UA-1 XMP (pdfuaid:part=1, dc:title from
-        Info.Title, XML-escaped) — here, not in SaveToStreamDirectBegin,
+        the UTF-8 /Title of Info, XML-escaped) — here, not in SaveToStreamDirectBegin,
         because a streamed export creates fMetaData on its first AddPage
       (PDF/A writes its packet in SaveToStreamDirectBegin, plus pdfuaid when
        tagged)
@@ -949,9 +987,14 @@ SaveToStreamDirectEnd (called by ExportPdfStream):
       element with kids → /K [kid dicts and own MCR dicts], merged in
         document order via KidSeqs[]/MCIDSeqs[] (a P with Span kids)
       a Figure gets /Alt and a /BBox layout attribute from what was drawn
-        inside it (ExtendFigure)
+        inside it (ExtendFigure); a Table the same /BBox when all regions of
+        its descendants and all drawing while it was open sit on the page
+        it was opened on (ISO 32000-1 Table 344)
       /ParentTree /Nums: per page an array indexed by MCID; an element
-        continued across a page break appears in both pages' arrays
+        continued across a page break appears in both pages' arrays; the
+        owners are found in two passes over the elements, and the tree's
+        arrays append with TPdfArray.AddNew - AddItem searches the array
+        first, which made saving a large tagged document quadratic
 ```
 
 ---

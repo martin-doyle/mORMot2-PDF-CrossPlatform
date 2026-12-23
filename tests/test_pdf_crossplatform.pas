@@ -17,6 +17,9 @@ uses
   mormot.core.text,
   mormot.core.test,
   mormot.lib.core,
+  {$ifdef OSWINDOWS}
+  Windows,
+  {$endif OSWINDOWS}
   {$ifndef OSWINDOWS}
   mormot.lib.freetype,  // FreeType face validation
   {$endif OSWINDOWS}
@@ -37,6 +40,8 @@ type
     procedure TestUnhintedAdvances;
     procedure TestTextShaperAdvances;
     procedure TestTextShaperYOffsets;
+    /// a number in right to left text keeps its digits left to right
+    procedure TestShaperRtlDigits;
     {$ifdef OSWINDOWS}
     /// embedded and overridden runs come out in their visual order
     procedure TestBidiEmbeddingOrder;
@@ -50,12 +55,32 @@ type
     {$endif OSWINDOWS}
     procedure TestFontData;
     procedure TestFacesKeepTheirState;
+    /// faces created and released on several threads at once
+    procedure TestFacesOnThreads;
     procedure TestPdfDocumentCreate;
     procedure TestPdfMultiPage;
     procedure TestRegisteredFont;
     procedure TestRegisteredArabic;
     procedure TestTestFontFiles;
     procedure TestRegisteredSymbol;
+    /// a glyph the rasterizer refuses still has its hmtx advance
+    procedure TestBrokenGlyphAdvance;
+    /// /ItalicAngle in degrees, not as the outline metrics state it
+    procedure TestItalicAngleDegrees;
+    /// negative design units scaled to 1000 round half away from zero
+    procedure TestScaledNegativeMetrics;
+    /// the FreeType backend states post.italicAngle in tenths of a degree
+    procedure TestFreeTypeItalicAngle;
+    /// a face named Oblique is italic: a regular request does not get it
+    procedure TestObliqueIsItalic;
+    /// byte 173 of a simple font is measured, by the document and by the
+    // measurer, and written to /Widths with the advance of the hyphen
+    procedure TestSoftHyphenWidth;
+    {$ifdef OSWINDOWS}
+    /// a named instance of a variable font is measured as the default
+    // instance: the program GDI hands over is the whole variable file
+    procedure TestVariableInstanceIsDefault;
+    {$endif OSWINDOWS}
   end;
 
 /// the full name of a font of tests/fonts, '' if it is not found
@@ -107,15 +132,19 @@ const
   /// the system faces this OS is expected to have: the extras that run here
   // - with --require-fonts a missing one fails (SystemFaceExtra)
   {$ifdef OSWINDOWS}
-  REQUIRED_SYSTEM_FACES: array[0..3] of RawUtf8 = (
-    'Microsoft YaHei', 'Tahoma', 'MS Gothic', 'Nirmala UI');
+  REQUIRED_SYSTEM_FACES: array[0..14] of RawUtf8 = (
+    'Microsoft YaHei', 'Tahoma', 'MS Gothic', 'Nirmala UI', 'Verdana',
+    'Gabriola', 'MS UI Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI',
+    'Microsoft JhengHei UI', 'Times New Roman', 'Arial', 'Courier New',
+    'Bahnschrift', 'Bahnschrift Condensed');
   {$else}
   {$ifdef OSDARWIN}
   REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (
     'Hiragino Sans GB', 'Geeza Pro', 'Helvetica');
   {$else}
-  REQUIRED_SYSTEM_FACES: array[0..2] of RawUtf8 = (
-    'Droid Sans Fallback', 'Noto Naskh Arabic', 'Noto Sans CJK JP');
+  REQUIRED_SYSTEM_FACES: array[0..3] of RawUtf8 = (
+    'Droid Sans Fallback', 'Noto Naskh Arabic', 'Noto Sans CJK JP',
+    'DejaVu Sans Mono');
   {$endif OSDARWIN}
   {$endif OSWINDOWS}
 
@@ -130,6 +159,68 @@ var
 function SystemFaceExtra(Test: TSynTestCase; const Name: RawUtf8): boolean;
 
 implementation
+
+type
+  /// creates and releases faces in a loop, comparing an advance each time
+  TFaceChurnThread = class(TThread)
+  protected
+    fFamilies: array[0..2] of RawUtf8;
+    fExpected: array[0..2] of integer;
+    fRounds: integer;
+    fFailures: integer;
+    procedure Execute; override;
+  public
+    /// starts at once: the fields are set before the inherited constructor
+    // (Delphi 7 has no TThread.Start)
+    constructor Create(const Families: array of RawUtf8;
+      const Expected: array of integer; Rounds: integer);
+    /// faces that could not be created or measured differently
+    property Failures: integer
+      read fFailures;
+  end;
+
+// the advance of 'A' in a face of Family at -1000, -1 if it fails
+function FaceAdvanceOfA(const Family: RawUtf8): integer;
+var
+  req: TFontRequest;
+  f: IFontFace;
+  abc: TFontCharAbcArray;
+begin
+  result := -1;
+  FillChar(req, SizeOf(req), 0);
+  req.FaceName := Utf8ToSynUnicode(Family);
+  req.Height := -1000;
+  req.Weight := 400;
+  req.CharSet := TEST_FONT_CHARSET;
+  f := FontProvider.CreateFace(req);
+  if (f <> nil) and
+     f.GetCharAbcWidths(ord('A'), ord('A'), abc) and
+     (length(abc) = 1) then
+    result := abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC;
+end;
+
+constructor TFaceChurnThread.Create(const Families: array of RawUtf8;
+  const Expected: array of integer; Rounds: integer);
+var
+  i: PtrInt;
+begin
+  for i := 0 to 2 do
+  begin
+    fFamilies[i] := Families[i];
+    fExpected[i] := Expected[i];
+  end;
+  fRounds := Rounds;
+  inherited Create(false);
+end;
+
+procedure TFaceChurnThread.Execute;
+var
+  i: integer;
+begin
+  for i := 0 to fRounds - 1 do
+    if FaceAdvanceOfA(fFamilies[i mod 3]) <> fExpected[i mod 3] then
+      inc(fFailures);
+end;
 
 function SystemFaceExtra(Test: TSynTestCase; const Name: RawUtf8): boolean;
 var
@@ -570,7 +661,11 @@ const
     // Linux; the test font has one on purpose
     if not aRequired and
        (shifted = 0) then
+    begin
+      // reported: SystemFaceExtra counted the face, which checked nothing
+      AddConsole('extra skipped: % has no GPOS offset on this word', [aFont]);
       exit;
+    end;
     Check(shifted > 0, 'a GPOS x_offset on this word');
     // the face's own metrics: 'head' for unitsPerEm (offset 18 bytes),
     // 'hhea' for numOfLongHorMetrics (offset 34), 'hmtx' for the advances
@@ -860,6 +955,168 @@ begin
   end;
 end;
 
+// the code units of Text in the order the runs draw them: by their
+// clusters, or by the direction of a run without
+function VisualUnits(const Runs: TFontShapedRuns): TIntegerDynArray;
+var
+  i, j, n: integer;
+begin
+  result := nil;
+  n := 0;
+  for i := 0 to high(Runs) do
+    if Runs[i].Clusters <> nil then
+      for j := 0 to high(Runs[i].Clusters) do
+      begin
+        if (n > 0) and
+           (result[n - 1] = Runs[i].Clusters[j]) then
+          continue; // a cluster of several glyphs
+        SetLength(result, n + 1);
+        result[n] := Runs[i].Clusters[j];
+        inc(n);
+      end
+    else
+      for j := 0 to Runs[i].TextLen - 1 do
+      begin
+        SetLength(result, n + 1);
+        if Runs[i].Rtl then
+          result[n] := Runs[i].TextStart + Runs[i].TextLen - 1 - j
+        else
+          result[n] := Runs[i].TextStart + j;
+        inc(n);
+      end;
+end;
+
+// the code units From..To_ of Units drawn left to right, one after the other
+function AscendingAt(const Units: TIntegerDynArray; From, To_: integer): boolean;
+var
+  i, k: integer;
+begin
+  result := false;
+  k := -1;
+  for i := 0 to high(Units) do
+    if Units[i] = From then
+      k := i;
+  if (k < 0) or
+     (k + To_ - From > high(Units)) then
+    exit;
+  for i := From to To_ do
+    if Units[k + i - From] <> i then
+      exit;
+  result := true;
+end;
+
+// the position of code unit Index in Units, -1 if not there
+function UnitAt(const Units: TIntegerDynArray; Index: integer): integer;
+begin
+  for result := 0 to high(Units) do
+    if Units[result] = Index then
+      exit;
+  result := -1;
+end;
+
+// the code units From..To_ in one run of Runs
+function OneRun(const Runs: TFontShapedRuns; From, To_: integer): boolean;
+var
+  i: integer;
+begin
+  result := false;
+  for i := 0 to high(Runs) do
+    if (Runs[i].TextStart <= From) and
+       (Runs[i].TextStart + Runs[i].TextLen > To_) then
+      result := true;
+end;
+
+procedure TPdfCrossPlatTests.TestShaperRtlDigits;
+const
+  // 1-1 in a face with the ASCII digit: European numbers, joined by -
+  EUROPEAN: array[0..2] of WideChar = ('1', '-', '1');
+  // 10-01 in Arabic-Indic digits: two Arabic numbers, - does not join them
+  ARABIC_NUMBERS: array[0..4] of WideChar = (#$0661, #$0660, '-', #$0660, #$0661);
+  // 10.01 with the Arabic decimal separator: one number
+  ARABIC_DECIMAL: array[0..4] of WideChar = (#$0661, #$0660, #$066B, #$0660, #$0661);
+  // 'marhaba 123 marhaba'
+  MIXED: array[0..14] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, ' ', '1', '2', '3', ' ',
+    #$0645, #$0631, #$062D, #$0628, #$0627);
+  // 'marhaba 1-1': after an Arabic letter the digits are Arabic numbers
+  AFTER_ARABIC: array[0..8] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, ' ', '1', '-', '1');
+  // 'shalom 1.5%': a European number in Hebrew, its separator and sign
+  HEBREW: array[0..8] of WideChar = (
+    #$05E9, #$05DC, #$05D5, #$05DD, ' ', '1', '.', '5', '%');
+  // 'marhaba' and the keycap 1: digit, variation selector, enclosing keycap
+  KEYCAP: array[0..8] of WideChar = (
+    #$0645, #$0631, #$062D, #$0628, #$0627, ' ', '1', #$FE0F, #$20E3);
+var
+  sans, arabic: IFontFace;
+
+  // the code units in drawing order, or nil if Shape gave nothing
+  function Visual(const Text: array of WideChar; Face: IFontFace;
+    Rtl: boolean; out Runs: TFontShapedRuns): TIntegerDynArray;
+  {$ifdef OSWINDOWS}
+  var
+    i: integer;
+  {$endif OSWINDOWS}
+  begin
+    Runs := nil;
+    if FontShaper.Shape(@Text[0], length(Text), Face.Handle, Rtl, Runs) then
+      result := VisualUnits(Runs)
+    else
+    begin
+      result := nil;
+      {$ifdef OSWINDOWS}
+      // nothing to shape (Uniscribe): the simple path draws it as given
+      SetLength(result, length(Text));
+      for i := 0 to high(result) do
+        result[i] := i;
+      {$endif OSWINDOWS}
+    end;
+  end;
+
+var
+  runs: TFontShapedRuns;
+  u: TIntegerDynArray;
+begin
+  if FontShaper = nil then
+  begin
+    Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)');
+    exit;
+  end;
+  sans := TestFace(TEST_SANS);
+  arabic := TestFace(TEST_ARABIC);
+  if not Check((sans <> nil) and (arabic <> nil), 'the test faces') then
+    exit;
+  u := Visual(EUROPEAN, sans, true, runs);
+  Check(AscendingAt(u, 0, 2), 'a number alone, right to left: 1-1');
+  u := Visual(ARABIC_NUMBERS, arabic, true, runs);
+  Check(AscendingAt(u, 0, 1) and
+        AscendingAt(u, 3, 4) and
+        (UnitAt(u, 3) < UnitAt(u, 2)) and
+        (UnitAt(u, 2) < UnitAt(u, 0)), 'Arabic numbers apart: 01-10');
+  u := Visual(ARABIC_DECIMAL, arabic, true, runs);
+  Check(AscendingAt(u, 0, 4), 'the Arabic decimal separator joins: 10.01');
+  u := Visual(MIXED, arabic, true, runs);
+  Check(AscendingAt(u, 6, 8), 'a number in Arabic: 123');
+  // the second word left of the number, the first right of it
+  Check((length(u) > 0) and
+        (u[0] >= 10) and
+        (u[high(u)] <= 4), 'the words around it right to left');
+  u := Visual(MIXED, arabic, false, runs);
+  Check(AscendingAt(u, 6, 8), 'a number in Arabic, left to right base: 123');
+  Check((length(u) > 0) and
+        (u[0] >= 10) and
+        (u[high(u)] <= 4), 'the Arabic sequence right to left as a whole');
+  u := Visual(AFTER_ARABIC, arabic, true, runs);
+  Check((UnitAt(u, 8) >= 0) and
+        (UnitAt(u, 8) < UnitAt(u, 7)) and
+        (UnitAt(u, 7) < UnitAt(u, 6)), 'after an Arabic letter: 1-1 apart');
+  u := Visual(HEBREW, arabic, true, runs);
+  Check(AscendingAt(u, 5, 8) and
+        (UnitAt(u, 5) < UnitAt(u, 0)), 'in Hebrew: 1.5% left of the word');
+  u := Visual(KEYCAP, arabic, true, runs);
+  Check(OneRun(runs, 6, 8), 'the keycap one run with its digit');
+end;
+
 procedure TPdfCrossPlatTests.TestTextShaperYOffsets;
 const
   // 'bismi' = U+0628 U+0650 U+0633 U+0652 U+0645 U+0650: two kasras below,
@@ -1033,6 +1290,41 @@ begin
     'head version 1.0');
 end;
 
+procedure TPdfCrossPlatTests.TestFacesOnThreads;
+const
+  THREAD_COUNT = 8;
+var
+  threads: array[0..THREAD_COUNT - 1] of TFaceChurnThread;
+  families: array[0..2] of RawUtf8;
+  expected: array[0..2] of integer;
+  i, j: integer;
+begin
+  // two registered faces (from memory) and a system face (a file on
+  // POSIX): every face of every thread is created and released on the one
+  // FreeType library
+  if not Check(EnsureTestFonts, 'test fonts') then
+    exit;
+  families[0] := TEST_SANS;
+  families[1] := TEST_ARABIC;
+  families[2] := REQUIRED_SYSTEM_FACES[high(REQUIRED_SYSTEM_FACES)];
+  if not SystemFaceExtra(self, families[2]) then
+    families[2] := TEST_SANS;
+  for j := 0 to 2 do
+    expected[j] := FaceAdvanceOfA(families[j]);
+  Check((expected[0] > 0) and (expected[1] > 0) and (expected[2] > 0),
+    'advances of the faces');
+  for i := 0 to THREAD_COUNT - 1 do
+    threads[i] := TFaceChurnThread.Create(families, expected, 500);
+  for i := 0 to THREAD_COUNT - 1 do
+  begin
+    threads[i].WaitFor;
+    CheckUtf8((threads[i].FatalException = nil) and
+              (threads[i].Failures = 0), 'thread %: % faces failed',
+      [i, threads[i].Failures]);
+    threads[i].Free;
+  end;
+end;
+
 procedure TPdfCrossPlatTests.TestFacesKeepTheirState;
 const
   OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
@@ -1146,6 +1438,154 @@ begin
     end;
   finally
     doc.Free;
+  end;
+end;
+
+procedure TPdfCrossPlatTests.TestItalicAngleDegrees;
+var
+  doc: TPdfDocument;
+  ms: TMemoryStream;
+  pdf, num: RawByteString;
+  req: TFontRequest;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+  p, e: PtrInt;
+  err: integer;
+  angle: double;
+begin
+  { TFontOutlineMetrics.otmItalicAngle is in tenths of a degree, as
+    OUTLINETEXTMETRIC has it; /ItalicAngle is in degrees (ISO 32000-1
+    table 122) - Times New Roman Italic was written as -164 }
+  if not SystemFaceExtra(self, 'Times New Roman') then
+  begin
+    Check(true, 'SKIP: no Times New Roman');
+    Check(true, 'SKIP: no Times New Roman');
+    exit;
+  end;
+  // the angle of the face the backend selects: a synthesized italic has none
+  FillChar(req, SizeOf(req), 0);
+  req.FaceName := 'Times New Roman';
+  req.Height := -1000;
+  req.Weight := 400;
+  req.Italic := 1;
+  req.CharSet := TEST_FONT_CHARSET;
+  FillChar(otm, SizeOf(otm), 0);
+  f := FontProvider.CreateFace(req);
+  if f <> nil then
+    f.GetOutlineMetrics(otm);
+  f := nil;
+  {$ifdef OSWINDOWS}
+  // GDI states tenths: -164 for the italic face of Windows
+  Check((otm.otmItalicAngle = 0) or
+        (otm.otmItalicAngle = -164), 'GDI: tenths of a degree');
+  if otm.otmItalicAngle = 0 then
+    AddConsole('Times New Roman Italic is synthesized here: the tenths are not shown');
+  {$else}
+  // FreeType: only the range here - the conversion itself is checked by
+  // TestFreeTypeItalicAngle, the face found may be a regular one
+  Check((otm.otmItalicAngle <= 0) and
+        (otm.otmItalicAngle > -900), 'FreeType: tenths of a degree');
+  if otm.otmItalicAngle = 0 then
+    AddConsole('Times New Roman Italic has no slanted face here: the tenths are not shown');
+  {$endif OSWINDOWS}
+  doc := TPdfDocument.Create;
+  try
+    doc.CompressionMethod := cmNone;
+    doc.AddPage;
+    doc.Canvas.SetFont('Times New Roman', 12, [pfsItalic]);
+    doc.Canvas.TextOut(40, 700, 'Italic');
+    ms := TMemoryStream.Create;
+    try
+      doc.SaveToStream(ms);
+      SetLength(pdf, ms.Size);
+      ms.Position := 0;
+      ms.Read(pointer(pdf)^, ms.Size);
+    finally
+      ms.Free;
+    end;
+  finally
+    doc.Free;
+  end;
+  // the whole number token: a PDF number has no exponent
+  num := '';
+  p := PosEx('/ItalicAngle ', pdf);
+  if p > 0 then
+  begin
+    inc(p, 13);
+    e := p;
+    while (e <= length(pdf)) and
+          (pdf[e] in ['-', '.', '0'..'9']) do
+      inc(e);
+    if (e <= length(pdf)) and
+       not (pdf[e] in ['A'..'Z', 'a'..'z']) then
+      num := copy(pdf, p, e - p);
+  end;
+  angle := 1000;
+  err := 1;
+  if num <> '' then
+    angle := GetExtended(pointer(num), err);
+  Check((err = 0) and
+        (abs(angle - otm.otmItalicAngle / 10) < 0.001),
+    'the angle in degrees: ' + Utf8ToString(num));
+end;
+
+procedure TPdfCrossPlatTests.TestScaledNegativeMetrics;
+const
+  // upem 1000 and 256
+  FAMILIES: array[0..1] of RawUtf8 = (TEST_SANS, TEST_CJK_GLYF);
+var
+  n: PtrInt;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+  {$ifndef OSWINDOWS}
+  fr: PFT_FaceRec;
+
+  function Scaled(v: integer): integer;
+  var
+    upem: integer;
+  begin
+    upem := fr^.units_per_EM;
+    if v < 0 then
+      result := -((int64(-v) * 1000 + upem div 2) div upem)
+    else
+      result := (int64(v) * 1000 + upem div 2) div upem;
+  end;
+  {$endif OSWINDOWS}
+
+begin
+  { the FreeType backend scales design units to 1000 with a division that
+    truncates: a negative value came out one unit toward zero (Test Sans:
+    descender -293 as -292) - /Descent, /FontBBox }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for n := 0 to high(FAMILIES) do
+  begin
+    f := TestFace(FAMILIES[n]);
+    if not Check(f <> nil, FAMILIES[n]) or
+       not f.GetOutlineMetrics(otm) then
+      FillChar(otm, SizeOf(otm), 0);
+    {$ifdef OSWINDOWS}
+    Check(true, 'SKIP: the FreeType backend only');
+    Check(true, 'SKIP: the FreeType backend only');
+    Check(true, 'SKIP: the FreeType backend only');
+    {$else}
+    fr := nil;
+    if f <> nil then
+      fr := PFT_FaceRec(PFreeTypeFont(f.Handle)^.Face);
+    if fr = nil then
+    begin
+      Check(false, 'no FreeType face');
+      Check(false, 'no FreeType face');
+      Check(false, 'no FreeType face');
+      continue;
+    end;
+    CheckEqual(otm.otmDescent, Scaled(fr^.descender),
+      Utf8ToString(FAMILIES[n]) + ': descent');
+    CheckEqual(otm.otmrcFontBox.Left, Scaled(fr^.bbox.xMin),
+      Utf8ToString(FAMILIES[n]) + ': FontBBox left');
+    CheckEqual(otm.otmrcFontBox.Bottom, Scaled(fr^.bbox.yMin),
+      Utf8ToString(FAMILIES[n]) + ': FontBBox bottom');
+    {$endif OSWINDOWS}
+    f := nil;
   end;
 end;
 
@@ -1317,19 +1757,22 @@ end;
 
 procedure TPdfCrossPlatTests.TestTestFontFiles;
 const
-  FILES: array[0..11] of TFileName = (
+  FILES: array[0..12] of TFileName = (
     'mORMotTestSans-Regular.ttf', 'mORMotTestArabic-Regular.ttf',
     'mORMotTestCJK-Regular.otf', 'mORMotTestSymbol-Regular.ttf',
     'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
     'mORMotTestCJKGlyf-Regular.ttf', 'mORMotTestUnicodeOnly-Regular.ttf',
     'mORMotTestFormat12-Regular.ttf', 'mORMotTestMono-Regular.ttf',
+    'mORMotTestSymbolUni-Regular.ttf',
+    // the collection last: the check after the loop reads its data
     'mORMotTestCollection.ttc', 'mORMotTestCollection.ttc');
-  FACES: array[0..11] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-  FAMILIES: array[0..11] of RawUtf8 = (
+  FACES: array[0..12] of integer = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  FAMILIES: array[0..12] of RawUtf8 = (
     'mORMot Test Sans', 'mORMot Test Arabic', 'mORMot Test CJK',
     'mORMot Test Symbol', 'mORMot Test Symbol Low', 'mORMot Test Symbol F2',
     'mORMot Test CJK Glyf', 'mORMot Test Unicode Only', 'mORMot Test Format12',
-    'mORMot Test Mono', 'mORMot Test TTC A', 'mORMot Test TTC B');
+    'mORMot Test Mono', 'mORMot Test Symbol Uni', 'mORMot Test TTC A',
+    'mORMot Test TTC B');
 var
   data: RawByteString;
   i: PtrInt;
@@ -1349,20 +1792,383 @@ begin
   end;
 end;
 
+// the ASCII text as UTF-16BE, as the name table holds it
+function Utf16Be(const Text: RawUtf8): RawByteString;
+var
+  i: PtrInt;
+begin
+  SetLength(result, length(Text) * 2);
+  for i := 1 to length(Text) do
+  begin
+    result[i * 2 - 1] := AnsiChar(0);
+    result[i * 2] := Text[i];
+  end;
+end;
+
+// overwrite every Old in Data by New of the same length
+procedure ReplaceBytes(var Data: RawByteString; const Old, New: RawByteString);
+var
+  i: PtrInt;
+  tmp: RawByteString;
+begin
+  FastSetRawByteString(tmp, pointer(Data), length(Data)); // our own copy
+  Data := tmp;
+  for i := 1 to length(Data) - length(Old) + 1 do
+    if CompareMem(@Data[i], pointer(Old), length(Old)) then
+      Move(pointer(New)^, Data[i], length(New));
+end;
+
+function Be16(const Data: RawByteString; Pos: PtrInt): cardinal;
+begin
+  result := ord(Data[Pos + 1]) shl 8 + ord(Data[Pos + 2]);
+end;
+
+function Be32(const Data: RawByteString; Pos: PtrInt): cardinal;
+begin
+  result := Be16(Data, Pos) shl 16 + Be16(Data, Pos + 2);
+end;
+
+// the offset of a table in a TrueType file, -1 if missing
+function TableOffset(const Data: RawByteString; const Tag: RawByteString): PtrInt;
+var
+  i: PtrInt;
+begin
+  for i := 0 to Be16(Data, 4) - 1 do
+    if CompareMem(@Data[13 + i * 16], pointer(Tag), 4) then
+    begin
+      result := Be32(Data, 12 + i * 16 + 8);
+      exit;
+    end;
+  result := -1;
+end;
+
+procedure TPdfCrossPlatTests.TestBrokenGlyphAdvance;
+const
+  GLYPH_A = 34; // 'A' of mORMot Test Sans: hmtx 639 of 1000 (fontTools)
+  BROKEN = 'mORMot Test Sanz';
+var
+  data: RawByteString;
+  head, loca, glyf, pos: PtrInt;
+  req: TFontRequest;
+  f: IFontFace;
+  abc: TFontCharAbcArray;
+  adv: integer;
+begin
+  { a glyph whose outline the rasterizer refuses (numberOfContours past its
+    data) kept 0 as its width, though hmtx states its advance - the width
+    the embedded program has, so the one /Widths and /W need }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  data := StringFromFile(TestFontFile('mORMotTestSans-Regular.ttf'));
+  if not Check(data <> '', 'mORMotTestSans-Regular.ttf') then
+    exit;
+  ReplaceBytes(data, Utf16Be(TEST_SANS), Utf16Be(BROKEN));
+  ReplaceBytes(data, Utf16Be('mORMotTestSans'), Utf16Be('mORMotTestSanz'));
+  head := TableOffset(data, 'head');
+  loca := TableOffset(data, 'loca');
+  glyf := TableOffset(data, 'glyf');
+  if not Check((head >= 0) and (loca >= 0) and (glyf >= 0), 'tables found') then
+    exit;
+  if Be16(data, head + 50) = 0 then
+    pos := glyf + PtrInt(Be16(data, loca + GLYPH_A * 2)) * 2
+  else
+    pos := glyf + PtrInt(Be32(data, loca + GLYPH_A * 4));
+  data[pos + 1] := AnsiChar($7f); // numberOfContours 32767
+  data[pos + 2] := AnsiChar($ff);
+  CheckEqual(RegisterFontData(data), BROKEN);
+  try
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(BROKEN);
+    req.Height := -1000;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    if not Check(f <> nil, 'face created') then
+      exit;
+    {$ifdef OSWINDOWS}
+    // the GDI backend measures no 'A' in this face: not decided here
+    if not f.GetCharAbcWidths(ord('A'), ord('A'), abc) then
+    begin
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      Check(true, 'SKIP: the GDI backend measures no A in this face');
+      exit;
+    end;
+    {$endif OSWINDOWS}
+    if Check(f.GetCharAbcWidths(ord('A'), ord('A'), abc) and
+             (length(abc) = 1), 'GetCharAbcWidths') then
+      CheckEqual(abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC, 639,
+        'the hmtx advance of the broken glyph');
+    Check(f.GetGlyphAdvance(GLYPH_A, adv), 'GetGlyphAdvance');
+    CheckEqual(adv, 639, 'its advance by glyph index');
+  finally
+    f := nil;
+    UnregisterFontData; // all of them: EnsureTestFonts registers again
+  end;
+end;
+
+{$ifdef OSWINDOWS}
+procedure TPdfCrossPlatTests.TestVariableInstanceIsDefault;
+const
+  FVAR: array[0..3] of AnsiChar = 'fvar';
+var
+  faces: array[0..1] of IFontFace;
+  sizes: array[0..1] of cardinal;
+
+  // the advance of 'A' at -1000, -1 if the face cannot be created
+  function AdvanceOfA(const Family: RawUtf8; Index: integer): integer;
+  var
+    req: TFontRequest;
+    abc: TFontCharAbcArray;
+  begin
+    result := -1;
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(Family);
+    req.Height := -1000;
+    req.CharSet := TEST_FONT_CHARSET;
+    req.Weight := 400;
+    faces[Index] := FontProvider.CreateFace(req);
+    sizes[Index] := 0;
+    if faces[Index] = nil then
+      exit;
+    sizes[Index] := faces[Index].GetFontData(0, 0, nil, 0);
+    if faces[Index].GetCharAbcWidths(ord('A'), ord('A'), abc) and
+       (length(abc) = 1) then
+      result := abc[0].abcA + integer(abc[0].abcB) + abc[0].abcC;
+  end;
+
+  // the advance GDI reports for 'A' in the face's own font, -1 on failure
+  function DrawnAdvanceOfA(const Face: IFontFace): integer;
+  var
+    dc: HDC;
+    old: HGDIOBJ;
+    w: integer;
+  begin
+    result := -1;
+    dc := CreateCompatibleDC(0);
+    old := SelectObject(dc, HFONT(Face.Handle));
+    if GetCharWidth32W(dc, ord('A'), ord('A'), w) then
+      result := w;
+    SelectObject(dc, old);
+    DeleteDC(dc);
+  end;
+
+var
+  regular, condensed, drawn: integer;
+  fvarsize: cardinal;
+  doc: TPdfDocument;
+begin
+  // documented limit (platform-backends skill): the font data and its hmtx
+  // are those of the default instance, so the widths are too
+  if not SystemFaceExtra(self, 'Bahnschrift') or
+     not SystemFaceExtra(self, 'Bahnschrift Condensed') then
+    exit;
+  regular := AdvanceOfA('Bahnschrift', 0);
+  condensed := AdvanceOfA('Bahnschrift Condensed', 1);
+  Check(regular > 0, 'Bahnschrift A');
+  if not Check(faces[1] <> nil, 'Bahnschrift Condensed face') then
+    exit;
+  // the face is the instance: GDI reports its 'A' narrower
+  drawn := DrawnAdvanceOfA(faces[1]);
+  CheckUtf8((drawn > 0) and (drawn < regular - 100),
+    'GDI reports Bahnschrift Condensed A as % (regular %)', [drawn, regular]);
+  // its font data is the whole variable file
+  fvarsize := faces[1].GetFontData(PCardinal(@FVAR)^, 0, nil, 0);
+  CheckUtf8((fvarsize > 0) and (fvarsize <> FONT_DATA_ERROR),
+    'Bahnschrift Condensed fvar: %', [fvarsize]);
+  CheckUtf8(sizes[1] = sizes[0], 'Bahnschrift Condensed data: % instead of %',
+    [sizes[1], sizes[0]]);
+  // measured with the advances of the default instance, by the face and the
+  // document
+  CheckUtf8(condensed = regular, 'Bahnschrift Condensed A: % instead of %',
+    [condensed, regular]);
+  doc := TPdfDocument.Create;
+  try
+    doc.EmbeddedTtf := true;
+    doc.AddPage;
+    doc.Canvas.SetFont('Bahnschrift Condensed', 1000, []);
+    CheckSame(doc.Canvas.TextWidth('A'), regular, 1E-3,
+      'Bahnschrift Condensed A in the document');
+  finally
+    doc.Free;
+  end;
+end;
+{$endif OSWINDOWS}
+
+procedure TPdfCrossPlatTests.TestSoftHyphenWidth;
+const
+  GLYPH_SHY = 109; // U+00AD of mORMot Test Sans: hmtx 322, as U+002D (fontTools)
+  WIDE = 'mORMot Test Sanh'; // a name no other test registers
+  SOFT_HYPHEN: RawUtf8 = {$ifdef HASCODEPAGE} #$00AD {$else} #$C2#$AD {$endif};
+var
+  data: RawByteString;
+  hmtx: PtrInt;
+  req: TFontRequest;
+  f: IFontFace;
+  abc: TFontCharAbcArray;
+  PDF: TPdfDocument;
+  shy: PdfString;
+  measurer: TPdfFontMeasurer;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { WinAnsiEncoding names byte 173 'hyphen' (ISO 32000-1 D.2), so a reader
+    draws the glyph of U+002D (9.6.6.4); /Widths and the layout took the
+    advance of U+00AD, which a face may state otherwise. A copy of Test Sans
+    whose U+00AD advances 500 }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  data := StringFromFile(TestFontFile('mORMotTestSans-Regular.ttf'));
+  if not Check(data <> '', 'mORMotTestSans-Regular.ttf') then
+    exit;
+  ReplaceBytes(data, Utf16Be(TEST_SANS), Utf16Be(WIDE));
+  ReplaceBytes(data, Utf16Be('mORMotTestSans'), Utf16Be('mORMotTestSanh'));
+  hmtx := TableOffset(data, 'hmtx');
+  if not Check(hmtx >= 0, 'the hmtx table') then
+    exit;
+  data[hmtx + GLYPH_SHY * 4 + 1] := AnsiChar(500 shr 8);
+  data[hmtx + GLYPH_SHY * 4 + 2] := AnsiChar(500 and 255);
+  CheckEqual(RegisterFontData(data), WIDE);
+  try
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(WIDE);
+    req.Height := -1000;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    // the range the engine reads its WinAnsi widths with
+    Check((f <> nil) and
+          f.GetCharAbcWidths(32, 255, abc) and
+          (length(abc) = 224) and
+          (abc[$ad - 32].abcA + integer(abc[$ad - 32].abcB) +
+           abc[$ad - 32].abcC = 500),
+      'the face advances U+00AD 500');
+    f := nil;
+    SetLength(shy, 1);
+    shy[1] := AnsiChar(173);
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.AddPage;
+        PDF.Canvas.SetFont(WIDE, 10, []);
+        CheckSame(PDF.Canvas.TextWidth(shy), 3.22, 0.001,
+          'byte 173 measured as the hyphen');
+        PDF.Canvas.TextOut(40, 700, shy);
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      SetString(s, PAnsiChar(Stream.Memory), Stream.Size);
+    finally
+      Stream.Free;
+    end;
+    Check(PosEx('/FirstChar 173/LastChar 173/Widths [322 ]', s) > 0,
+      '/Widths of byte 173 the advance of the hyphen');
+    // the measurer of the TCanvas bridge and of TGDIPages
+    measurer := TPdfFontMeasurer.Create;
+    try
+      if Check(measurer.SetFont(WIDE, false, false, false), 'measurer') then
+        CheckEqual(measurer.Current.TextWidth(SOFT_HYPHEN), 322,
+          'measured as the hyphen');
+    finally
+      measurer.Free;
+    end;
+  finally
+    UnregisterFontData; // all of them: EnsureTestFonts registers again
+  end;
+end;
+
+procedure TPdfCrossPlatTests.TestObliqueIsItalic;
+var
+  req: TFontRequest;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+begin
+  { the FreeType scan took the italic style from 'Italic' in the style
+    name: DejaVu Sans Mono Oblique was recorded upright, and a regular
+    request got it. Only the regular request is checked: where only the
+    regular and bold faces are installed an italic one is upright too }
+  if not SystemFaceExtra(self, 'DejaVu Sans Mono') then
+    exit;
+  FillChar(req, SizeOf(req), 0);
+  req.FaceName := 'DejaVu Sans Mono';
+  req.Height := -1000;
+  req.Weight := 400;
+  f := FontProvider.CreateFace(req);
+  if Check((f <> nil) and
+           f.GetOutlineMetrics(otm), 'the regular face') then
+    CheckEqual(otm.otmItalicAngle, 0, 'the regular face upright');
+end;
+
+procedure TPdfCrossPlatTests.TestFreeTypeItalicAngle;
+const
+  SLANTED = 'mORMot Test Sanz';
+var
+  data: RawByteString;
+  post: PtrInt;
+  req: TFontRequest;
+  f: IFontFace;
+  otm: TFontOutlineMetrics;
+begin
+  { the FreeType backend stated 0 for every face: /ItalicAngle 0 for an
+    italic one. mORMot Test Sans with post.italicAngle $FFF3BFFF (16.16,
+    just past -12.25) built in code; the metrics carry tenths of a degree,
+    as for GDI }
+  {$ifdef OSWINDOWS}
+  Check(true, 'SKIP: the FreeType backend only');
+  Check(true, 'SKIP: the FreeType backend only');
+  Check(true, 'SKIP: the FreeType backend only');
+  Check(true, 'SKIP: the FreeType backend only');
+  {$else}
+  Check(EnsureTestFonts, 'the test fonts registered');
+  data := StringFromFile(TestFontFile('mORMotTestSans-Regular.ttf'));
+  ReplaceBytes(data, Utf16Be(TEST_SANS), Utf16Be(SLANTED));
+  ReplaceBytes(data, Utf16Be('mORMotTestSans'), Utf16Be('mORMotTestSanz'));
+  post := -1;
+  if data <> '' then
+    post := TableOffset(data, 'post');
+  if not Check(post >= 0, 'the post table') then
+  begin
+    Check(false, 'not registered');
+    Check(false, 'no angle');
+    exit;
+  end;
+  data[post + 5] := AnsiChar($ff);
+  data[post + 6] := AnsiChar($f3);
+  data[post + 7] := AnsiChar($bf);
+  data[post + 8] := AnsiChar($ff);
+  CheckEqual(RegisterFontData(data), SLANTED);
+  try
+    FillChar(req, SizeOf(req), 0);
+    req.FaceName := Utf8ToSynUnicode(SLANTED);
+    req.Height := -1000;
+    req.Weight := 400;
+    f := FontProvider.CreateFace(req);
+    FillChar(otm, SizeOf(otm), 0);
+    if f <> nil then
+      f.GetOutlineMetrics(otm);
+    // -122.5002 tenths: the low bytes are read and rounded, not truncated
+    CheckEqual(otm.otmItalicAngle, -123, 'post.italicAngle in tenths');
+  finally
+    f := nil;
+    UnregisterFontData; // all of them: EnsureTestFonts registers again
+  end;
+  {$endif OSWINDOWS}
+end;
+
 procedure TPdfCrossPlatTests.TestRegisteredSymbol;
 const
   // the advances of the test fonts' glyphs of ' ', 'A', 'a' (fontTools); as
   // glyph indexes 32, 65, 97 the codes would give 434, 281 and 350
   SAMPLE: array[0..2] of AnsiChar = (' ', 'A', 'a');
   ADVANCE: array[0..2] of integer = (260, 639, 561);
-  // the cmap at U+F020-F07E, as Wingdings has it, at U+F220-F27E, and at
-  // U+0020-007E - where GDI finds nothing: it gives the .notdef advance
-  // (measured)
-  FILES: array[0..2] of TFileName = (
+  // the cmap at U+F020-F07E, as Wingdings has it, at U+F220-F27E, at
+  // U+0020-007E, and at U+F020-F07E with a (0,3) copy beside the (3,0) one
+  FILES: array[0..3] of TFileName = (
     'mORMotTestSymbol-Regular.ttf', 'mORMotTestSymbolF2-Regular.ttf',
-    'mORMotTestSymbolLow-Regular.ttf');
-  FAMILIES: array[0..2] of RawUtf8 = (
-    'mORMot Test Symbol', 'mORMot Test Symbol F2', 'mORMot Test Symbol Low');
+    'mORMotTestSymbolLow-Regular.ttf', 'mORMotTestSymbolUni-Regular.ttf');
+  FAMILIES: array[0..3] of RawUtf8 = (
+    'mORMot Test Symbol', 'mORMot Test Symbol F2', 'mORMot Test Symbol Low',
+    'mORMot Test Symbol Uni');
 var
   data: RawByteString;
   req: TFontRequest;
@@ -1370,14 +2176,14 @@ var
   abc: TFontCharAbcArray;
   i, n: PtrInt;
 begin
-  // a symbol font maps the bytes in its (3,0) cmap; FreeType selects no
-  // charmap for such a face by itself
+  // a symbol font maps the bytes in its (3,0) cmap, whichever charmap
+  // FreeType selects for such a face by itself
   FillChar(req, SizeOf(req), 0);
   req.Height := -1000;
   req.Weight := 400;
   req.CharSet := 2; // SYMBOL_CHARSET
   try
-    for n := 0 to {$ifdef OSWINDOWS} 1 {$else} high(FILES) {$endif} do
+    for n := 0 to high(FILES) do
     begin
       data := StringFromFile(TestFontFile(FILES[n]));
       Check(data <> '', FILES[n]);
@@ -1422,6 +2228,11 @@ var
 begin
   { ScriptLayout was given the whole state byte as the level: 33 for the
     overridden runs, which reordered them against the embedded one }
+  if FontShaper = nil then
+  begin
+    Check(true, 'SKIP: no IFontShaper registered (NO_USE_UNISCRIBE)');
+    exit;
+  end;
   face := TestFace(TEST_SANS);
   if not Check(face <> nil, TEST_SANS) then
     exit;

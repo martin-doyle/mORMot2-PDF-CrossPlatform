@@ -50,25 +50,85 @@ type
     procedure TestVclCanvasScreenLogPixels;
     /// a line after text on a new page writes the pen width
     procedure TestVclCanvasPenAfterText;
+    /// the bridge selects its font again after a layer 1 font change
+    procedure TestVclCanvasFontAfterPdfCanvas;
+    /// a change of Font.Charset alone selects the font of that charset
+    procedure TestVclCanvasFontCharset;
+    /// a symbol face is measured as the face it is drawn with
+    procedure TestMeasurerSymbolFace;
+    /// the bridge's Ellipse fills the box Rectangle fills with the same corners
+    procedure TestVclCanvasEllipseBox;
+    /// the bridge flips Y against the page being drawn: one made landscape
+    // after AddPage, or a default changed after it
+    procedure TestVclCanvasPageHeight;
+    /// a hollow brush with a null pen draws nothing, a null pen no polyline
+    procedure TestVclCanvasClearPenBrush;
+    /// FillRect leaves the caller's pen and brush styles as they were
+    procedure TestVclCanvasFillRectKeepsStyles;
+    /// text in a font of negative Size (a positive Height) sits as with the positive one
+    procedure TestVclCanvasNegativeFontSize;
+    /// a dashed or dotted pen draws its pattern, a solid one after it none
+    procedure TestVclCanvasPenStyles;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestVclCanvasEncryption;
     {$endif NO_USE_PDFSECURITY}
     {$endif PDF_HASVCLCANVAS}
     procedure TestTaggedAltTextIsPdfString;
+    /// a text string with U+00A0 or U+00AD is written as UTF-16: as a
+    // literal its bytes would read as other characters in PDFDocEncoding
+    procedure TestTextStringNbspAsUtf16;
+    /// the /URI of a link is 7-bit ASCII: a character beyond it percent
+    // encoded as its UTF-8 bytes (ISO 32000-1 12.6.4.7, RFC 3986)
+    procedure TestHyperLinkUriAscii;
+    /// the name of a Do operator is escaped as the /XObject key it names
+    procedure TestXObjectNameEscaped;
+    /// an outline /Count counts the entries visible below: none of a closed
+    // entry, which is negative, the number it would show opened
+    procedure TestOutlineCountVisible;
+    /// UseOutlines set after the constructor creates the outline root too
+    procedure TestUseOutlinesAfterCreate;
+    /// the parent tree of a large tagged document is built in linear time
+    procedure TestParentTreeLinear;
     procedure TestTaggedImpliesEmbeddedFonts;
     procedure TestTaggedAfterAddPageRaises;
+    /// DefaultLanguage changed after the first tagged page reaches the catalog
+    procedure TestLanguageAfterAddPage;
     procedure TestTaggedStreamedMetadata;
     procedure TestTaggedPdfA;
     procedure TestTaggedDecorationIsArtifact;
     procedure TestTaggedArtifactMisuseRaises;
+    /// AddPage and SetPage raise inside an open struct region, artifact or
+    // layer; a struct container may stay open
+    procedure TestPageChangeInOpenContentRaises;
+    /// struct tags on the canvas of a form XObject raise: its MCIDs would
+    // be filed under a page
+    procedure TestStructInFormRaises;
+    /// RoundRect keeps a corner larger than the box inside it
+    procedure TestRoundRectCornerClamped;
+    /// a form is drawn with the default text state its canvas assumed,
+    // whatever Tc, Tw, Tz and TL the page has set
+    procedure TestFormTextStateDefault;
     {$ifdef PDF_HASVCLCANVAS}
     procedure TestLineToWritesCompletePath;
     {$endif PDF_HASVCLCANVAS}
     procedure TestTaggedTableRowGroups;
+    /// a Table on one page carries its /BBox layout attribute, one across
+    // two pages none (ISO 32000-1 Table 344)
+    procedure TestTaggedTableBBox;
+    /// a Figure's /BBox is widened by the line width GRestore brings back
+    procedure TestFigureBBoxAfterGRestore;
     procedure TestTaggedUnicode;
     procedure TestShapingSwitch;
     procedure TestShapedAfterFallback;
     procedure TestPlainFallback;
+    /// PDF/UA without PDF/A refuses .notdef as PDF/A does
+    procedure TestTaggedNotdef;
+    /// a shaped glyph of /W 0 drawn with the shaper's advance through TJ
+    procedure TestShapedZeroWidthGlyph;
+    /// a text ending on a fallback glyph leaves the page font as it was
+    procedure TestFallbackFontRestored;
+    /// a page left with a Tf owed after Q owes it again after SetPage
+    procedure TestSetPageReselectsFont;
     /// fallback text in a form XObject drawn before the first page
     procedure TestFormFallback;
     /// a face whose only cmap is (0,3) draws its WinAnsi text as glyphs
@@ -78,6 +138,10 @@ type
     procedure TestShapedFallback;
     procedure TestShapedRunOutcomeUnset;
     procedure TestZeroRealIsWritten;
+    /// SetTextRise writes a negative rise, as a subscript needs
+    procedure TestTextRiseNegative;
+    /// SetFillAlpha and SetStrokeAlpha raise the header to PDF 1.4
+    procedure TestAlphaNeedsPdf14;
     /// a backspace in a string is written as \b, the escape PDF defines
     procedure TestEscapeBackspace;
     {$ifndef NO_USE_PDFSECURITY}
@@ -88,17 +152,36 @@ type
     /// elAES_256 writes the R=6 handler: both passwords unwrap the file key,
     // strings, streams and /Perms decrypt with it
     procedure TestEncryptionAES256;
+    /// the AES-128 IVs do not follow SharedRandom, a predictable generator
+    procedure TestAES128IVNotPredictable;
+    /// a stream whose encrypted size passes 2 GiB raises EPdfInvalidOperation
+    procedure TestEncryptedStreamPast2GiBRaises;
+    /// a freed RC4 or AES-128 handler leaves no file key in memory
+    procedure TestEncryptionKeyWiped;
+    /// AES encrypts an empty string and an empty stream too: an IV and one
+    // padding block, 32 bytes (ISO 32000-1 7.6.2)
+    procedure TestAesEmptyStringAndStream;
     {$endif NO_USE_PDFSECURITY}
+    /// the float writers write PDF numbers: no Inf or NaN, no exponent
+    procedure TestWriterRealNumbers;
     /// a WinAnsi ToUnicode CMap holds at most 100 entries per bfchar block
     procedure TestWinAnsiToUnicodeBlocks;
     /// an outline entry refused before the first page leaves the document sound
     procedure TestOutlineBeforePage;
+    /// the default /CreationDate and /ModDate are UTC, as their 'Z' says
+    procedure TestDefaultDatesUtc;
+    /// a Tz outside 10..300 is measured as written, and not skipped after
+    procedure TestHorizontalScalingAsWritten;
+    /// a destination's unset (negative) Left or Top is written as null
+    procedure TestDestinationNull;
     /// AddTrueTypeFont keeps the fallback font it sorts past
     procedure TestAddFontKeepsFallback;
     /// AddTrueTypeFont keeps the fonts created before it usable
     procedure TestAddFontKeepsCreatedFonts;
     /// AddTrueTypeFont keeps the face a raster font was resolved to
     procedure TestAddFontKeepsRasterFont;
+    /// /BaseFont is the PostScript name of the face (ISO 32000-1 9.6.3)
+    procedure TestBaseFontPostScriptName;
     /// a raster font asked for as fixed-width is resolved as such
     procedure TestRasterFontFixedWidth;
     /// a raster font follows a change of the fallback font
@@ -107,16 +190,30 @@ type
     procedure TestPostScriptNameFallback;
     /// switching PDF/A off renews the document, its metadata stream included
     procedure TestNewDocDropsMetadata;
+    /// with a glyf face, a space between two ideographs leaves the glyph
+    // string: it is drawn as WinAnsi code 32, where Tw applies
+    procedure TestGlyfSpaceLeavesGlyphRun;
     {$ifndef NO_USE_PDFSECURITY}
     /// an encrypted document renewed by NewDoc saves with its /Encrypt
     procedure TestNewDocKeepsEncryption;
+    /// /Length appears in an RC4 /Encrypt dictionary only beside /V 2
+    procedure TestRC4LengthOnlyV2;
     /// a document renewed by NewDoc encrypts with its own RC4 object keys
     procedure TestNewDocRenewsObjectKeys;
     /// Tagged refuses an encryption that keeps assistive technology out
     procedure TestTaggedEncryptionNeedsAccessibility;
+    /// PdfA refused on an encrypted document leaves the document as it was
+    procedure TestPdfAOnEncryptedKeepsDocument;
     {$endif NO_USE_PDFSECURITY}
     /// NewDoc ends a direct save left open
     procedure TestNewDocEndsDirectSave;
+    /// a second save of one document raises: its objects carry the offsets
+    // of the first, which wrote them
+    procedure TestSecondSaveRaises;
+    /// SaveToFile raises what SaveToStream raises and leaves no file
+    procedure TestSaveToFileRaises;
+    /// an offset past 2 GiB raises: the 32-bit offsets would wrap
+    procedure TestOffsetPast2GiBRaises;
     /// NewDoc closes an artifact left open on the freed page
     procedure TestNewDocClosesArtifact;
     /// the catalog getters read what the setters wrote
@@ -131,6 +228,19 @@ type
     procedure TestFileFormatAfterHeader;
     /// PDF/A-1 gets an xref table, whatever version the features ask for
     procedure TestPdfA1XrefTable;
+    /// a PdfString of a UTF-8 document is drawn and measured as its characters
+    procedure TestUtf8CodePageText;
+    /// /CIDToGIDMap only beside the program it maps into
+    procedure TestCidToGidMapEmbeddedOnly;
+    /// a used Type0 font embeds its program: Identity-H needs it
+    procedure TestType0EmbedsProgram;
+    /// a fallback face only measured, never drawn, does not fail the save
+    procedure TestMeasuredFallbackSaves;
+    /// a standard 14 font has none of FirstChar, LastChar, Widths and
+    // FontDescriptor, and is measured with its widths all the same
+    procedure TestStandardFontsNoMetricKeys;
+    /// MeasureText counts the bytes of the characters that fit
+    procedure TestMeasureTextCount;
   private
     procedure CheckNoSimpleCmap(const aFamily, aCmap: RawUtf8);
   end;
@@ -284,7 +394,8 @@ begin
 end;
 
 // FPC's TCanvas has virtual drawing methods, which the bridge overrides;
-// Delphi's are static or reintroduced: a TCanvas reference writes nothing
+// Delphi's are static or reintroduced: a TCanvas reference writes nothing.
+// FillRect is reintroduced on FPC as well: the rectangle count stays 1
 procedure TPdfSmokeTests.TestVclCanvasThroughTCanvas;
 var
   PDF: TPdfDocumentVcl;
@@ -303,6 +414,11 @@ begin
       PDF.VclCanvas.Font.Name := 'Helvetica';
       c.TextOut(40, 40, 'Through TCanvas');
       c.Rectangle(40, 80, 140, 120);
+      // reintroduced on every compiler: not the bridge's - Windows only, on
+      // GTK2 the call prints a Gdk-CRITICAL warning in the test run
+      {$ifdef MSWINDOWS}
+      c.FillRect(c.ClipRect);
+      {$endif MSWINDOWS}
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
@@ -312,7 +428,7 @@ begin
     Check(PosEx('(Through TCanvas) Tj', s) > 0, 'the text');
     CheckEqual(CountOccurrences(' re'#10, s), 1, 'the rectangle');
     {$else}
-    Check(PosEx('Through TCanvas', s) = 0, 'no text: the measuring DC got it');
+    Check(PosEx('Through TCanvas', s) = 0, 'no text: the bridge was bypassed');
     CheckEqual(CountOccurrences(' re'#10, s), 0, 'no rectangle');
     {$endif FPC}
   finally
@@ -326,34 +442,309 @@ end;
 // TPdfDocumentVcl.Create has the AEncryption of TPdfDocument.Create: the bridge
 // sees USE_PDFSECURITY through mormot.pdf.defines.inc
 procedure TPdfSmokeTests.TestVclCanvasEncryption;
+
+  function Build(Encryption: TPdfEncryption): RawByteString;
+  var
+    PDF: TPdfDocumentVcl;
+    Stream: TMemoryStream;
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone, Encryption);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.StandardFontsReplace := true;
+        PDF.AddPage;
+        PDF.VclCanvas.Font.Name := 'Helvetica';
+        PDF.VclCanvas.TextOut(40, 40, 'Plain words');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      result := StreamToRaw(Stream);
+    finally
+      Stream.Free;
+    end;
+  end;
+
 var
-  PDF: TPdfDocumentVcl;
-  Stream: TMemoryStream;
   s: RawByteString;
+begin
+  // the control: without encryption the text is there to hide
+  s := Build(nil);
+  Check(PosEx('(Plain words) Tj', s) > 0, 'the text drawn');
+  s := Build(TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
+  Check(PosEx('/Encrypt', s) > 0, 'an /Encrypt dictionary');
+  Check(PosEx('Plain words', s) = 0, 'the text is encrypted');
+end;
+{$endif NO_USE_PDFSECURITY}
+{$endif PDF_HASVCLCANVAS}
+
+procedure TPdfSmokeTests.TestPageChangeInOpenContentRaises;
+var
+  PDF: TPdfDocument;
+  grp: TPdfOptionalContentGroup;
+  step: integer;
+  raised: boolean;
+begin
+  for step := 0 to 3 do
+  begin
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.UseOptionalContent := true;
+      PDF.Tagged := true;
+      PDF.AddPage;
+      grp := PDF.CreateOptionalContentGroup(nil, 'Layer', true);
+      case step of
+        0, 3:
+          PDF.Canvas.BeginStructContent(psrP);
+        1:
+          PDF.Canvas.BeginArtifact;
+      else
+        PDF.Canvas.BeginMarkedContent(grp);
+      end;
+      raised := false;
+      try
+        if step = 3 then
+          PDF.Canvas.SetPage(TPdfPage(PDF.RawPages.List[0]))
+        else
+          PDF.AddPage;
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'a page change inside an open region raises');
+      CheckEqual(PDF.RawPages.Count, 1, 'and adds no page');
+      case step of
+        0, 3:
+          PDF.Canvas.EndStructContent;
+        1:
+          PDF.Canvas.EndArtifact;
+      else
+        PDF.Canvas.EndMarkedContent;
+      end;
+      PDF.AddPage; // closed: the page change goes through
+      CheckEqual(PDF.RawPages.Count, 2, 'once the region is closed');
+    finally
+      PDF.Free;
+    end;
+  end;
+  { NewDoc after a refused page change starts with nothing open }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.UseOptionalContent := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginMarkedContent(nil);
+    try
+      PDF.AddPage;
+    except
+      on EPdfInvalidOperation do ;
+    end;
+    PDF.NewDoc;
+    PDF.AddPage;
+    PDF.AddPage;
+    CheckEqual(PDF.RawPages.Count, 2, 'two pages after NewDoc');
+  finally
+    PDF.Free;
+  end;
+  { a struct container owns no region: it may stay open across pages, and
+    so may a suspended region, continued on the next page }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginStructContent(psrTable);
+    PDF.AddPage;
+    PDF.Canvas.EndStructContent;
+    CheckEqual(PDF.RawPages.Count, 2, 'a container across a page break');
+    PDF.Canvas.BeginStructContent(psrP);
+    PDF.Canvas.SuspendStructContent;
+    PDF.AddPage;
+    PDF.Canvas.ContinueStructContent;
+    PDF.Canvas.EndStructContent;
+    CheckEqual(PDF.RawPages.Count, 3, 'a suspended region across a page break');
+  finally
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestStructInFormRaises;
+var
+  PDF: TPdfDocument;
+  form: TPdfFormWithCanvas;
+  step: integer;
+  raised: boolean;
+begin
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    { the page canvas tags as before: element 0 }
+    PDF.Canvas.BeginStructContent(psrP);
+    PDF.Canvas.EndStructContent;
+    Check(true, 'struct content on the page canvas');
+    form := TPdfFormWithCanvas.Create(PDF, 200, 100);
+    PDF.AddXObject('FormT', form); // owned by the document from here
+    for step := 0 to 3 do
+    begin
+      raised := false;
+      try
+        case step of
+          0:
+            form.Canvas.BeginStructContent(psrP);
+          1:
+            form.Canvas.BeginStructGroup(psrP);
+          2:
+            form.Canvas.ContinueStructContent;
+        else
+          form.Canvas.ResumeStructContent(0, true);
+        end;
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'struct content refused on a form canvas');
+    end;
+  finally
+    PDF.Free;
+  end;
+end;
+
+// the uncompressed bytes of a page that draws a form - Spacing 0: at the
+// defaults, 1: after Tc 2, Tw 10, Tz 80 and TL 12, 2: after Tz 80 alone -
+// through DrawXObjectEx when Clipped; Tc 2 and Tc 0 are set after it
+function FormOnPage(Spacing: integer; Clipped: boolean): RawByteString;
+var
+  PDF: TPdfDocument;
+  form: TPdfFormWithCanvas;
+  Stream: TMemoryStream;
 begin
   Stream := TMemoryStream.Create;
   try
-    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone,
-      TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
     try
       PDF.CompressionMethod := cmNone;
-      PDF.StandardFontsReplace := true;
       PDF.AddPage;
-      PDF.VclCanvas.Font.Name := 'Helvetica';
-      PDF.VclCanvas.TextOut(40, 40, 'Plain words');
+      form := TPdfFormWithCanvas.Create(PDF, 200, 100);
+      form.Canvas.Rectangle(10, 10, 50, 20);
+      form.Canvas.Fill;
+      form.CloseCanvas;
+      PDF.AddXObject('F', form);
+      if Spacing = 1 then
+      begin
+        PDF.Canvas.SetCharSpace(2);
+        PDF.Canvas.SetWordSpace(10);
+        PDF.Canvas.SetLeading(12);
+      end;
+      if Spacing <> 0 then
+        PDF.Canvas.SetHorizontalScaling(80);
+      if Clipped then
+        PDF.Canvas.DrawXObjectEx(40, 600, 1, 1, 40, 600, 1, 1, 'F')
+      else
+        PDF.Canvas.DrawXObject(40, 600, 1, 1, 'F');
+      // after Q the cache holds the page's own values again
+      PDF.Canvas.SetCharSpace(2);
+      PDF.Canvas.SetCharSpace(0);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestFormTextStateDefault;
+const
+  ALL = '0 Tc'#10'0 Tw'#10'100 Tz'#10'0 TL'#10;
+var
+  s: RawByteString;
+  p: integer;
+  clipped: boolean;
+begin
+  for clipped := false to true do
+  begin
+    s := FormOnPage(1, clipped);
+    p := PosEx(ALL, s);
+    Check(p > 0, 'the four defaults before the form');
+    Check(PosEx(' cm'#10'/F Do'#10'Q'#10, s, p) > p, 'then cm, Do and Q');
+    CheckEqual(CountOccurrences('2 Tc'#10, s), 1,
+      'Tc 2 after Q: already the cached value');
+    Check(PosEx('Q'#10'0 Tc'#10, s) > 0, 'Tc 0 after Q: written');
+    s := FormOnPage(2, clipped);
+    Check(PosEx('100 Tz'#10, s) > 0, 'Tz alone reset');
+    Check((PosEx('0 Tw'#10, s) = 0) and
+          (PosEx('0 TL'#10, s) = 0), 'and nothing else');
+    s := FormOnPage(0, clipped);
+    Check(PosEx('Tw'#10, s) = 0, 'nothing at the defaults: Tw');
+    Check(PosEx('Tz'#10, s) = 0, 'Tz');
+    Check(PosEx('TL'#10, s) = 0, 'TL');
+    CheckEqual(CountOccurrences('0 Tc'#10, s), 1,
+      'Tc: only the one set back after the form');
+  end;
+end;
+
+procedure TPdfSmokeTests.TestRoundRectCornerClamped;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s, line: RawByteString;
+  p, e, q, code, ops, outside: integer;
+  v: double;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      { a 10 pt box with a 40 pt corner: as layer 1 and the bridge pass it,
+        and with y reversed and a negative cy, as EMF does }
+      PDF.Canvas.RoundRect(100, 100, 110, 110, 40, 40);
+      PDF.Canvas.Stroke;
+      PDF.Canvas.RoundRect(100, 110, 110, 100, 40, -40);
+      PDF.Canvas.Stroke;
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
     end;
     s := StreamToRaw(Stream);
-    Check(PosEx('/Encrypt', s) > 0, 'an /Encrypt dictionary');
-    Check(PosEx('Plain words', s) = 0, 'the text is encrypted');
   finally
     Stream.Free;
   end;
+  { every operand of the m, l and c operators lies inside the box }
+  ops := 0;
+  outside := 0;
+  p := 1;
+  while p <= length(s) do
+  begin
+    e := PosEx(#10, s, p);
+    if e = 0 then
+      e := length(s) + 1;
+    line := copy(s, p, e - p);
+    p := e + 1;
+    if (length(line) > 2) and
+       (line[length(line) - 1] = ' ') and
+       (line[length(line)] in ['m', 'l', 'c']) then
+    begin
+      inc(ops);
+      line := copy(line, 1, length(line) - 1);
+      q := 1;
+      while q < length(line) do
+      begin
+        e := PosEx(' ', line, q);
+        Val(string(copy(line, q, e - q)), v, code);
+        if (code = 0) and
+           ((v < 99.999) or (v > 110.001)) then
+          inc(outside);
+        q := e + 1;
+      end;
+    end;
+  end;
+  Check(ops >= 10, 'both paths written');
+  CheckEqual(outside, 0, 'every point of the corners inside the box');
 end;
-{$endif NO_USE_PDFSECURITY}
-{$endif PDF_HASVCLCANVAS}
 
 {$ifdef PDF_HASVCLCANVAS} // SyncPen of the TCanvas bridge (R-20)
 procedure TPdfSmokeTests.TestLineToWritesCompletePath;
@@ -536,7 +927,8 @@ begin
       0.75 pt pen: PAC wants the bounding box of a one-page Figure (B-13) }
     Check(Pos(RawByteString('/O/Layout/BBox['), s) > 0,
       'the Figure carries its /BBox layout attribute');
-    bb := Pos(RawByteString('/BBox['), s);
+    // the Figure's box: the one-page Table carries its own
+    bb := PosEx(RawByteString('/BBox['), s, Pos(RawByteString('/S/Figure'), s));
     Val(string(copy(s, bb + 6, PosEx(RawByteString(' '), s, bb) - bb - 6)),
       left, code);
     Check((bb > 0) and (code = 0) and (abs(left - 7.125) < 0.01),
@@ -623,10 +1015,53 @@ begin
   end;
 end;
 
+procedure TPdfSmokeTests.TestLanguageAfterAddPage;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  pass: integer;
+begin
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for pass := 0 to 1 do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.Tagged := true;
+        PDF.DefaultLanguage := 'fr';
+        PDF.AddPage; // writes /Lang (fr)
+        if pass = 0 then
+          PDF.DefaultLanguage := 'de'
+        else
+          PDF.DefaultLanguage := '';
+        PDF.Canvas.BeginStructContent(psrP);
+        PDF.Canvas.SetFont(TEST_SANS, 12, [], TEST_FONT_CHARSET);
+        DrawUtf8Text(PDF, 40, 700, 'Sprache');
+        PDF.Canvas.EndStructContent;
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      s := StreamToRaw(Stream);
+      if pass = 0 then
+        Check(PosEx('/Lang(de)', s) + PosEx('/Lang (de)', s) > 0,
+          'the last language in the catalog')
+      else
+        Check(PosEx('/Lang', s) = 0, 'an empty language: no /Lang');
+      Check(PosEx('(fr)', s) = 0, 'not the one of the first page');
+    finally
+      Stream.Free;
+    end;
+  end;
+end;
+
 procedure TPdfSmokeTests.TestTaggedAfterAddPageRaises;
 var
   PDF: TPdfDocument;
-  Raised: boolean;
+  Raised, whole: boolean;
 begin
   PDF := TPdfDocument.Create(false, 0, pdfaNone);
   try
@@ -641,6 +1076,40 @@ begin
     end;
     Check(Raised, 'Tagged after AddPage is refused');
     Check(not PDF.Tagged, 'and leaves the document untagged');
+  finally
+    PDF.Free;
+  end;
+  { switched off, the tagged page kept /MarkInfo and an open BDC without
+    the structure tree }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginStructContent(psrP);
+    Raised := false;
+    try
+      PDF.Tagged := false;
+    except
+      on E: Exception do
+        Raised := true;
+    end;
+    Check(Raised, 'untagging after AddPage is refused');
+    Check(PDF.Tagged, 'and leaves the document tagged');
+    PDF.Tagged := true; // the same value again is allowed
+    PDF.Canvas.EndStructContent;
+  finally
+    PDF.Free;
+  end;
+  { the same value again after AddPage changed the font flags set since }
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    // the opposite of what Tagged chose, whether a subsetter is loaded or not
+    whole := not PDF.EmbeddedWholeTtf;
+    PDF.EmbeddedWholeTtf := whole;
+    PDF.AddPage;
+    PDF.Tagged := true;
+    Check(PDF.EmbeddedWholeTtf = whole, 'EmbeddedWholeTtf kept');
   finally
     PDF.Free;
   end;
@@ -673,15 +1142,92 @@ begin
     SetLength(s, Stream.Size);
     Stream.Position := 0;
     Stream.Read(pointer(s)^, Stream.Size);
-    { /Alt holds a PDF string: without its parenthesis and escaping the
-      marked-content dictionary does not parse - PAC stops with "unexpected
-      token", Acrobat reports a damaged page (ROADMAP B-6) }
+    { /Alt holds a PDF string: written as a literal one, it needs its
+      parenthesis and escaping (ISO 32000-1 7.3.4.2), or the marked-content
+      dictionary is not valid (ROADMAP B-6) }
     Check(Pos(RawByteString('/Alt (Chart \(2026\): 50% \\ up)'), s) > 0,
       'escaped /Alt string in the content stream');
     Check(Pos(RawByteString('/Alt ' + ALT), s) = 0, 'no bare /Alt text');
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestTextStringNbspAsUtf16;
+const
+  // 'Rechnung', U+00A0, '1' - and 'Bild', U+00AD, '2'
+  TITLE: RawUtf8 = {$ifdef HASCODEPAGE}
+    'Rechnung'#$00A0'1' {$else} 'Rechnung'#$C2#$A0'1' {$endif};
+  ALT: RawUtf8 = {$ifdef HASCODEPAGE}
+    'Bild'#$00AD'2' {$else} 'Bild'#$C2#$AD'2' {$endif};
+  TITLE_HEX = '0052006500630068006E0075006E006700A00031';
+  ALT_HEX = '00420069006C006400AD0032';
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Tagged := true;
+      PDF.DefaultLanguage := 'de';
+      PDF.Info.Title := Utf8ToString(TITLE);
+      PDF.AddPage;
+      PDF.Canvas.BeginStructContent(psrFigure, ALT);
+      StrokeRectPx(PDF, 10, 10, 100, 100);
+      PDF.Canvas.EndStructContent;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  { PDFDocEncoding reads byte A0 as the euro sign and leaves AD undefined
+    (ISO 32000-1 D.2): /Title, the /Alt of the StructElem and the /Alt of
+    the marked content are written as UTF-16 }
+  CheckEqual(CountOccurrences(TITLE_HEX, s), 1, 'U+00A0: /Title as UTF-16');
+  CheckEqual(CountOccurrences(ALT_HEX, s), 2, 'U+00AD: both /Alt as UTF-16');
+end;
+
+procedure TPdfSmokeTests.TestHyperLinkUriAscii;
+const
+  // https://example.org/, U+00FC 'ber', U+4E2D, ' x'
+  URL: RawUtf8 = {$ifdef HASCODEPAGE}
+    'https://example.org/'#$00FC'ber'#$4E2D' x' {$else}
+    'https://example.org/'#$C3#$BC'ber'#$E4#$B8#$AD' x' {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.CreateHyperLink(PdfRect(10, 10, 100, 30), URL);
+      PDF.CreateHyperLink(PdfRect(10, 40, 100, 60), 'https://example.org/a?b=1');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx('/URI(https://example.org/%C3%BCber%E4%B8%AD%20x)', s) > 0,
+    'percent encoded UTF-8');
+  Check(PosEx('/URI(https://example.org/a?b=1)', s) > 0, 'ASCII as it was');
 end;
 
 {$ifdef PDF_HASVCLCANVAS} // measuring through TPdfVclCanvas (R-20)
@@ -1001,7 +1547,7 @@ end;
 { text of the object whose /S role is ARole, '' if absent }
 function ObjectTextOfRole(const Pdf, ARole: RawByteString): RawByteString;
 var
-  p, n, b, last, e: PtrInt;
+  p, n, b, last, e, depth: PtrInt;
 begin
   result := '';
   p := Pos(RawByteString('/S/') + ARole, Pdf);
@@ -1010,7 +1556,28 @@ begin
   { inside an object stream there is no object header to walk back to: the
     element ends at the next '>>' that closes its dictionary }
   e := PosEx(RawByteString('endobj'), Pdf, p);
-  n := PosEx(RawByteString('>>'), Pdf, p);
+  { the '>>' that closes the element, past an inline /A dictionary }
+  n := p;
+  depth := 1;
+  while (n < length(Pdf)) and
+        (depth > 0) do
+    if (Pdf[n] = '<') and
+       (Pdf[n + 1] = '<') then
+    begin
+      inc(depth);
+      inc(n, 2);
+    end
+    else if (Pdf[n] = '>') and
+            (Pdf[n + 1] = '>') then
+    begin
+      dec(depth);
+      if depth > 0 then
+        inc(n, 2);
+    end
+    else
+      inc(n);
+  if depth > 0 then
+    n := 0;
   if (n > 0) and
      ((e = 0) or (n < e)) then
   begin
@@ -1044,7 +1611,7 @@ end;
 { the /S role names of the objects listed in the /K array of AObj, in order }
 function KidRoles(const Pdf, AObj: RawByteString): RawUtf8;
 var
-  p, n: PtrInt;
+  p, n, q, g: PtrInt;
   kids, kid: RawByteString;
 begin
   result := '';
@@ -1063,8 +1630,32 @@ begin
         n := n * 10 + ord(kids[p]) - 48;
         inc(p);
       end;
+      { "n g R" is a reference; a bare integer is a marked-content id, listed
+        as MCID - never a hang on a /K this parser does not expect }
+      q := p;
+      while (q <= length(kids)) and
+            (kids[q] = ' ') do
+        inc(q);
+      g := q;
+      while (q <= length(kids)) and
+            (kids[q] in ['0'..'9']) do
+        inc(q);
+      if q = g then
+      begin
+        result := result + 'MCID ';
+        continue;
+      end;
+      while (q <= length(kids)) and
+            (kids[q] = ' ') do
+        inc(q);
+      if (q > length(kids)) or
+         (kids[q] <> 'R') then
+      begin
+        result := result + 'MCID ';
+        continue;
+      end;
+      p := q + 1;
       kid := ObjectText(Pdf, n);
-      p := PosEx(RawByteString('R'), kids, p) + 1; // skip the generation + R
       if Pos(RawByteString('/S/'), kid) > 0 then
       begin
         kid := copy(kid, Pos(RawByteString('/S/'), kid) + 3, 20);
@@ -1133,9 +1724,153 @@ begin
     tbl := ObjectTextOfRole(s, 'Table');
     Check(tbl <> '', 'the Table element is in the struct tree');
     CheckEqual(KidRoles(s, tbl), 'THead TBody TFoot ', 'row groups of the table');
+    { the parser ends on a /K it does not expect: an MCID after the
+      references, a reference cut short }
+    CheckEqual(KidRoles('', '/K[12 0 R 0]'), 'MCID ', 'a trailing MCID');
+    CheckEqual(KidRoles('', '/K[12 0 R 13 0]'), 'MCID MCID ',
+      'a truncated reference');
   finally
     Stream.Free;
   end;
+end;
+
+// the left edge of the /BBox of a Figure that sets Outer, then Inner between
+// GSave and GRestore, and strokes Rectangle(100, 100, 50, 50) after it
+function FigureBBoxLeftAfterGRestore(Outer, Inner: single): double;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  bb, code: integer;
+begin
+  result := -1;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Tagged := true;
+      PDF.AddPage;
+      PDF.Canvas.BeginStructContent(psrFigure, 'Box');
+      PDF.Canvas.SetLineWidth(Outer);
+      PDF.Canvas.GSave;
+      PDF.Canvas.SetLineWidth(Inner);
+      PDF.Canvas.GRestore;
+      PDF.Canvas.Rectangle(100, 100, 50, 50);
+      PDF.Canvas.Stroke;
+      PDF.Canvas.EndStructContent;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  bb := PosEx(RawByteString('/BBox['), s);
+  if bb = 0 then
+    exit;
+  Val(string(copy(s, bb + 6, PosEx(RawByteString(' '), s, bb) - bb - 6)),
+    result, code);
+  if code <> 0 then
+    result := -1;
+end;
+
+procedure TPdfSmokeTests.TestFigureBBoxAfterGRestore;
+var
+  left: double;
+begin
+  // Q brings the outer width back: the box is widened by half of it
+  left := FigureBBoxLeftAfterGRestore(20, 1);
+  CheckSame(left, 90, 0.01, 'a thin inner width');
+  left := FigureBBoxLeftAfterGRestore(1, 20);
+  CheckSame(left, 99.5, 0.01, 'a thick inner width');
+end;
+
+procedure TPdfSmokeTests.TestTaggedTableBBox;
+
+  { Layout 0: on one page; 1: rows on two pages; 2: opened on page 1, all
+    rows on page 2; 3: rows on page 1, a border drawn on page 2 before the
+    table is closed }
+  function TablePdf(Layout: integer): RawByteString;
+  var
+    PDF: TPdfDocument;
+    Stream: TMemoryStream;
+    r: integer;
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.Tagged := true;
+        PDF.AddPage;
+        UseSansFont(PDF, 12);
+        PDF.Canvas.BeginStructContent(psrTable);
+        if Layout = 2 then
+        begin
+          PDF.AddPage;
+          UseSansFont(PDF, 12);
+        end;
+        PDF.Canvas.BeginStructContent(psrTBody);
+        for r := 1 to 2 do
+        begin
+          if (Layout = 1) and
+             (r = 2) then
+          begin
+            PDF.AddPage;
+            UseSansFont(PDF, 12);
+          end;
+          PDF.Canvas.BeginStructContent(psrTR);
+          PDF.Canvas.BeginStructContent(psrTD);
+          DrawUtf8Text(PDF, 20 * PX, PAGE_H - (20 * r) * PX, 'Cell');
+          PDF.Canvas.EndStructContent;
+          PDF.Canvas.EndStructContent;
+        end;
+        PDF.Canvas.EndStructContent;
+        if Layout = 3 then
+        begin
+          PDF.AddPage;
+          StrokeRectPx(PDF, 10, 10, 100, 30);
+        end;
+        PDF.Canvas.EndStructContent;
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      SetLength(result, Stream.Size);
+      Stream.Position := 0;
+      Stream.Read(pointer(result)^, Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+var
+  tbl: RawByteString;
+  bb, code: integer;
+  left: double;
+begin
+  tbl := ObjectTextOfRole(TablePdf(0), 'Table');
+  Check(tbl <> '', 'the Table element is in the struct tree');
+  Check(PosEx('/O/Layout', tbl) > 0, 'a table on one page has a layout attribute');
+  bb := PosEx('/BBox[', tbl);
+  Check(bb > 0, 'a table on one page has its bounding box');
+  left := 0;
+  code := 1;
+  if bb > 0 then
+    Val(string(copy(tbl, bb + 6, PosEx(' ', tbl, bb) - bb - 6)), left, code);
+  Check((code = 0) and (abs(left - 20 * PX) < 0.01),
+    'the box starts where the cell text does');
+  tbl := ObjectTextOfRole(TablePdf(1), 'Table');
+  Check(tbl <> '', 'the split Table element is in the struct tree');
+  Check(PosEx('/BBox', tbl) = 0, 'a table across two pages has none');
+  tbl := ObjectTextOfRole(TablePdf(2), 'Table');
+  Check((tbl <> '') and (PosEx('/BBox', tbl) = 0),
+    'none for a table opened on the page before its rows');
+  tbl := ObjectTextOfRole(TablePdf(3), 'Table');
+  Check((tbl <> '') and (PosEx('/BBox', tbl) = 0),
+    'none for a table drawn on the page after its rows');
 end;
 
 const
@@ -1261,13 +1996,19 @@ begin
     Check(Pos(RawByteString('5B57'), s) > 0, 'ToUnicode maps the CJK text (U+5B57)');
     { joined Arabic letters are presentation forms (U+FExx) or, in a face
       without them as the test font, PUA slots (U+Exxx); unshaped text maps
-      to U+06xx only (R-13). POSIX shapes only when libharfbuzz loaded }
-    if {$ifdef OSWINDOWS} true {$else} FontShaper <> nil {$endif} then
+      to U+06xx only (R-13): only with a shaper - none on POSIX without
+      libharfbuzz, none on Windows under NO_USE_UNISCRIBE }
+    if FontShaper <> nil then
       Check((Pos(RawByteString('> <FE'), s) > 0) or
-            (Pos(RawByteString('> <E'), s) > 0), 'the Arabic text is shaped');
+            (Pos(RawByteString('> <E'), s) > 0), 'the Arabic text is shaped')
+    else
+      Check(true, 'SKIP: no text shaper, the Arabic text not checked');
     { the WinAnsi peers of the CJK and Arabic faces show no character, and
       were written without /FirstChar, /LastChar and /Widths - PAC 2024
-      stopped on them ("'FirstChar' not defined in TrueType font") }
+      stopped on them ("'FirstChar' not defined in TrueType font") - the
+      counts below are of dictionaries found, so these must be there }
+    Check(CountOccurrences('/Subtype/TrueType', s) > 0, 'a simple TrueType font');
+    Check(CountOccurrences('/Subtype/CIDFontType2', s) > 0, 'a CIDFontType2');
     CheckEqual(FontsWithout(s, '/Subtype/TrueType', '/FirstChar'), 0,
       'every simple TrueType font has FirstChar, LastChar and Widths');
     { PDF/UA-1 7.21.3.2 wants the map written even though Identity is the
@@ -1315,6 +2056,152 @@ begin
   end;
 end;
 
+function OmegaPdf(aEmbedded: boolean; aIgnored: boolean = false;
+  const aText: RawUtf8 = ''): RawByteString;
+const
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  EnsureTestFonts; // before the document reads its font list
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := aEmbedded;
+      if aIgnored then
+        PDF.EmbeddedTtfIgnore.Add(StringToUtf8(TEST_SANS));
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_SANS, 24, [], PDF_DEFAULT_CHARSET);
+      if aText = '' then
+        DrawUtf8Text(PDF, 40, 650, OMEGA)
+      else
+        DrawUtf8Text(PDF, 40, 650, aText);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestCidToGidMapEmbeddedOnly;
+var
+  s: RawByteString;
+begin
+  { ISO 32000-1 table 117: /CIDToGIDMap "if the CIDFont program is
+    embedded" - it was written for every CIDFontType2; a used Type0 font
+    is embedded unless EmbeddedTtfIgnore names its face }
+  s := OmegaPdf(true, true);
+  Check(PosEx('/Subtype/CIDFontType2', s) > 0, 'not embedded: a CIDFontType2');
+  Check(PosEx('/FontFile2', s) = 0, 'not embedded: no program');
+  Check(PosEx('/CIDToGIDMap', s) = 0, 'not embedded: no CIDToGIDMap');
+  s := OmegaPdf(true);
+  Check(PosEx('/FontFile2', s) > 0, 'embedded: the program');
+  Check(PosEx('/CIDToGIDMap/Identity', s) > 0, 'embedded: CIDToGIDMap Identity');
+end;
+
+procedure TPdfSmokeTests.TestStandardFontsNoMetricKeys;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { ISO 32000-1 table 111: "For the standard 14 fonts, the entries FirstChar,
+    LastChar, Widths, and FontDescriptor shall either all be present or all
+    be absent" - every standard font had /FirstChar and /LastChar alone (its
+    /Widths was an internal item, never written) }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 10, [], PDF_DEFAULT_CHARSET);
+      // the AFM widths of Helvetica: A 667, i 222, W 944
+      CheckSame(PDF.Canvas.TextWidth('AiW'), (667 + 222 + 944) / 100, 0.001,
+        'Helvetica measured with its widths');
+      PDF.Canvas.TextOut(40, 700, 'Helvetica');
+      PDF.Canvas.SetFont('Courier New', 10, [], PDF_DEFAULT_CHARSET);
+      CheckSame(PDF.Canvas.TextWidth('AiW'), 3 * 6, 0.001,
+        'Courier measured fixed-pitch');
+      PDF.Canvas.TextOut(40, 680, 'Courier');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  CheckEqual(CountOccurrences('/Subtype/Type1', s), 2, 'two standard fonts');
+  Check(PosEx('/FirstChar', s) = 0, 'no FirstChar');
+  Check(PosEx('/LastChar', s) = 0, 'no LastChar');
+  Check(PosEx('/Widths', s) = 0, 'no Widths');
+  Check(PosEx('/FontDescriptor', s) = 0, 'no FontDescriptor');
+end;
+
+procedure TPdfSmokeTests.TestMeasuredFallbackSaves;
+const
+  CJK: RawUtf8 = {$ifdef HASCODEPAGE} #$4E00 {$else} #$E4#$B8#$80 {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  raised: boolean;
+  w: SynUnicode;
+begin
+  { a fallback face without a (3,1) or (3,0) cmap draws through its Type0
+    font only; measured alone, its font was created but never selected -
+    with EmbeddedTtf off the save raised as if embedding had been switched
+    off after drawing (GDI loads another face for it: no such font there) }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  raised := false;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.FontFallBackName := TEST_UNICODE_ONLY;
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_SANS, 24, [], PDF_DEFAULT_CHARSET);
+      w := Utf8ToSynUnicode(CJK);
+      PDF.Canvas.UnicodeTextWidth(pointer(w));
+      try
+        PDF.SaveToStream(Stream);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+    finally
+      PDF.Free;
+    end;
+  finally
+    Stream.Free;
+  end;
+  Check(not raised, 'measured only: the save succeeds');
+end;
+
+procedure TPdfSmokeTests.TestType0EmbedsProgram;
+var
+  s: RawByteString;
+begin
+  { ISO 32000-1 9.7.5.2: "The Identity-H and Identity-V CMaps shall not be
+    used with a non-embedded font" - with EmbeddedTtf off, text beyond
+    WinAnsi was written as glyph indexes of a face not in the file }
+  s := OmegaPdf(false);
+  Check(PosEx('/Encoding/Identity-H', s) > 0, 'drawn through the Type0 font');
+  Check(PosEx('/FontFile2', s) > 0, 'its program embedded');
+  Check(PosEx('/CIDToGIDMap/Identity', s) > 0, 'and its CIDToGIDMap');
+  // WinAnsi text alone keeps the simple font unembedded, as before
+  s := OmegaPdf(false, false, 'Abc');
+  Check(PosEx('/Identity-H', s) = 0, 'no Type0 font');
+  Check(PosEx('/FontFile2', s) = 0, 'no program');
+end;
+
 { joined Arabic letters are presentation forms (U+FExx) or PUA slots (U+Exxx)
   in /ToUnicode; unshaped text maps to U+06xx only }
 function IsShaped(const s: RawByteString): boolean;
@@ -1330,13 +2217,12 @@ begin
   { UseUniscribe is the one shaping switch on every platform, RightToLeftText
     only the direction: HarfBuzz used to run on RightToLeftText alone and to
     force LTR otherwise, which shaped Arabic in the wrong order }
-  {$ifndef OSWINDOWS} // Uniscribe is part of Windows
+  // no shaper without libharfbuzz, nor on Windows under NO_USE_UNISCRIBE
   if FontShaper = nil then
   begin
-    Check(true, 'SKIP: no text shaper (libharfbuzz absent)');
+    Check(true, 'SKIP: no text shaper');
     exit;
   end;
-  {$endif OSWINDOWS}
   Check(IsShaped(ShapedPdf(ARABIC_FONT, ARABIC_TEXT, true, false)),
     'UseUniscribe alone shapes, the direction taken from the script');
   Check(not IsShaped(ShapedPdf(ARABIC_FONT, ARABIC_TEXT, false, true)),
@@ -1354,7 +2240,7 @@ const
   ZWNJ: RawUtf8 = {$ifdef HASCODEPAGE} #$200C {$else} #$E2#$80#$8C {$endif};
 
 function PlainFallbackPdf(aFallBack, aPdfString: boolean;
-  aPdfA: TPdfALevel = pdfaNone): RawByteString;
+  aPdfA: TPdfALevel = pdfaNone; aTagged: boolean = false): RawByteString;
 var
   PDF: TPdfDocument;
   Stream: TMemoryStream;
@@ -1367,6 +2253,7 @@ begin
       PDF.EmbeddedTTF := true;
       PDF.FontFallBackName := TEST_SANS;
       PDF.UseFontFallBack := aFallBack;
+      PDF.Tagged := aTagged;
       PDF.AddPage;
       PDF.Canvas.SetFont(ARABIC_FONT, 24, [], PDF_DEFAULT_CHARSET);
       if aPdfString then
@@ -1380,6 +2267,98 @@ begin
     result := StreamToRaw(Stream);
   finally
     Stream.Free;
+  end;
+end;
+
+// PlainFallbackPdf(false, PdfString, pdfaNone, true) raises the PDF/UA
+// error for the Latin A the Arabic face lacks
+function TaggedNotdefRaises(PdfString: boolean): boolean;
+begin
+  result := false;
+  try
+    PlainFallbackPdf(false, PdfString, pdfaNone, true);
+  except
+    on E: EPdfInvalidOperation do
+      result := (Pos('PDF/UA', E.Message) = 1) and
+                (Pos('U+0041', E.Message) > 0);
+  end;
+end;
+
+procedure TPdfSmokeTests.TestSetPageReselectsFont;
+var
+  PDF: TPdfDocument;
+  first: TPdfPage;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { a q saved before any font: after the Q the page still names Courier, its
+    stream no font - SetPage cleared the Tf owed, and the next Courier text
+    on that page was written without one }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      first := PDF.AddPage;
+      PDF.Canvas.GSave;
+      PDF.Canvas.SetFont('Courier', 12, []);
+      PDF.Canvas.TextOut(40, 700, 'inside q');
+      PDF.Canvas.GRestore;
+      PDF.AddPage;
+      PDF.Canvas.SetPage(first);
+      PDF.Canvas.SetFont('Courier', 12, []);
+      PDF.Canvas.TextOut(40, 650, 'after Q');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences(' 12 Tf', s), 2, 'a Tf before each text');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestFallbackFontRestored;
+var
+  PDF: TPdfDocument;
+  main: TPdfFontTrueType;
+
+  // the page font is still the one SetFont chose (or its Unicode twin)
+  function MainSelected: boolean;
+  var
+    f: TPdfFont;
+  begin
+    f := PDF.Canvas.Page.Font;
+    result := (f is TPdfFontTrueType) and
+              (TPdfFontTrueType(f).WinAnsiFont = main);
+  end;
+
+begin
+  // the Latin A is not in the Arabic face: drawn by the fallback font, which
+  // must not stay selected for the next text
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create;
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.FontFallBackName := TEST_SANS;
+    PDF.UseFontFallBack := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont(ARABIC_FONT, 24, [], PDF_DEFAULT_CHARSET);
+    main := TPdfFontTrueType(PDF.Canvas.Page.Font).WinAnsiFont;
+    DrawUtf8Text(PDF, 40, 650, ARABIC_TEXT + ' A');
+    Check(MainSelected, 'the main font is selected again after the fallback');
+    if FontShaper = nil then
+      Check(true, 'SKIP: no IFontShaper registered (libharfbuzz absent)')
+    else
+    begin
+      PDF.UseUniscribe := true;
+      DrawUtf8Text(PDF, 40, 600, ARABIC_TEXT + ' A');
+      Check(MainSelected, 'and after shaped text ending on the fallback');
+    end;
+  finally
+    PDF.Free;
   end;
 end;
 
@@ -1501,10 +2480,10 @@ var
   name: RawByteString;
 begin
   result := 0;
-  p := PosEx('mORMotTestSans/Subtype/Type0/Encoding/Identity-H/Name/', s);
+  p := PosEx('mORMotTestSans-Regular/Subtype/Type0/Encoding/Identity-H/Name/', s);
   if p = 0 then
     exit;
-  inc(p, length('mORMotTestSans/Subtype/Type0/Encoding/Identity-H/Name/'));
+  inc(p, length('mORMotTestSans-Regular/Subtype/Type0/Encoding/Identity-H/Name/'));
   e := p;
   while (e <= length(s)) and
         (s[e] <> '/') do
@@ -1577,8 +2556,8 @@ begin
   xobj := Copy(s, i, PosEx('endstream', s, i + 1) - i);
   Check((i > 0) and
         (PosEx('> Tj', xobj) > 0), 'the glyphs in the form stream');
-  CheckEqual(CountOccurrences(' 24 Tf', xobj), 2,
-    'its font and the fallback font selected there');
+  CheckEqual(CountOccurrences(' 24 Tf', xobj), 3,
+    'its font, the fallback font and its font again selected there');
   // the page object, up to its endobj, lists no font
   i := Pos(RawByteString('/Type/Page/'), s);
   Check((i > 0) and
@@ -1588,7 +2567,8 @@ end;
 
 // Text in a test face without a (3,1) or (3,0) cmap, by both text APIs
 function NoSimpleCmapPdf(const aFamily: RawUtf8; aEmbedded: boolean;
-  aPdfA: TPdfALevel = pdfaNone; aWordSpace: single = 0): RawByteString;
+  aPdfA: TPdfALevel = pdfaNone; aWordSpace: single = 0;
+  aIgnored: boolean = false): RawByteString;
 var
   PDF: TPdfDocument;
   Stream: TMemoryStream;
@@ -1599,6 +2579,8 @@ begin
     try
       PDF.CompressionMethod := cmNone;
       PDF.EmbeddedTTF := aEmbedded;
+      if aIgnored then
+        PDF.EmbeddedTtfIgnore.Add(aFamily);
       PDF.AddPage;
       PDF.Canvas.SetFont(aFamily, 24, [], TEST_FONT_CHARSET);
       PDF.Canvas.SetWordSpace(aWordSpace);
@@ -1700,9 +2682,16 @@ begin
   // word spacing on 2-byte codes: a TJ adjustment after the space
   s := NoSimpleCmapPdf(aFamily, true, pdfaNone, 5);
   CheckEqual(CountOccurrences('] TJ', s), 2, 'word spacing in a TJ array');
-  // not embedded: glyph indexes would mean nothing - the simple font
+  // EmbeddedTtf off: by glyph as well, the used Type0 font embeds the
+  // program - a simple font could not use it
   s := NoSimpleCmapPdf(aFamily, false);
-  CheckEqual(CountOccurrences('(Ab c) Tj', s), 2, 'not embedded: simple font');
+  Check((PosEx('(Ab c) Tj', s) = 0) and
+        (PosEx('/FontFile2', s) > 0), 'EmbeddedTtf off: by glyph, embedded');
+  // named in EmbeddedTtfIgnore: glyph indexes would mean nothing without
+  // the program - the simple font, unembedded
+  s := NoSimpleCmapPdf(aFamily, false, pdfaNone, 0, true);
+  CheckEqual(CountOccurrences('(Ab c) Tj', s), 2, 'ignored: simple font');
+  Check(PosEx('/FontFile2', s) = 0, 'ignored: no program');
   // PDF/A embeds: no simple font left for a rule to fail
   raised := false;
   try
@@ -1725,13 +2714,12 @@ begin
     line in the Arabic test font - is shaped again in the fallback face and
     drawn from it (IFontRunShaper), the Arabic still joined: Uniscribe gave
     .notdef for it, HarfBuzz one run of the whole line }
-  {$ifndef OSWINDOWS}
+  // no shaper without libharfbuzz, nor on Windows under NO_USE_UNISCRIBE
   if FontShaper = nil then
   begin
-    Check(true, 'SKIP: no text shaper (libharfbuzz absent)');
+    Check(true, 'SKIP: no text shaper');
     exit;
   end;
-  {$endif OSWINDOWS}
   Check(EnsureTestFonts, 'the test fonts registered');
   arabicFirst := ARABIC_TEXT + ' Ab';
   latinFirst := 'Ab ' + ARABIC_TEXT;
@@ -1788,7 +2776,8 @@ begin
     covers that on every platform) }
   Check(EnsureTestFonts, 'the test fonts registered');
   {$ifdef OSWINDOWS}
-  if not SystemFaceExtra(self, 'Nirmala UI') then
+  if not SystemFaceExtra(self, 'Nirmala UI') or
+     (FontShaper = nil) then // NO_USE_UNISCRIBE: nothing is shaped
     exit;
   {$endif OSWINDOWS}
   Stream := TMemoryStream.Create;
@@ -1810,8 +2799,15 @@ begin
   finally
     Stream.Free;
   end;
+  // on Windows the face is there: a fallback not taken is the regression
+  {$ifdef OSWINDOWS}
+  if not Check(Pos(RawByteString('NirmalaUI'), s) > 0,
+       'the Nirmala UI fallback is taken') then
+    exit;
+  {$else}
   if Pos(RawByteString('NirmalaUI'), s) = 0 then
-    exit; // no Nirmala UI, or no fallback taken
+    exit; // no Nirmala UI here
+  {$endif OSWINDOWS}
   Check(IsShaped(s), 'the Arabic item is shaped');
   CheckEqual(CountOccurrences('> Tj'#10'<', s), 0,
     'the shaped item switches back to the main font after the fallback');
@@ -1826,6 +2822,11 @@ type
     KindUnset: boolean;
     // adds a second, plain run of no code unit - which the contract excludes
     EmptyRun: boolean;
+    // the glyph and advance of the run, if not 0: else $0024 and 500
+    GlyphId: word;
+    Advance: integer;
+    // a .notdef of advance 600 before that glyph
+    NotdefFirst: boolean;
     function Shape(Text: PWideChar; Len: integer; Font: TFontHandle;
       RightToLeft: boolean; out Runs: TFontShapedRuns): boolean;
   end;
@@ -1841,9 +2842,23 @@ begin
   Runs[0].TextLen := Len;
   SetLength(Runs[0].Glyphs, 1);
   Runs[0].Glyphs[0] := $24;
+  if GlyphId <> 0 then
+    Runs[0].Glyphs[0] := GlyphId;
   SetLength(Runs[0].Advances, 1);
   Runs[0].Advances[0] := 500;
+  if Advance <> 0 then
+    Runs[0].Advances[0] := Advance;
   SetLength(Runs[0].Offsets, 1);
+  if NotdefFirst then
+  begin
+    SetLength(Runs[0].Glyphs, 2);
+    Runs[0].Glyphs[1] := Runs[0].Glyphs[0];
+    Runs[0].Glyphs[0] := 0;
+    SetLength(Runs[0].Advances, 2);
+    Runs[0].Advances[1] := Runs[0].Advances[0];
+    Runs[0].Advances[0] := 600;
+    SetLength(Runs[0].Offsets, 2);
+  end;
   if EmptyRun then
   begin
     SetLength(Runs, 2);
@@ -1853,6 +2868,94 @@ begin
     Runs[1].TextLen := 0;
   end;
   result := true;
+end;
+
+procedure TPdfSmokeTests.TestTaggedNotdef;
+var
+  saved: IFontShaper;
+  fixed: TFixedRunShaper;
+
+  // the Arabic line, tagged without a fallback font: '' if nothing raised
+  function ShapedError(aOutcome: TFontShapeOutcome): string;
+  var
+    PDF: TPdfDocument;
+  begin
+    result := '';
+    fixed.Outcome := aOutcome;
+    try
+      PDF := TPdfDocument.Create;
+      try
+        PDF.EmbeddedTTF := true;
+        PDF.UseFontFallBack := false;
+        PDF.Tagged := true;
+        PDF.AddPage;
+        PDF.UseUniscribe := true;
+        PDF.Canvas.SetFont(ARABIC_FONT, 24, [], PDF_DEFAULT_CHARSET);
+        DrawUtf8Text(PDF, 40, 650, ARABIC_TEXT);
+      finally
+        PDF.Free;
+      end;
+    except
+      on E: EPdfInvalidOperation do
+        result := E.Message;
+    end;
+  end;
+
+begin
+  // a tagged document claims PDF/UA-1, which forbids .notdef as PDF/A does
+  // (ISO 14289-1 7.21.8)
+  Check(EnsureTestFonts, 'the test fonts registered');
+  Check(TaggedNotdefRaises(false), 'tagged, no fallback: DrawUtf8Text raises');
+  Check(TaggedNotdefRaises(true), 'tagged, no fallback: TextOut raises');
+  { the shaped path: a run the shaper reports with missing glyphs, in a face
+    that has every character - only the guard of shaped runs can raise }
+  saved := FontShaper;
+  fixed := TFixedRunShaper.Create;
+  FontShaper := fixed;
+  try
+    Check(ShapedError(fsoDone) = '', 'tagged, shaped, all glyphs: no raise');
+    Check(Pos('PDF/UA: ', ShapedError(fsoMissingGlyphs)) = 1,
+      'tagged, shaped, a glyph missing: raises');
+  finally
+    FontShaper := saved;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestShapedZeroWidthGlyph;
+var
+  saved: IFontShaper;
+  fixed: TFixedRunShaper;
+  s: RawByteString;
+begin
+  { mORMot Test Arabic glyph 177: out of the cmap, hmtx advance 0 - /W says
+    0, so the shaper's advance of 120 has to come from the TJ array; a
+    width of 0 was taken for 'unknown', and the glyph drawn in a plain Tj }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  saved := FontShaper;
+  fixed := TFixedRunShaper.Create;
+  FontShaper := fixed;
+  try
+    fixed.Outcome := fsoDone;
+    fixed.GlyphId := 177;
+    fixed.Advance := 120;
+    s := ShapedPdf(ARABIC_FONT, ARABIC_TEXT, true, false);
+  finally
+    FontShaper := saved;
+  end;
+  Check(Pos(RawByteString('> -120] TJ'), s) > 0, 'the advance through TJ');
+  { a .notdef is not in /W: the viewer takes /DW, as the measure does - no
+    correction to the shaper's advance after it }
+  saved := FontShaper;
+  fixed := TFixedRunShaper.Create;
+  FontShaper := fixed;
+  try
+    fixed.Outcome := fsoMissingGlyphs;
+    fixed.NotdefFirst := true;
+    s := ShapedPdf(ARABIC_FONT, ARABIC_TEXT, true, false);
+  finally
+    FontShaper := saved;
+  end;
+  Check(Pos(RawByteString('<0000><'), s) > 0, 'the .notdef moves by /DW');
 end;
 
 procedure TPdfSmokeTests.TestShapedRunOutcomeUnset;
@@ -1929,6 +3032,74 @@ begin
     s := StreamToRaw(Stream);
     Check(Pos(RawByteString('/XYZ 0 700 0]'), s) > 0, 'outline zoom 0 written');
     Check(Pos(RawByteString('/ca 0'), s) > 0, 'fill alpha 0 written');
+  finally
+    Stream.Free;
+  end;
+end;
+
+// the header of a plain document drawn with SetFillAlpha (Stroke false) or
+// SetStrokeAlpha (Stroke true)
+function AlphaHeader(Stroke: boolean): RawByteString;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.AddPage;
+      if Stroke then
+        PDF.Canvas.SetStrokeAlpha(0.5)
+      else
+        PDF.Canvas.SetFillAlpha(0.5);
+      PDF.Canvas.Rectangle(10, 10, 100, 100);
+      PDF.Canvas.FillStroke;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := copy(StreamToRaw(Stream), 1, 8);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestAlphaNeedsPdf14;
+begin
+  { /ca and /CA are PDF 1.4 entries: a plain document wrote them under a
+    %PDF-1.3 header }
+  CheckEqual(AlphaHeader(false), '%PDF-1.4', 'fill alpha');
+  CheckEqual(AlphaHeader(true), '%PDF-1.4', 'stroke alpha');
+end;
+
+procedure TPdfSmokeTests.TestTextRiseNegative;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  rise: integer;
+begin
+  { the rise was a word: a subscript's -3 came out as 65533 Ts, the text
+    drawn far above the page }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.BeginText;
+      rise := -3;
+      PDF.Canvas.SetTextRise(rise);
+      PDF.Canvas.SetTextRise(2.5);
+      PDF.Canvas.EndText;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(Pos(RawByteString(#10'-3 Ts'#10), s) > 0, 'a negative rise');
+    Check(Pos(RawByteString(#10'2.5 Ts'#10), s) > 0, 'a fraction');
   finally
     Stream.Free;
   end;
@@ -2017,6 +3188,23 @@ begin
       result := result + s[p];
     inc(p);
   end;
+end;
+
+{ the literal string after Key followed by '(': inside a literal AddEscape
+  writes '(' as \(, so the random bytes of an earlier string are no match }
+function PdfLiteralAfter(const s, Key: RawByteString): RawByteString;
+var
+  p: integer;
+begin
+  // no Key + '(': FPC 3.2.2 Win32 may drop a RawByteString operand of a +
+  p := PosEx(Key, s);
+  while (p > 0) and
+        (copy(s, p + length(Key), 1) <> '(') do
+    p := PosEx(Key, s, p + 1);
+  if p = 0 then
+    result := ''
+  else
+    result := PdfStringAfter(copy(s, p, maxInt), Key);
 end;
 
 procedure TPdfSmokeTests.TestEscapeBackspace;
@@ -2157,9 +3345,243 @@ begin
   end;
 end;
 
+procedure TPdfSmokeTests.TestAesEmptyStringAndStream;
+var
+  level: TPdfEncryptionLevel;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s, dict: RawByteString;
+  p, b, e: integer;
+begin
+  for level := elAES_128 to elAES_256 do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone,
+        TPdfEncryption.New(level, '', 'owner', PDF_PERMISSION_ALL));
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.AddPage;
+        PDF.CreateFileAttachmentFrom('', 'empty.txt', '', 'text/plain', 0, 0);
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      s := StreamToRaw(Stream);
+    finally
+      Stream.Free;
+    end;
+    // the empty /Desc: '(' then encrypted bytes, not ')' at once
+    p := PosEx('/Desc', s);
+    if p > 0 then
+    begin
+      inc(p, 5);
+      while (p < length(s)) and
+            (s[p] = ' ') do
+        inc(p);
+    end;
+    Check((p > 0) and
+          (s[p] = '(') and
+          (s[p + 1] <> ')'), 'the empty /Desc is encrypted');
+    // the dictionary of the embedded file stream
+    p := PosEx('/Type/EmbeddedFile', s);
+    b := p;
+    while (b > 1) and
+          not ((s[b] = '<') and (s[b - 1] = '<')) do
+      dec(b);
+    e := PosEx('stream', s, p);
+    dict := '';
+    if (p > 0) and
+       (e > p) then
+      dict := copy(s, b, e - b);
+    Check(PosEx('/Length 32', dict) > 0, 'the empty file is an IV and a block');
+  end;
+end;
+
+{$ifdef UNICODE}
+// true if TPdfEncryption.New refuses the passwords
+function AES256PasswordRaises(const User, Owner: string): boolean;
+begin
+  result := false;
+  try
+    TPdfEncryption.New(elAES_256, User, Owner, PDF_PERMISSION_NOMODIF).Free;
+  except
+    on EPdfInvalidOperation do
+      result := true;
+  end;
+end;
+{$endif UNICODE}
+
+// the 16 bytes that begin the first stream of an encrypted document: its IV
+function FirstStreamIV(const Pdf: RawByteString): RawByteString;
+var
+  p: PtrInt;
+begin
+  result := '';
+  p := PosEx('stream'#10, Pdf);
+  if p > 0 then
+    result := copy(Pdf, p + 7, 16);
+end;
+
+procedure TPdfSmokeTests.TestAES128IVNotPredictable;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  iv: array[0..1] of RawByteString;
+  i: integer;
+begin
+  for i := 0 to 1 do
+  begin
+    // the same seed: a generator with nothing unpredictable repeats its IVs
+    SharedRandom.Generator.SeedGenerator(QWord(20261222));
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone,
+        TPdfEncryption.New(elAES_128, '', 'owner', PDF_PERMISSION_ALL));
+      try
+        PDF.StandardFontsReplace := true;
+        PDF.Info.CreationDate := 46000.5;
+        PDF.AddPage;
+        PDF.Canvas.SetFont('Helvetica', 12, []);
+        PDF.Canvas.TextOut(40, 700, 'Same');
+        PDF.SaveToStream(Stream, 46000.5);
+      finally
+        PDF.Free;
+      end;
+      iv[i] := FirstStreamIV(StreamToRaw(Stream));
+    finally
+      Stream.Free;
+    end;
+  end;
+  SharedRandom.Seed(nil, 0); // back to an unpredictable state
+  CheckEqual(length(iv[0]), 16, 'an IV read');
+  Check(iv[0] <> iv[1], 'the IVs differ under the same SharedRandom seed');
+end;
+
+type
+  // reports the size of a stream of 2,147,483,616 bytes once encrypted:
+  // one past High(integer) - no such buffer is allocated
+  TPdfEncryptionHugeAES = class(TPdfEncryptionAES128)
+  public
+    function GetEncryptedSize(InSize: cardinal): cardinal; override;
+  end;
+
+function TPdfEncryptionHugeAES.GetEncryptedSize(InSize: cardinal): cardinal;
+begin
+  if InSize >= 1000 then // the content stream, not a string
+    result := $80000000
+  else
+    result := inherited GetEncryptedSize(InSize);
+end;
+
+procedure TPdfSmokeTests.TestEncryptedStreamPast2GiBRaises;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  i: integer;
+  raised: boolean;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryptionHugeAES.Create(elAES_128, PDF_PERMISSION_ALL, '', 'owner'));
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 12, []);
+      for i := 1 to 60 do
+        PDF.Canvas.TextOut(40, 800 - i * 12, 'A line of the content stream');
+      raised := false;
+      try
+        PDF.SaveToStream(Stream);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'EPdfInvalidOperation, not an access violation');
+    finally
+      PDF.Free;
+    end;
+    Check(PosEx('/Length -', StreamToRaw(Stream)) = 0, 'no negative /Length written');
+  finally
+    Stream.Free;
+  end;
+end;
+
+type
+  // FreeInstance runs after the destructors, before the memory is released:
+  // what the fields hold then is what a heap read would find
+  TPdfEncryptionWipeRC4 = class(TPdfEncryptionRC4MD5)
+  public
+    procedure FreeInstance; override;
+  end;
+  TPdfEncryptionWipeAES = class(TPdfEncryptionAES128)
+  public
+    procedure FreeInstance; override;
+  end;
+
+var
+  WipeKeyLen: integer;     // the key length seen, -1 before a free
+  WipeKeyZero: boolean;    // the file key all zero
+  WipeStateZero: boolean;  // the RC4 state all zero
+
+procedure TPdfEncryptionWipeRC4.FreeInstance;
+begin
+  WipeKeyLen := length(fInternalKey);
+  WipeKeyZero := (fInternalKey <> nil) and
+    IsZero(pointer(fInternalKey), length(fInternalKey));
+  WipeStateZero := IsZero(@fLastRC4Key, SizeOf(fLastRC4Key));
+  inherited FreeInstance;
+end;
+
+procedure TPdfEncryptionWipeAES.FreeInstance;
+begin
+  WipeKeyLen := length(fInternalKey);
+  WipeKeyZero := (fInternalKey <> nil) and
+    IsZero(pointer(fInternalKey), length(fInternalKey));
+  WipeStateZero := true;
+  inherited FreeInstance;
+end;
+
+procedure TPdfSmokeTests.TestEncryptionKeyWiped;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  enc: TPdfEncryption;
+  kind: integer;
+begin
+  for kind := 0 to 1 do
+  begin
+    if kind = 0 then
+      enc := TPdfEncryptionWipeRC4.Create(elRC4_128, PDF_PERMISSION_ALL, '', 'owner')
+    else
+      enc := TPdfEncryptionWipeAES.Create(elAES_128, PDF_PERMISSION_ALL, '', 'owner');
+    WipeKeyLen := -1;
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone, enc);
+      try
+        PDF.StandardFontsReplace := true;
+        PDF.AddPage;
+        PDF.Canvas.SetFont('Helvetica', 12, []);
+        PDF.Canvas.TextOut(40, 700, 'Secret');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free; // frees enc
+      end;
+    finally
+      Stream.Free;
+    end;
+    CheckEqual(WipeKeyLen, 16, 'the handler freed with its 16-byte key');
+    Check(WipeKeyZero, 'the file key erased');
+    Check(WipeStateZero, 'the RC4 state erased');
+  end;
+end;
+
 procedure TPdfSmokeTests.TestEncryptionAES256;
 const
-  // Algorithm 2.B of pypdf 6.21 (AlgV5.calculate_hash) for salt 1..8:
+  // Algorithm 2.B (ISO 32000-2 7.6.4.3.4) for salt 1..8:
   // 'user' alone, 'owner' with the user key 100..147
   USERHASH: THash256 = (
     $17, $42, $4B, $40, $EA, $D3, $66, $F7, $DD, $EF, $0F, $F0, $73, $60, $8A,
@@ -2195,24 +3617,26 @@ begin
   Check(PosEx('/V 5', s) > 0, 'V');
   Check(PosEx('/AESV3', s) > 0, 'crypt filter');
   Check(PosEx('/ExtensionLevel 8', s) > 0, 'Adobe extension');
+  // a key's bytes inside an earlier random literal are no match
+  CheckEqual(PdfLiteralAfter('/O(ab/UEcd)/UE(xyz)', '/UE'), 'xyz', 'skips /O');
   // the encryption dictionary from /R on: no match within encrypted bytes
   d := copy(s, PosEx('/R 6', s), maxInt);
   Check(length(d) < length(s), 'R');
   // both passwords unwrap the file key, another one does not
-  u := PdfStringAfter(copy(d, PosEx('/U(', d), maxInt), '/U');
-  o := PdfStringAfter(copy(d, PosEx('/O(', d), maxInt), '/O');
-  h := UnwrapAES256Key('user', u, PdfStringAfter(d, '/UE'), '');
+  u := PdfLiteralAfter(d, '/U');
+  o := PdfLiteralAfter(d, '/O');
+  h := UnwrapAES256Key('user', u, PdfLiteralAfter(d, '/UE'), '');
   Check(CompareMem(@h, @key, 32), 'the user password');
-  h := UnwrapAES256Key('owner', o, PdfStringAfter(d, '/OE'), u);
+  h := UnwrapAES256Key('owner', o, PdfLiteralAfter(d, '/OE'), u);
   Check(CompareMem(@h, @key, 32), 'the owner password');
-  h := UnwrapAES256Key('owner', u, PdfStringAfter(d, '/UE'), '');
+  h := UnwrapAES256Key('owner', u, PdfLiteralAfter(d, '/UE'), '');
   Check(IsZero(h), 'the owner password is no user password');
   FillZero(h);
   // the xref stream stays in clear, no object stream
   Check(PosEx('/XRef', s) > 0, 'xref stream');
   Check(PosEx('/ObjStm', s) = 0, 'no object stream');
   // /Perms: P little-endian, FFFFFFFF, 'T', 'adb'
-  perms := PdfStringAfter(d, '/Perms');
+  perms := PdfLiteralAfter(d, '/Perms');
   if CheckEqual(length(perms), 16, 'Perms') then
   begin
     aes := TAesEcb.Create(key, 256);
@@ -2257,13 +3681,25 @@ begin
   FillCharFast(pointer(long)^, 130, ord('L'));
   s := SavedAES256(Utf8ToString(long), key);
   d := copy(s, PosEx('/R 6', s), maxInt);
-  u := PdfStringAfter(copy(d, PosEx('/U(', d), maxInt), '/U');
-  h := UnwrapAES256Key(copy(long, 1, 127), u, PdfStringAfter(d, '/UE'), '');
+  u := PdfLiteralAfter(d, '/U');
+  h := UnwrapAES256Key(copy(long, 1, 127), u, PdfLiteralAfter(d, '/UE'), '');
   Check(CompareMem(@h, @key, 32), 'the first 127 bytes of a password');
-  h := UnwrapAES256Key(long, u, PdfStringAfter(d, '/UE'), '');
+  h := UnwrapAES256Key(long, u, PdfLiteralAfter(d, '/UE'), '');
   Check(IsZero(h), 'not all 130 bytes, uncut');
   FillZero(h);
   FillZero(key);
+  {$ifdef UNICODE}
+  // a surrogate without its pair would be cut or changed in UTF-8, down to an
+  // empty password: refused; a pair is one character
+  Check(AES256PasswordRaises(WideChar($D800), 'owner'), 'user: high alone');
+  Check(AES256PasswordRaises('user', WideChar($D800)), 'owner: high alone');
+  Check(AES256PasswordRaises('abc' + WideChar($DC00) + 'def', 'owner'),
+    'user: low alone');
+  Check(AES256PasswordRaises('user', 'abc' + WideChar($D800) + 'defgh'),
+    'owner: high before a letter');
+  Check(not AES256PasswordRaises('user',
+    'abc' + WideChar($D83D) + WideChar($DE00)), 'a pair accepted');
+  {$endif UNICODE}
 end;
 
 type
@@ -2304,6 +3740,115 @@ begin
 end;
 
 {$endif NO_USE_PDFSECURITY}
+
+procedure TPdfSmokeTests.TestWriterRealNumbers;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  W: TPdfWrite;
+  inf, nan: double;
+  s, up, fill: RawByteString;
+  words: array of RawByteString;
+  i, j, n, digits: integer;
+  zero, plain: boolean;
+  {$ifndef DOUBLETOSHORT_USEGRISU}
+  str35, str38: ShortString;
+  {$endif DOUBLETOSHORT_USEGRISU}
+begin
+  {$ifndef DOUBLETOSHORT_USEGRISU}
+  // why the writers clamp to 1E35: Str() of Delphi writes an exponent above
+  str35 := '';
+  str38 := '';
+  Str(1E35:0:2, str35);
+  Str(3.4E38:0:2, str38);
+  Check(Pos('E', str35) = 0, 'Str: 1E35 in fixed notation');
+  Check(Pos('E', str38) > 0, 'Str: 3.4E38 with an exponent');
+  {$endif DOUBLETOSHORT_USEGRISU}
+  // from their bits: no FPU operation, whatever the exception mask
+  PInt64(@inf)^ := $7FF0000000000000;
+  PInt64(@nan)^ := $7FF8000000000000;
+  // 41 bytes left after 470: the first number needs 49, where the writers
+  // checked for 33 before they formatted it
+  SetLength(fill, 470);
+  FillChar(pointer(fill)^, 470, ord(' '));
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      W := TPdfWrite.Create(PDF, Stream);
+      try
+        W.Add(fill);
+        W.AddWithSpace(-1E30, 15);
+        W.AddWithSpace(inf).AddWithSpace(-inf).AddWithSpace(nan);
+        W.Add(inf).Add(' ').Add(nan).Add(' ');
+        W.AddWithSpace(inf, 6).AddWithSpace(nan, 6);
+        W.AddWithSpace(1, 100).AddWithSpace(1E-16, 16);
+        W.AddWithSpace(1E300).AddWithSpace(-1E300, 6);
+        W.AddWithSpace(3.4E38, 2).Add(1E300);
+        W.Save;
+      finally
+        W.Free;
+      end;
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  up := UpperCase(s);
+  Check((PosEx('INF', up) = 0) and
+        (PosEx('NAN', up) = 0), 'no Inf or NaN: ' + string(s));
+  // the numbers, split at the spaces
+  n := 0;
+  SetLength(words, 20);
+  for i := 1 to length(s) do
+    if n >= length(words) then
+      break
+    else if s[i] <> ' ' then
+      words[n] := words[n] + s[i]
+    else if words[n] <> '' then
+      inc(n);
+  if (n < length(words)) and
+     (words[n] <> '') then
+    inc(n);
+  if CheckFailed(n = 14, 'fourteen numbers: ' + string(s)) then
+    exit;
+  // a PDF number is a sign, digits and a point (7.3.3): no exponent
+  for i := 0 to n - 1 do
+  begin
+    plain := words[i] <> '';
+    for j := 1 to length(words[i]) do
+      if not (words[i][j] in ['0'..'9', '.', '-']) then
+        plain := false;
+    Check(plain, 'a PDF number: ' + string(words[i]));
+  end;
+  // its digits differ by compiler: the length is the same
+  Check((copy(words[0], 1, 2) = '-1') and
+        (PosEx('.', words[0]) = 33) and
+        (length(words[0]) = 33 + 15), 'the long number, whole');
+  for i := 1 to 7 do
+  begin
+    zero := true;
+    for j := 1 to length(words[i]) do
+      if not (words[i][j] in ['0', '.', '-']) then
+        zero := false;
+    Check(zero, 'Inf and NaN written as 0: ' + string(words[i]));
+  end;
+  CheckEqual(length(words[8]), 2 + 64, 'at most 64 decimals');
+  CheckEqual(words[9], '0.0000000000000001', 'the decimals asked for');
+  // at most 1E35: 36 digits before the point
+  for i := 10 to 13 do
+  begin
+    digits := 0;
+    for j := 1 to length(words[i]) do
+      if words[i][j] = '.' then
+        break
+      else if words[i][j] in ['0'..'9'] then
+        inc(digits);
+    Check(digits <= 36, 'clamped: ' + string(words[i]));
+  end;
+end;
 
 procedure TPdfSmokeTests.TestWinAnsiToUnicodeBlocks;
 var
@@ -2382,6 +3927,34 @@ begin
   result := copy(s, c, e - c);
 end;
 
+procedure TPdfSmokeTests.TestDefaultDatesUtc;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  utc: TDateTime;
+begin
+  { DateTimeToPdfDate and the XMP packet end the dates with 'Z' (ISO 32000-1
+    7.9.4: local time equals UT), but the defaults came from the local Now;
+    a zone east of UTC wrote a time hours ahead. On a machine in UTC this
+    passes either way }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      utc := NowUtc;
+      CheckSame(PDF.Info.CreationDate, utc, 1 / 1440, 'CreationDate');
+      PDF.AddPage;
+      utc := NowUtc;
+      PDF.SaveToStream(Stream);
+      CheckSame(PDF.Info.ModDate, utc, 1 / 1440, 'ModDate');
+    finally
+      PDF.Free;
+    end;
+  finally
+    Stream.Free;
+  end;
+end;
+
 procedure TPdfSmokeTests.TestOutlineBeforePage;
 var
   PDF: TPdfDocument;
@@ -2405,17 +3978,153 @@ begin
       end;
       Check(raised, 'an outline position before the first page is refused');
       PDF.AddPage;
-      PDF.CreateOutline('Top', 1, 700);
+      PDF.CreateOutline('Top', 1, 700).Opened := true;
+      PDF.CreateOutline('Sub', 2, 600);
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
     end;
     s := StreamToRaw(Stream);
-    CheckEqual(OutlinesDictionary(s), '/Count 1',
-      'the outlines count one entry, not the refused one');
+    CheckEqual(OutlinesDictionary(s), '/Count 2',
+      'the outlines count Top and Sub, not the refused one');
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestHorizontalScalingAsWritten;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  p500, p300: PtrInt;
+  plain, wide: single;
+begin
+  { the cache held the value TPdfPage clamps to 10..300, the stream the
+    caller's: text was measured at 300% while drawn at 500%, and a following
+    SetHorizontalScaling(300) found the cache equal and wrote no Tz }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      UseSansFont(PDF);
+      plain := PDF.Canvas.TextWidth('ABC');
+      PDF.Canvas.SetHorizontalScaling(500);
+      wide := PDF.Canvas.TextWidth('ABC');
+      PDF.Canvas.SetHorizontalScaling(300);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  CheckSame(wide, plain * 5, 0.01, 'measured at the 500% written');
+  p500 := PosEx(RawByteString('500 Tz'), s);
+  p300 := 0;
+  if p500 > 0 then
+    p300 := PosEx(RawByteString('300 Tz'), s, p500);
+  Check(p300 > 0, 'the 300 Tz after the 500 Tz is written');
+end;
+
+// the content of the /OpenAction array of a destination of type Kind with
+// the given Left and Top
+function OpenActionOf(Kind: TPdfDestinationType; Left, Top: integer): RawUtf8;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  dest: TPdfDestination;
+  p, e: PtrInt;
+begin
+  result := '';
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      dest := PDF.CreateDestination;
+      dest.DestinationType := Kind;
+      dest.Left := Left;
+      dest.Top := Top;
+      PDF.Root.OpenAction := dest;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  p := PosEx('/OpenAction[', s);
+  if p = 0 then
+    exit;
+  p := PosEx(' R', s, p); // after the page reference
+  if p = 0 then
+    exit;
+  inc(p, 2);
+  e := PosEx(']', s, p);
+  if e > p then
+    result := copy(s, p, e - p);
+end;
+
+procedure TPdfSmokeTests.TestDestinationNull;
+begin
+  { SetElement stores a negative value as -1, but GetValue tested it
+    against -100: the null branches never ran, so an unset Left or Top was
+    written as -1 instead of null, which keeps the viewer's value
+    (ISO 32000-1 12.3.2.2) }
+  CheckEqual(OpenActionOf(dtXYZ, -1, 500), '/XYZ null 500 1', 'XYZ left');
+  CheckEqual(OpenActionOf(dtXYZ, 0, -1), '/XYZ 0 null 1', 'XYZ top');
+  CheckEqual(OpenActionOf(dtFitH, 0, -1), '/FitH null', 'FitH');
+  CheckEqual(OpenActionOf(dtFitV, -1, 0), '/FitV null', 'FitV');
+  CheckEqual(OpenActionOf(dtXYZ, 0, 700), '/XYZ 0 700 1', 'set values');
+end;
+
+// Top > Sub > SubSub and Next, all closed but Top when TopOpened
+function OutlineTreePdf(TopOpened: boolean): RawByteString;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create({AUseOutlines=}true);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.CreateOutline('Top', 1, 700).Opened := TopOpened;
+      PDF.CreateOutline('Sub', 2, 600);
+      PDF.CreateOutline('SubSub', 3, 500);
+      PDF.CreateOutline('Next', 1, 400);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestOutlineCountVisible;
+var
+  s: RawByteString;
+begin
+  // ISO 32000-1 Table 152 and 153
+  s := OutlineTreePdf(false);
+  CheckEqual(OutlinesDictionary(s), '', 'none open: no /Count in the root');
+  Check(PosEx('/Count -1/Title(Top)', s) > 0, 'Top would show Sub');
+  Check(PosEx('/Count -1/Title(Sub)', s) > 0, 'Sub would show SubSub');
+  Check(PosEx('/Count 0/Title(SubSub)', s) > 0, 'no descendant');
+  s := OutlineTreePdf(true);
+  CheckEqual(OutlinesDictionary(s), '/Count 3', 'Top open: Sub shown too');
+  Check(PosEx('/Count 1/Title(Top)', s) > 0, 'Top shows Sub');
+  Check(PosEx('/Count -1/Title(Sub)', s) > 0, 'Sub still closed');
 end;
 
 procedure TPdfSmokeTests.TestAddFontKeepsFallback;
@@ -2468,6 +4177,57 @@ begin
   end;
 end;
 
+procedure TPdfSmokeTests.TestBaseFontPostScriptName;
+
+  function Draw(const Family: RawUtf8; Embedded: boolean;
+    Style: TPdfFontStyles): RawByteString;
+  var
+    PDF: TPdfDocument;
+    Stream: TMemoryStream;
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.EmbeddedTtf := Embedded;
+        PDF.AddPage;
+        PDF.Canvas.SetFont(Family, 12, Style, TEST_FONT_CHARSET);
+        PDF.Canvas.TextOut(40, 700, 'Name');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      result := StreamToRaw(Stream);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+var
+  s: RawByteString;
+begin
+  // name ID 6, not the family name without its spaces (mORMotTestSans)
+  Check(EnsureTestFonts, 'the test fonts registered');
+  s := Draw(TEST_SANS, false, []);
+  Check(PosEx('/BaseFont/mORMotTestSans-Regular/', s) > 0, 'not embedded');
+  s := Draw(TEST_SANS, true, []);
+  // behind a subset tag where a subsetter takes the font
+  Check((PosEx('/BaseFont/mORMotTestSans-Regular/', s) > 0) or
+        (PosEx('+mORMotTestSans-Regular/', s) > 0), 'embedded');
+  // a real bold face names its style itself: no second one
+  if SystemFaceExtra(self, 'Arial') then
+  begin
+    s := Draw('Arial', false, [pfsBold]);
+    Check(PosEx('/BaseFont/Arial-BoldMT/', s) > 0, 'Arial bold');
+    Check(PosEx(',Bold', s) = 0, 'no suffix for a real bold face');
+  end;
+  // a name ending at an odd offset at the end of the name table
+  if SystemFaceExtra(self, 'Corbel Light') then
+    Check(PosEx('/BaseFont/CorbelLight/', Draw('Corbel Light', false, [])) > 0,
+      'Corbel Light');
+end;
+
 procedure TPdfSmokeTests.TestAddFontKeepsRasterFont;
 const
   UNKNOWN = 'No Such mORMot Font';
@@ -2506,20 +4266,26 @@ const
   UNKNOWN = 'No Such mORMot Font';
 var
   PDF: TPdfDocument;
+  proportional: TPdfFont;
 begin
   { the cache of a resolved raster font name ignored AIsFixedWidth: a name
     resolved to the proportional fallback stayed it when asked for as fixed
     width, which takes Courier New - where Courier New is missing, both are
-    the fallback }
+    the fallback and nothing can be told apart: skipped there }
   Check(EnsureTestFonts, 'the test fonts registered');
+  if not SystemFaceExtra(self, 'Courier New') then
+    exit;
   PDF := TPdfDocument.Create(false, 0, pdfaNone);
   try
     PDF.FontFallBackName := TEST_SANS;
     PDF.AddPage;
-    PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET); // resolved, cached
+    // resolved, cached
+    proportional := PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET);
     Check(PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET, -1, true) =
           PDF.Canvas.SetFont('Courier New', 12, [], TEST_FONT_CHARSET),
       'fixed width: Courier New');
+    Check(PDF.Canvas.SetFont(UNKNOWN, 12, [], TEST_FONT_CHARSET, -1, true) <>
+          proportional, 'not the cached proportional fallback');
   finally
     PDF.Free;
   end;
@@ -2582,6 +4348,40 @@ begin
   end;
 end;
 
+procedure TPdfSmokeTests.TestGlyfSpaceLeavesGlyphRun;
+const
+  // U+5B57 U+0020 U+4F53: two ideographs and a space
+  TEXT: RawUtf8 = {$ifdef HASCODEPAGE} #$5B57' '#$4F53 {$else}
+    #$E5#$AD#$97' '#$E4#$BD#$93 {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Check(EnsureTestFonts, 'the test fonts registered');
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_CJK_GLYF, 24, [], PDF_DEFAULT_CHARSET);
+      PDF.Canvas.SetWordSpace(5);
+      DrawUtf8Text(PDF, 56, 760, TEXT);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('( ) Tj', s) > 0, 'the space drawn as WinAnsi code 32');
+    CheckEqual(CountOccurrences('> Tj', s), 2, 'one glyph string each side');
+    Check(PosEx('5 Tw', s) > 0, 'the word spacing set for it');
+  finally
+    Stream.Free;
+  end;
+end;
+
 procedure TPdfSmokeTests.TestNewDocDropsMetadata;
 var
   PDF: TPdfDocument;
@@ -2618,34 +4418,86 @@ end;
 
 {$ifndef NO_USE_PDFSECURITY}
 
+procedure TPdfSmokeTests.TestPdfAOnEncryptedKeepsDocument;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  raised: boolean;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
+    try
+      PDF.StandardFontsReplace := true;
+      raised := false;
+      try
+        PDF.PdfA := pdfa3U;
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'PDF/A refused with encryption');
+      Check(PDF.PdfA = pdfaNone, 'the level left as it was');
+      Check(PDF.StandardFontsReplace, 'the font mode left as it was');
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 12, []);
+      PDF.Canvas.TextOut(40, 700, 'Kept');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('/Encrypt', s) > 0, 'saved encrypted');
+    Check(PosEx('pdfaid:part', s) = 0, 'no PDF/A packet');
+  finally
+    Stream.Free;
+  end;
+end;
+
 procedure TPdfSmokeTests.TestTaggedEncryptionNeedsAccessibility;
 var
   level: TPdfEncryptionLevel;
   PDF: TPdfDocument;
   Stream: TMemoryStream;
   s: RawByteString;
-  raised: boolean;
   p, flags: integer;
+
+  function TaggedRaises(Permissions: TPdfEncryptionPermissions): boolean;
+  var
+    doc: TPdfDocument;
+  begin
+    result := false;
+    doc := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryption.New(level, '', 'owner', Permissions));
+    try
+      try
+        doc.Tagged := true;
+      except
+        on EPdfInvalidOperation do
+          result := true;
+      end;
+      Check(doc.Tagged <> result, 'left untagged');
+    finally
+      doc.Free;
+    end;
+  end;
+
 begin
   { PDF/UA-1 7.16: an encrypted tagged file lets assistive technology
     extract its content - P bit 10, apart from the copy bit 5 }
   for level := elRC4_40 to high(level) do
   begin
-    PDF := TPdfDocument.Create(false, 0, pdfaNone,
-      TPdfEncryption.New(level, '', 'owner', PDF_PERMISSION_NOCOPY));
-    try
-      raised := false;
-      try
-        PDF.Tagged := true;
-      except
-        on EPdfInvalidOperation do
-          raised := true;
-      end;
-      // the R=2 of RC4-40 always sets bit 10
-      Check(raised = (level <> elRC4_40), 'no accessibility, no Tagged');
-      Check(PDF.Tagged = (level = elRC4_40), 'left untagged');
-    finally
-      PDF.Free;
+    Check(TaggedRaises(PDF_PERMISSION_NOCOPY), 'no accessibility, no Tagged');
+    if level = elRC4_40 then
+    begin
+      // R=2 has no bit 10: the copy bit 5 allows extraction for accessibility
+      Check(TaggedRaises(PDF_PERMISSION_NOCOPY + [epContentExtraction]),
+        'bit 10 means nothing to R=2');
+      Check(not TaggedRaises(PDF_PERMISSION_NOCOPY + [epContentCopy]),
+        'bit 5 allows it');
+      continue;
     end;
     Stream := TMemoryStream.Create;
     try
@@ -2672,6 +4524,52 @@ begin
     Check(flags and $200 <> 0, 'accessibility allowed');
     Check(flags and $10 = 0, 'copying still refused');
   end;
+end;
+
+// the /Encrypt dictionary of an empty page saved with RC4 at Level
+function Rc4EncryptDict(Level: TPdfEncryptionLevel): RawUtf8;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  p, e: PtrInt;
+begin
+  result := '';
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone,
+      TPdfEncryption.New(Level, '', 'owner', PDF_PERMISSION_ALL));
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  p := PosEx('/Filter/Standard', s);
+  if p = 0 then
+    exit;
+  e := PosEx('/O', s, p); // the keys before the binary /O and /U strings
+  if e > p then
+    result := copy(s, p, e - p);
+end;
+
+procedure TPdfSmokeTests.TestRC4LengthOnlyV2;
+var
+  d: RawUtf8;
+begin
+  { ISO 32000-1 Table 20 allows /Length only when V is 2 or 3: RC4-40 is
+    V 1, its 40 bits the default }
+  d := Rc4EncryptDict(elRC4_40);
+  Check((PosEx('/V 1', d) > 0) and (PosEx('/Length', d) = 0),
+    'RC4-40: ' + Utf8ToString(d));
+  d := Rc4EncryptDict(elRC4_128);
+  Check((PosEx('/V 2', d) > 0) and (PosEx('/Length 128', d) > 0),
+    'RC4-128: ' + Utf8ToString(d));
 end;
 
 procedure TPdfSmokeTests.TestNewDocKeepsEncryption;
@@ -2766,6 +4664,321 @@ begin
   end;
 end;
 
+type
+  // a stream whose position begins at Start, keeping what is written to it:
+  // the offsets of a file past 2 GiB without writing 2 GiB
+  TOffsetStream = class(TStream)
+  protected
+    fStart, fPos: Int64;
+    fData: RawByteString;
+  public
+    constructor Create(Start: Int64);
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Write(const Buffer; Count: Longint): Longint; override;
+    function Seek(const Offset: Int64; Origin: TSeekOrigin): Int64; override;
+  end;
+
+constructor TOffsetStream.Create(Start: Int64);
+begin
+  inherited Create;
+  fStart := Start;
+  fPos := Start;
+end;
+
+function TOffsetStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  result := 0;
+end;
+
+function TOffsetStream.Write(const Buffer; Count: Longint): Longint;
+var
+  n: PtrInt;
+begin
+  n := length(fData);
+  SetLength(fData, n + Count);
+  MoveFast(Buffer, PByteArray(fData)[n], Count);
+  inc(fPos, Count);
+  result := Count;
+end;
+
+function TOffsetStream.Seek(const Offset: Int64; Origin: TSeekOrigin): Int64;
+begin
+  case Origin of
+    soBeginning:
+      fPos := Offset;
+    soCurrent:
+      inc(fPos, Offset);
+    soEnd:
+      fPos := fStart + length(fData) + Offset;
+  end;
+  result := fPos;
+end;
+
+// save a page of text into a stream whose position begins at Start
+function SaveAt(Start: Int64; out Data: RawByteString): boolean;
+var
+  pdf: TPdfDocument;
+  stream: TOffsetStream;
+begin
+  stream := TOffsetStream.Create(Start);
+  try
+    pdf := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      pdf.AddPage;
+      pdf.Canvas.SetFont('Helvetica', 12, []);
+      pdf.Canvas.TextOut(40, 700, 'past 2 GiB');
+      result := true;
+      try
+        pdf.SaveToStream(stream);
+      except
+        on EPdfInvalidOperation do
+          result := false;
+      end;
+    finally
+      pdf.Free;
+    end;
+    Data := stream.fData;
+  finally
+    stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestOffsetPast2GiBRaises;
+var
+  data: RawByteString;
+  p: PtrInt;
+begin
+  // below 2 GiB: the offsets as they are, startxref past the start
+  Check(SaveAt($7FFF0000, data), 'saved below 2 GiB');
+  p := PosEx('startxref'#10, data);
+  Check((p > 0) and
+        (GetInt64(PUtf8Char(@data[p + 10])) > $7FFF0000), 'startxref');
+  Check(PosEx('0000000000 00000 n', data) = 0, 'no object at offset 0');
+  // past 2 GiB: refused, where the offsets wrapped into a broken file
+  Check(not SaveAt($7FFFFF00, data), 'refused past 2 GiB');
+end;
+
+procedure TPdfSmokeTests.TestSecondSaveRaises;
+var
+  PDF: TPdfDocument;
+  first, second: TMemoryStream;
+  raised: boolean;
+  fn: TFileName;
+  size: Int64;
+begin
+  { the second save wrote header, xref and trailer only, with the offsets
+    of the first file, and raised nothing }
+  first := TMemoryStream.Create;
+  second := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 12, []);
+      PDF.Canvas.TextOut(100, 700, 'one');
+      PDF.SaveToStream(first);
+      raised := false;
+      try
+        PDF.SaveToStream(second);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'a second save raises');
+      Check(second.Size = 0, 'and writes nothing');
+      PDF.NewDoc;
+      PDF.AddPage;
+      PDF.SaveToStream(second);
+    finally
+      PDF.Free;
+    end;
+    Check(PosEx('%%EOF', StreamToRaw(second)) > 0, 'NewDoc allows it again');
+  finally
+    second.Free;
+    first.Free;
+  end;
+  { a save refused for an element left open is no save: once it is closed,
+    the document saves }
+  first := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.Tagged := true;
+      PDF.AddPage;
+      PDF.Canvas.BeginStructContent(psrP);
+      raised := false;
+      try
+        PDF.SaveToStream(first);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'an element left open raises');
+      PDF.Canvas.EndStructContent;
+      PDF.SaveToStream(first);
+    finally
+      PDF.Free;
+    end;
+    Check(PosEx('%%EOF', StreamToRaw(first)) > 0, 'then the save succeeds');
+  finally
+    first.Free;
+  end;
+  { SaveToFile emptied the file of the first save before it failed }
+  fn := TemporaryFileName;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.AddPage;
+    Check(PDF.SaveToFile(fn), 'saved to the file');
+    size := FileSize(fn);
+    raised := false;
+    try
+      PDF.SaveToFile(fn);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+    Check(raised, 'a second SaveToFile raises');
+    Check((size > 0) and (FileSize(fn) = size), 'and keeps the first file');
+  finally
+    PDF.Free;
+    DeleteFile(fn);
+  end;
+end;
+
+procedure TPdfSmokeTests.TestSaveToFileRaises;
+var
+  PDF: TPdfDocument;
+  fn: TFileName;
+  raised: boolean;
+begin
+  { SaveToFile returned false without the message and left an empty file }
+  fn := TemporaryFileName;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.AddPage;
+    PDF.Canvas.BeginStructContent(psrP);
+    raised := false;
+    try
+      PDF.SaveToFile(fn);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+    Check(raised, 'the struct element left open is reported');
+    Check(not FileExists(fn), 'and no truncated file is left');
+    // the failed save did not consume the document
+    PDF.Canvas.EndStructContent;
+    Check(PDF.SaveToFile(fn), 'closed, the document saves');
+    Check(FileExists(fn), 'to the file');
+  finally
+    PDF.Free;
+    DeleteFile(fn);
+  end;
+end;
+
+// microseconds SaveToStream takes for Pages pages of 100 paragraphs, each a
+// small filled box, tagged or not; the fastest of Runs runs
+function SaveTime(Pages: integer; Tagged: boolean; Runs: integer): Int64;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  run, p, i: integer;
+  start, stop: Int64;
+begin
+  result := high(Int64);
+  for run := 1 to Runs do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.Tagged := Tagged;
+        for p := 1 to Pages do
+        begin
+          PDF.AddPage;
+          for i := 1 to 100 do
+          begin
+            if Tagged then
+              PDF.Canvas.BeginStructContent(psrP);
+            PDF.Canvas.Rectangle(10, i * 7, 5, 5);
+            PDF.Canvas.Fill;
+            if Tagged then
+              PDF.Canvas.EndStructContent;
+          end;
+        end;
+        QueryPerformanceMicroSeconds(start);
+        PDF.SaveToStream(Stream);
+        QueryPerformanceMicroSeconds(stop);
+      finally
+        PDF.Free;
+      end;
+    finally
+      Stream.Free;
+    end;
+    if stop - start < result then
+      result := stop - start;
+  end;
+  if result <= 0 then
+    result := 1;
+end;
+
+procedure TPdfSmokeTests.TestParentTreeLinear;
+var
+  round: integer;
+  ts, us, tl, ul: Int64;
+  growth, best: double;
+begin
+  { the /ParentTree searched every element for each (page, MCID) slot, and
+    each array of the tree searched itself before every append: the save of
+    a tagged document grew with the square of its size. Its time is taken
+    against the same document untagged, measured beside it in each round,
+    and the least growth of five rounds counts: a load that slows one save
+    of a round does not decide. For 32 times the pages the tagged save grows
+    as the untagged one does (measured 1.1 to 1.3); the square made it 13 }
+  best := 1E9;
+  for round := 1 to 5 do
+  begin
+    tl := SaveTime(320, true, 1);
+    ul := SaveTime(320, false, 3);
+    ts := SaveTime(10, true, 3);
+    us := SaveTime(10, false, 3);
+    growth := (tl / ul) / (ts / us);
+    if growth < best then
+      best := growth;
+  end;
+  CheckUtf8(best < 4, 'tagged save grows as the untagged one (%)', [best]);
+end;
+
+procedure TPdfSmokeTests.TestUseOutlinesAfterCreate;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { only NewDoc created the root: CreateOutline and the save ran into nil }
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.UseOutlines := true;
+      PDF.AddPage;
+      Check(PDF.CreateOutline('Chapter', 1, 700) <> nil, 'outline created');
+      Check(PDF.Root.Data.ValueByName('Outlines') = PDF.OutlineRoot.Data,
+        'the catalog names the root');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx('(Chapter)', s) > 0, 'with its entry');
+end;
+
 procedure TPdfSmokeTests.TestNewDocClosesArtifact;
 var
   PDF: TPdfDocument;
@@ -2832,7 +5045,8 @@ begin
   p[i + 1] := $d9;
 end;
 
-function JpegPdf(Components: integer; Direct: boolean): RawByteString;
+function JpegPdf(Components: integer; Direct: boolean;
+  const Name: PdfString = 'img'): RawByteString;
 var
   PDF: TPdfDocument;
   Stream, jpg: TMemoryStream;
@@ -2854,8 +5068,8 @@ begin
       end
       else
         img := TPdfImage.CreateJpeg(PDF, pointer(data), length(data), 32, 16, true);
-      PDF.AddXObject('img', img);
-      PDF.Canvas.DrawXObject(0, 0, 32, 16, 'img');
+      PDF.AddXObject(Name, img);
+      PDF.Canvas.DrawXObject(0, 0, 32, 16, Name);
       PDF.SaveToStream(Stream);
     finally
       PDF.Free;
@@ -2865,6 +5079,24 @@ begin
     jpg.Free;
     Stream.Free;
   end;
+end;
+
+procedure TPdfSmokeTests.TestXObjectNameEscaped;
+const
+  KEY = '/Company#20Logo ';
+var
+  s: RawByteString;
+  i: integer;
+begin
+  s := JpegPdf(3, false, 'Company Logo');
+  // the /XObject key: the name, a space and its reference
+  i := PosEx(KEY, s);
+  while (i > 0) and
+        not (s[i + length(KEY)] in ['0'..'9']) do
+    i := PosEx(KEY, s, i + 1);
+  Check(i > 0, 'the resource key escaped');
+  Check(PosEx('/Company#20Logo Do', s) > 0, 'the Do operand escaped alike');
+  Check(PosEx('/Company Logo', s) = 0, 'no bare name');
 end;
 
 procedure TPdfSmokeTests.TestJpegColorSpace;
@@ -3162,6 +5394,443 @@ begin
   Check(PosEx('/XRef', s) > 0, 'pdf15: an xref stream');
 end;
 
+const
+  /// 'Cafe' with an e acute, and a Cyrillic A outside WinAnsi
+  CAFE_UTF8: RawUtf8 = 'Caf' + {$ifdef HASCODEPAGE} #$00E9 {$else} #$C3#$A9 {$endif};
+  CYRILLIC_A: RawUtf8 = {$ifdef HASCODEPAGE} #$0410 {$else} #$D0#$90 {$endif};
+
+// draws Text through the PdfString API of a document of CodePage, in Helvetica
+// (base-14) or the test font, on a page and on a form: returns the saved file
+// with the widths measured on both and what MeasureText fits into Limit -
+// Text is converted by ToPdfString, or taken as it is with Raw
+function PdfStringText(CodePage: integer; Standard: boolean;
+  const Text: RawByteString; Limit: single;
+  out Width, FormWidth: single; out Fit: integer;
+  Raw: boolean = false): RawByteString;
+var
+  PDF: TPdfDocument;
+  form: TPdfFormWithCanvas;
+  Stream: TMemoryStream;
+  s: PdfString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CodePage, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := Standard;
+      form := TPdfFormWithCanvas.Create(PDF, 200, 100);
+      PDF.AddXObject('FormC', form); // owned by the document from here
+      PDF.AddPage;
+      if Standard then
+      begin
+        PDF.Canvas.SetFont('Helvetica', 10, []);
+        form.Canvas.SetFont('Helvetica', 10, []);
+      end
+      else
+      begin
+        PDF.Canvas.SetFont(TEST_SANS, 10, [], TEST_FONT_CHARSET);
+        form.Canvas.SetFont(TEST_SANS, 10, [], TEST_FONT_CHARSET);
+      end;
+      if Raw then
+        s := Text
+      else
+        s := PDF.ToPdfString(Text);
+      Width := PDF.Canvas.TextWidth(s);
+      FormWidth := form.Canvas.TextWidth(s);
+      Fit := PDF.Canvas.MeasureText(s, Limit);
+      PDF.Canvas.TextOut(50, 700, s);
+      form.CloseCanvas;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    result := StreamToRaw(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestUtf8CodePageText;
+const
+  E_ACUTE: array[0..1] of WideChar = (WideChar($00E9), #0);
+  CYR_A: array[0..1] of WideChar = (WideChar($0410), #0);
+var
+  s, winansi: RawByteString;
+  smile: RawUtf8;
+  i, fit: integer;
+  w, wForm, w1252, wForm1252, wQuestion: single;
+  standard: boolean;
+  PDF: TPdfDocument;
+begin
+  { CodePageToCharSet gives ANSI_CHARSET for CP_UTF8, the document code page
+    of POSIX: a PdfString in it was written as WinAnsi codes, so an e acute
+    became two glyphs, and it was measured byte by byte }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for standard := false to true do
+  begin
+    // the WinAnsi document draws it right: the reference
+    PdfStringText(CP_WINANSI, standard, CAFE_UTF8, 1000, w1252, wForm1252, fit);
+    s := PdfStringText(CP_UTF8, standard, CAFE_UTF8, w1252 + 0.01, w, wForm, fit);
+    i := PosEx('(Caf', s);
+    Check((i > 0) and
+          (ord(s[i + 4]) = $E9) and
+          (s[i + 5] = ')'), 'the e acute drawn as WinAnsi E9');
+    Check(PosEx(CAFE_UTF8, s) = 0, 'not as its two UTF-8 bytes');
+    CheckSame(w, w1252, 1E-4, 'measured as one character');
+    CheckSame(wForm, w1252, 1E-4, 'on the canvas of a form too');
+    CheckEqual(fit, length(CAFE_UTF8), 'MeasureText: the whole text fits');
+  end;
+  // outside WinAnsi, a base-14 font draws '?': measured as such
+  PdfStringText(CP_UTF8, true, '?', 1000, wQuestion, wForm, fit);
+  s := PdfStringText(CP_UTF8, true, CYRILLIC_A, 1000, w, wForm, fit);
+  Check(PosEx('(?) Tj', s) > 0, 'U+0410 drawn as ?');
+  CheckSame(w, wQuestion, 1E-4, 'U+0410 measured as ?');
+  // above U+FFFF: two UTF-16 units, two ? drawn and measured
+  SetLength(smile, 4);
+  SetLength(smile, Ucs4ToUtf8($1F600, pointer(smile)));
+  s := PdfStringText(CP_UTF8, true, smile, 1000, w, wForm, fit);
+  Check(PosEx('(??) Tj', s) > 0, 'U+1F600 drawn as ??');
+  CheckSame(w, 2 * wQuestion, 1E-4, 'U+1F600 measured as ??');
+  // bytes that are no valid UTF-8 stay WinAnsi codes, as callers on POSIX
+  // pass them
+  winansi := 'Cafe';
+  winansi[4] := AnsiChar($E9);
+  PdfStringText(CP_WINANSI, true, winansi, 1000, w1252, wForm1252, fit, true);
+  s := PdfStringText(CP_UTF8, true, winansi, 1000, w, wForm, fit, true);
+  i := PosEx('(Caf', s);
+  Check((i > 0) and
+        (ord(s[i + 4]) = $E9) and
+        (s[i + 5] = ')'), 'WinAnsi E9 drawn as such');
+  CheckSame(w, w1252, 1E-4, 'WinAnsi E9 measured as such');
+  // UnicodeTextWidth measures a base-14 font as TextOutW writes it: WinAnsi
+  PDF := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Courier', 10, []);
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@E_ACUTE), 6, 1E-4, 'Courier e acute');
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@CYR_A), 6, 1E-4, 'Courier U+0410 as ?');
+    PDF.Canvas.SetFont('Helvetica', 10, []);
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@E_ACUTE), 5.56, 1E-4,
+      'Helvetica e acute');
+    CheckSame(PDF.Canvas.UnicodeTextWidth(@CYR_A), 5.56, 1E-4,
+      'Helvetica U+0410 as ?');
+  finally
+    PDF.Free;
+  end;
+end;
+
+// MeasureText of Text in Courier 10 (6 pt a character), and what
+// MultilineTextRect draws into a box Width wide, in a document of CodePage
+function MeasureClip(CodePage: integer; const Text: RawUtf8; Width: single;
+  out Drawn: RawByteString; FontSize: single = 10): integer;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: PdfString;
+  i: integer;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CodePage, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', FontSize, []);
+      s := PDF.ToPdfString(Text);
+      result := PDF.Canvas.MeasureText(s, Width);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, Width, 0), s, false);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    Drawn := StreamToRaw(Stream);
+    // the text operand: from '(' to ') Tj'
+    i := PosEx(') Tj', Drawn);
+    if i = 0 then
+      Drawn := ''
+    else
+    begin
+      Drawn := copy(Drawn, 1, i);
+      while (i > 0) and
+            (Drawn[i] <> '(') do
+        dec(i);
+      Drawn := copy(Drawn, i, maxInt);
+    end;
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestMeasureTextCount;
+const
+  TWO_E_ACUTE: RawUtf8 =
+    {$ifdef HASCODEPAGE} #$00E9#$00E9 {$else} #$C3#$A9#$C3#$A9 {$endif};
+  CAFE_DECOMPOSED: RawUtf8 =
+    'Cafe' + {$ifdef HASCODEPAGE} #$0301 {$else} #$CC#$81 {$endif} + 's';
+  COMBINING_ACUTE: RawUtf8 =
+    {$ifdef HASCODEPAGE} #$0301 {$else} #$CC#$81 {$endif};
+  CRLF_BOXES: array[0..1] of integer = (84, 76);
+var
+  drawn, e9: RawByteString;
+  row, smile: RawUtf8;
+  i, box: integer;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+begin
+  Check(EnsureTestFonts, 'the test fonts registered');
+  { MeasureText returned the index after the last character that fits, and
+    MultilineTextRect copied that many bytes: one character more than the
+    box holds - in UTF-8, the first byte of the next character }
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 12, drawn), 2, 'two fit in 12 pt');
+  CheckEqual(drawn, '(AB)', 'two drawn');
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 7, drawn), 1, 'one fits in 7 pt');
+  CheckEqual(drawn, '(A)', 'one drawn');
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 100, drawn), 3, 'all fit');
+  CheckEqual(drawn, '(ABC)', 'all drawn');
+  CheckEqual(MeasureClip(CP_WINANSI, 'ABC', 5, drawn), 0, 'none fits');
+  // UTF-8: the bytes of the characters that fit, never a part of one
+  e9 := '(?)';
+  e9[2] := AnsiChar($E9);
+  CheckEqual(MeasureClip(CP_UTF8, TWO_E_ACUTE, 7, drawn), 2, 'one e acute fits');
+  Check(drawn = e9, 'one e acute drawn');
+  CheckEqual(MeasureClip(CP_UTF8, TWO_E_ACUTE, 100, drawn), 4, 'both fit');
+  // as TextWidth, without the character spacing after the last character
+  PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Courier', 10, []);
+    PDF.Canvas.SetCharSpace(1);
+    CheckSame(PDF.Canvas.TextWidth('AB'), 13, 1E-4, 'AB with Tc 1');
+    CheckEqual(PDF.Canvas.MeasureText('AB', 13), 2, 'AB fits its TextWidth');
+    CheckEqual(PDF.Canvas.MeasureText('AB', 12.9), 1, 'A fits a bit less');
+    PDF.Canvas.SetCharSpace(-0.1);
+    CheckSame(PDF.Canvas.TextWidth('A'), 6, 1E-4, 'A with Tc -0.1');
+    CheckEqual(PDF.Canvas.MeasureText('A', PDF.Canvas.TextWidth('A')), 1,
+      'A fits its TextWidth with Tc -0.1');
+    // nor the word spacing after a space that ends the prefix
+    PDF.Canvas.SetCharSpace(0);
+    PDF.Canvas.SetWordSpace(2);
+    CheckSame(PDF.Canvas.TextWidth('A '), 12, 1E-4, 'A space with Tw 2');
+    CheckEqual(PDF.Canvas.MeasureText('A B', 12), 2, 'A space fits');
+    // an empty text is no width, whatever Tc is
+    PDF.Canvas.SetWordSpace(0);
+    PDF.Canvas.SetCharSpace(2);
+    CheckSame(PDF.Canvas.TextWidth(''), 0, 1E-4, 'empty with Tc 2');
+    // Tz scales Tc and Tw as the glyphs: (6 + 6 + 2) * 2 and (18 + 2) * 2
+    PDF.Canvas.SetHorizontalScaling(200);
+    CheckSame(PDF.Canvas.TextWidth('AB'), 28, 1E-4, 'AB with Tc 2, Tz 200');
+    CheckEqual(PDF.Canvas.MeasureText('AB', 27.9), 1, 'AB not in 27.9 pt');
+    PDF.Canvas.SetCharSpace(0);
+    PDF.Canvas.SetWordSpace(2);
+    CheckSame(PDF.Canvas.TextWidth('A B'), 40, 1E-4, 'A B with Tw 2, Tz 200');
+  finally
+    PDF.Free;
+  end;
+  // a CRLF that ends the text is not drawn
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 10, []);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 200, 0),
+        'AB'#13#10'CD'#13#10, true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(CD) Tj', drawn) > 0, 'the last line without its CRLF');
+  finally
+    Stream.Free;
+  end;
+  // MultilineTextRect wraps with the Tc after each word: 'A B' is 20 pt
+  // wide with Tc 1, so B goes to the next line of a 19 pt box, not lost
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 10, []);
+      PDF.Canvas.SetCharSpace(1);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 19, 0), 'A B', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(B) Tj', drawn) > 0, 'B wrapped, not dropped');
+  finally
+    Stream.Free;
+  end;
+  // 'A BC' is 21 pt: a sum of word widths rounded below the box while the
+  // clip, character by character, came above it and dropped BC - the wrap
+  // uses MeasureText now, which takes an exact fit
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 9, []);
+      PDF.Canvas.SetCharSpace(-0.2);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 21, 0), 'A BC', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(A BC) Tj', drawn) > 0, 'A BC on one line, BC not dropped');
+  finally
+    Stream.Free;
+  end;
+  // the CRLF that ends a word is not drawn, so not measured for the wrap:
+  // 84 pt is the width of the ten bytes with it (sums 8.4 pt exactly),
+  // 76 pt holds only the eight without it
+  for box := 0 to high(CRLF_BOXES) do
+  begin
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.StandardFontsReplace := true;
+        PDF.AddPage;
+        PDF.Canvas.SetFont('Courier', 14, []);
+        PDF.Canvas.SetLeading(16);
+        PDF.Canvas.MultilineTextRect(PdfRect(72, 32, 72 + CRLF_BOXES[box], 0),
+          'A BCDEFG'#13#10'Z', true);
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      drawn := StreamToRaw(Stream);
+      Check(PosEx('(A BCDEFG) Tj', drawn) > 0, 'the first line whole');
+      Check(PosEx('(Z) Tj', drawn) > 0, 'the second line');
+    finally
+      Stream.Free;
+    end;
+  end;
+  // nor the space that ends a word: 'A B' fits 26 pt with Tc 1, 'A B ' not
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Courier', 10, []);
+      PDF.Canvas.SetCharSpace(1);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 24, 26, 0), 'A B C D', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(A B) Tj', drawn) > 0, 'A B on the first line');
+    Check(PosEx('(C D) Tj', drawn) > 0, 'C D on the second line');
+  finally
+    Stream.Free;
+  end;
+  // nor the space before a CRLF, a word of its own: one break, not two
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_WINANSI, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Helvetica', 10, []);
+      PDF.Canvas.SetCharSpace(0.5);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 24, 41, 0),
+        'Item No '#13#10'1234', true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(Item No) Tj', drawn) > 0, 'Item No on the first line');
+    Check(PosEx('(1234) Tj', drawn) > 0, '1234 on the second line');
+  finally
+    Stream.Free;
+  end;
+  // a text exactly as wide as the box fits, whatever the rounding of the sum
+  CheckEqual(MeasureClip(CP_WINANSI, '1234567890', 54, drawn, 9), 10,
+    'ten in 54 pt');
+  CheckEqual(drawn, '(1234567890)', 'ten drawn');
+  // a long row too: 160 Courier 7 characters are 672 pt
+  row := '';
+  for i := 1 to 19 do
+    row := row + '1234.56 ';
+  row := row + '23456.64';
+  CheckEqual(MeasureClip(CP_WINANSI, row, 672, drawn, 7), 160, '160 in 672 pt');
+  CheckEqual(drawn, '(' + row + ')', 'the whole row drawn');
+  // a character above U+FFFF is drawn as two glyphs, each with its Tc
+  smile := '';
+  SetLength(smile, 4);
+  SetLength(smile, Ucs4ToUtf8($1F600, pointer(smile)));
+  PDF := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Courier', 10, []);
+    PDF.Canvas.SetCharSpace(1);
+    CheckSame(PDF.Canvas.TextWidth(smile), 13, 1E-4, 'U+1F600: ?? with Tc 1');
+    CheckEqual(PDF.Canvas.MeasureText(smile, 12), 0, 'U+1F600 not in 12 pt');
+    CheckEqual(PDF.Canvas.MeasureText(smile, 13), 4, 'U+1F600 in 13 pt');
+    // a glyph of no advance gets its Tc too: Cafe, U+0301, s - six glyphs
+    // of 6, 6, 6, 6, 0 and 6 pt with Tc -0.2 are 29 pt
+    PDF.Canvas.SetFont(TEST_MONO, 10, [], TEST_FONT_CHARSET);
+    PDF.Canvas.SetCharSpace(-0.2);
+    CheckSame(PDF.Canvas.TextWidth(CAFE_DECOMPOSED), 29, 1E-4,
+      'decomposed e acute with Tc -0.2');
+    CheckEqual(PDF.Canvas.MeasureText(CAFE_DECOMPOSED, 29),
+      length(CAFE_DECOMPOSED), 'decomposed e acute fits 29 pt');
+    // and may make a prefix fit that the shorter one did not: Cafe is
+    // 23.25 pt with Tc -0.25, Cafe and U+0301 23 pt
+    PDF.Canvas.SetCharSpace(-0.25);
+    CheckEqual(PDF.Canvas.MeasureText(CAFE_DECOMPOSED, 23),
+      length(CAFE_DECOMPOSED) - 1, 'Cafe and the accent fit 23 pt');
+  finally
+    PDF.Free;
+  end;
+  // measuring registers a character for /ToUnicode: with no negative Tc,
+  // nothing after the first character that does not fit is measured
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_MONO, 10, [], TEST_FONT_CHARSET);
+      PDF.Canvas.MultilineTextRect(PdfRect(0, 100, 6, 0),
+        'AB' + COMBINING_ACUTE, true);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    drawn := StreamToRaw(Stream);
+    Check(PosEx('(A) Tj', drawn) > 0, 'A drawn');
+    Check(PosEx('<0301>', drawn) = 0, 'U+0301 not measured, not mapped');
+  finally
+    Stream.Free;
+  end;
+end;
+
 {$ifdef PDF_HASVCLCANVAS}
 procedure TPdfSmokeTests.TestVclCanvasPenAfterText;
 var
@@ -3189,6 +5858,383 @@ begin
     end;
     s := StreamToRaw(Stream);
     Check(PosEx('0.75 w', s) > 0, 'the 1 px pen written as 0.75 pt');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasFontAfterPdfCanvas;
+var
+  PDF: TPdfDocumentVcl;
+  first: TPdfPage;
+  courier: TPdfFont;
+  ok: boolean;
+begin
+  { SyncFont skipped SetFont while Font was unchanged, though the page font
+    had changed below it: GRestore, a direct SetFont, SetPage, the AddPage
+    of the base class - wrong font, or no font at all on the page }
+  PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+  try
+    PDF.CompressionMethod := cmNone;
+    PDF.StandardFontsReplace := true;
+    first := PDF.AddPage;
+    PDF.AddPage;
+    PDF.VclCanvas.Font.Name := 'Helvetica';
+    PDF.VclCanvas.Font.Size := 12;
+    PDF.VclCanvas.TextOut(40, 40, 'Helvetica');
+    PDF.Canvas.GSave;
+    PDF.VclCanvas.Font.Name := 'Courier';
+    PDF.VclCanvas.Font.Size := 20;
+    PDF.VclCanvas.TextOut(40, 80, 'Courier');
+    courier := PDF.Canvas.Page.Font;
+    PDF.Canvas.GRestore;
+    PDF.VclCanvas.TextOut(40, 120, 'Courier');
+    Check(PDF.Canvas.Page.Font = courier, 'after GRestore');
+    PDF.Canvas.SetFont('Times', 9, []);
+    PDF.VclCanvas.TextOut(40, 160, 'Courier');
+    Check(PDF.Canvas.Page.Font = courier, 'after a direct SetFont');
+    PDF.Canvas.SetFont('Courier', 9, []);
+    PDF.VclCanvas.TextOut(40, 170, 'Courier');
+    Check((PDF.Canvas.Page.Font = courier) and
+          (PDF.Canvas.Page.FontSize = 20), 'after a SetFont of another size');
+    ok := true;
+    try
+      PDF.Canvas.SetPage(first); // no font selected on it yet
+      PDF.VclCanvas.TextOut(40, 200, 'Courier');
+    except
+      ok := false;
+    end;
+    Check(ok and
+          (PDF.Canvas.Page.Font = courier), 'after SetPage');
+    TPdfDocument(PDF).AddPage;
+    PDF.VclCanvas.TextOut(40, 40, 'Courier');
+    Check(PDF.Canvas.Page.Font = courier, 'after the AddPage of TPdfDocument');
+  finally
+    PDF.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasFontCharset;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  { SyncFont compared name, size and style: a change of the charset alone
+    kept the font registered for the other one (its /Flags; on Windows the
+    face GDI resolves for it) }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := true;
+      PDF.AddPage;
+      PDF.VclCanvas.Font.Name := TEST_SYMBOL;
+      PDF.VclCanvas.Font.Charset := DEFAULT_CHARSET;
+      PDF.VclCanvas.TextOut(40, 40, 'AB');
+      PDF.VclCanvas.Font.Charset := SYMBOL_CHARSET;
+      PDF.VclCanvas.TextOut(40, 80, 'AB');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences('/Type/FontDescriptor', s), 2,
+      'one font for each charset');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestMeasurerSymbolFace;
+var
+  PDF: TPdfDocument;
+  measurer: TPdfFontMeasurer;
+  drawn: single;
+begin
+  { the measurer of the bridge and TGDIPages asked GDI for ANSI_CHARSET,
+    which maps a face of SYMBOL_CHARSET only (Wingdings) to another face;
+    the bridge draws with Font.Charset, DEFAULT_CHARSET unless set }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.AddPage;
+    PDF.Canvas.SetFont(TEST_SYMBOL, 10, [], DEFAULT_CHARSET);
+    drawn := PDF.Canvas.TextWidth('AB');
+  finally
+    PDF.Free;
+  end;
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if Check(measurer.SetFont(TEST_SYMBOL, false, false, false), 'measurer') then
+      CheckSame(measurer.TextWidth('AB', 10), drawn, 0.01,
+        'measured with the face it is drawn with');
+  finally
+    measurer.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasEllipseBox;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  // pixels 220..380 x 120..200 at 96 dpi on A4 (842 pt): x 165..285, y 692..752
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.ScreenLogPixels := 96;
+      PDF.AddPage;
+      PDF.VclCanvas.Rectangle(220, 120, 380, 200);
+      PDF.VclCanvas.Ellipse(220, 120, 380, 200);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('165 692 120 60 re', s) > 0, 'the rectangle');
+    Check(PosEx('165 722 m', s) > 0, 'the ellipse starts at the left middle');
+    Check(PosEx(' 225 692 c', s) > 0, 'its bottom');
+    Check(PosEx(' 285 722 c', s) > 0, 'its right');
+    Check(PosEx(' 225 752 c', s) > 0, 'its top');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasPageHeight;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  // pixels 120..200 at 96 dpi: 90..150 pt from the top - 445 on a landscape
+  // A4 page (595 pt high), 692 on a portrait one (842 pt)
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.ScreenLogPixels := 96;
+      PDF.AddPage.PageLandscape := true;
+      PDF.VclCanvas.Rectangle(220, 120, 380, 200);
+      PDF.VclCanvas.Font.Name := 'Helvetica';
+      PDF.VclCanvas.Font.Size := 12;
+      PDF.VclCanvas.TextOut(40, 40, 'Landscape');
+      PDF.AddPage;
+      PDF.DefaultPageHeight := 792;
+      PDF.VclCanvas.Rectangle(220, 120, 380, 200);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('165 445 120 60 re', s) > 0, 'the rectangle on the landscape page');
+    Check(PosEx(' 556 Td', s) > 0, 'the text on the landscape page');
+    // 642 = 792 - 150: the new default, which the page does not have;
+    // 692 = 842 - 150: the A4 height the page was added with
+    Check((PosEx('165 642 120 60 re', s) = 0) and
+          (PosEx('165 692 120 60 re', s) > 0),
+      'the page added before the default changed keeps its height');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasClearPenBrush;
+var
+  PDF: TPdfDocumentVcl;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.VclCanvas.Brush.Style := bsClear;
+      PDF.VclCanvas.Pen.Style := psClear;
+      PDF.VclCanvas.Rectangle(10, 10, 100, 50);
+      PDF.VclCanvas.Ellipse(10, 60, 100, 100);
+      PDF.VclCanvas.RoundRect(10, 110, 100, 150, 10, 10);
+      PDF.VclCanvas.Polygon([Point(10, 160), Point(100, 160), Point(50, 200)]);
+      PDF.VclCanvas.Brush.Style := bsSolid;
+      PDF.VclCanvas.Polyline([Point(10, 210), Point(100, 210), Point(50, 250)]);
+      // the control: the same rectangle with a pen is stroked
+      PDF.VclCanvas.Brush.Style := bsClear;
+      PDF.VclCanvas.Pen.Style := psSolid;
+      PDF.VclCanvas.Rectangle(10, 10, 100, 50);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences(' re'#10, s), 1, 'only the control rectangle');
+    CheckEqual(CountOccurrences(#10'S'#10, s), 1, 'only the control is stroked');
+    CheckEqual(CountOccurrences(' c'#10, s), 0, 'no ellipse, no rounded corners');
+    CheckEqual(CountOccurrences(' l'#10, s), 0, 'no polygon, no polyline');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasNegativeFontSize;
+
+  function TextPos(Size: integer): RawUtf8;
+  var
+    PDF: TPdfDocumentVcl;
+    Stream: TMemoryStream;
+    raw: RawByteString;
+    i: PtrInt;
+  begin
+    result := '';
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.StandardFontsReplace := true;
+        PDF.ScreenLogPixels := 96; // 0.75 pt a pixel, whatever the screen
+        PDF.AddPage;
+        PDF.VclCanvas.Font.Name := 'Helvetica';
+        PDF.VclCanvas.Font.Size := Size;
+        PDF.VclCanvas.TextOut(40, 320, 'Text');
+        PDF.SaveToStream(Stream);
+      finally
+        PDF.Free;
+      end;
+      raw := StreamToRaw(Stream);
+      i := PosEx(' Td', raw);
+      if i = 0 then
+        exit;
+      result := copy(raw, i - 20, 23);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+var
+  pos: RawUtf8;
+begin
+  pos := TextPos(12);
+  Check(PosEx(' 593 Td', pos) > 0, 'baseline 842 - (320 + 12) * 0.75');
+  CheckEqual(TextPos(-12), pos, 'Size -12 as 12');
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasPenStyles;
+var
+  PDF: TPdfDocumentVcl;
+  first: TPdfPage;
+  Stream: TMemoryStream;
+  raw: RawByteString;
+  s, seq: RawUtf8;
+  p, b: PtrInt;
+
+  procedure Line(Style: TPenStyle; Y: integer);
+  begin
+    PDF.VclCanvas.Pen.Style := Style;
+    PDF.VclCanvas.MoveTo(10, Y);
+    PDF.VclCanvas.LineTo(200, Y);
+  end;
+
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      first := PDF.AddPage;
+      Line(psSolid, 10);
+      Line(psDash, 20);
+      Line(psDot, 30);
+      Line(psSolid, 40);
+      Line(psSolid, 50);
+      Line(psDashDot, 60);
+      // a Q below the bridge brings the dashes back
+      PDF.Canvas.GSave;
+      Line(psSolid, 70);
+      PDF.Canvas.GRestore;
+      PDF.Canvas.GSave; // the depth of before, but not its pattern
+      Line(psSolid, 80);
+      PDF.Canvas.GRestore;
+      Line(psDashDotDot, 90);
+      // psClear strokes nothing and keeps the pattern
+      Line(psClear, 95);
+      PDF.AddPage; // no stroke on it
+      PDF.VclCanvas.TextOut(10, 10, 'text');
+      PDF.Canvas.SetPage(first); // its stream ends dashed
+      Line(psSolid, 100);
+      PDF.AddPage; // a new content stream starts solid
+      Line(psSolid, 10);
+      PDF.Canvas.GSave; // as an image's q/Q: undoes no pattern of the bridge
+      PDF.Canvas.GRestore;
+      Line(psSolid, 20);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    raw := StreamToRaw(Stream);
+    FastSetString(s, pointer(raw), length(raw)); // joined below: code page
+    // the patterns in file order: the first page's stream, then the others
+    seq := '';
+    p := 0;
+    repeat
+      p := PosEx('] 0 d'#10, s, p + 1);
+      if p = 0 then
+        break;
+      b := p;
+      while (b > 1) and (s[b] <> '[') do
+        dec(b);
+      seq := seq + copy(s, b, p - b + 1) + '|';
+    until false;
+    CheckEqual(seq, '[4 4 ]|[1 1 ]|[]|[4 1 1 1 ]|[]|[]|[4 1 1 1 1 1 ]|[]|',
+      'dash, dot, solid once, dash-dot, solid in q and after Q q, ' +
+      'dash-dot-dot, solid after SetPage');
+    CheckEqual(CountOccurrences(#10'S'#10, s), 12, 'every line stroked, none under psClear');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestVclCanvasFillRectKeepsStyles;
+var
+  PDF: TPdfDocumentVcl;
+  c: TPdfVclCanvas;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocumentVcl.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      c := PDF.VclCanvas;
+      c.Pen.Style := psClear;
+      c.Brush.Style := bsClear;
+      c.FillRect(Rect(10, 10, 100, 50));
+      Check(c.Pen.Style = psClear, 'the pen style');
+      Check(c.Brush.Style = bsClear, 'the brush style');
+      // so a line after it draws nothing
+      c.MoveTo(10, 60);
+      c.LineTo(100, 60);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    CheckEqual(CountOccurrences(' l'#10, s), 0, 'no line under psClear');
   finally
     Stream.Free;
   end;

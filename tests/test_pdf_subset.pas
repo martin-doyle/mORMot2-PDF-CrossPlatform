@@ -45,6 +45,9 @@ type
       out Sub: RawByteString): boolean;
   published
     procedure TestSubsetterRegistered;
+    /// the shaper is registered where its library loads; a missing one is
+    // reported on the console: every shaper test is skipped then
+    procedure TestShaperRegistered;
     procedure TestSubsetRetainsGids;
     procedure TestSubsetKeepsCmapForUnicodes;
     procedure TestSubsetKeepsNotdef;
@@ -92,12 +95,19 @@ type
     procedure TestPdfA1StillWholeFace;
     procedure TestPdfA3Subsets;
     procedure TestShapedGlyphKeys;
+    /// a shaped glyph out of the cmap whose hmtx advance is 0 gets /W 0
+    procedure TestShapedGlyphZeroAdvance;
     procedure TestSubsetTtcFace;
     procedure TestWholeTtcFace;
     procedure TestSubsetSymbolFont;
     procedure TestSymbolFontGlyphs;
+    /// /Flags and /Encoding of a simple TrueType font follow its cmap
+    procedure TestSymbolicFromCmap;
     procedure TestSubsetCjkGlyf;
     procedure TestFaceNotFoundRaises;
+    /// a face only its used Type0 font asks to embed stays unembedded when
+    // its file cannot be read
+    procedure TestType0FaceNotFoundUnembedded;
     procedure TestTaggedAlwaysEmbeds;
     procedure TestGlyphAdvanceByIndex;
     /// the used characters are keyed by code point: one beyond the BMP is
@@ -105,6 +115,9 @@ type
     procedure TestCodePointKeys;
     /// /W and GlyphHmtxWidth round the hmtx advances as the backends do
     procedure TestUnicodeWidthsRounded;
+    /// a soft hyphen, byte 173 'hyphen' of WinAnsiEncoding, keeps U+002D in
+    // the subset's cmap
+    procedure TestSoftHyphenKeepsHyphen;
     /// a fixed-pitch face whose glyphs are not all as wide as its space:
     // /Widths, /W and the measurer give each glyph its own hmtx advance
     procedure TestFixedPitchWidths;
@@ -485,12 +498,41 @@ procedure TPdfSubsetTests.TestSubsetterRegistered;
 begin
   {$ifdef OSWINDOWS}
   // mormot.lib.uniscribe registers FontSub, unless NO_USE_UNISCRIBE
+  {$ifdef NO_USE_UNISCRIBE}
+  Check(FontSubsetter = nil, 'no FontSub under NO_USE_UNISCRIBE');
+  {$else}
   Check(FontSubsetter <> nil, 'FontSub not registered on Windows');
+  {$endif NO_USE_UNISCRIBE}
   {$else}
   if LoadHarfBuzzSubset then
     Check(FontSubsetter <> nil, 'libharfbuzz-subset loaded but not registered')
   else
-    Check(true, 'SKIP: libharfbuzz-subset not installed');
+  begin
+    // one line for the run: every subsetter test skips without a word
+    Check(true, 'SKIP: libharfbuzz-subset not loaded');
+    AddConsole('subsetter tests skipped: libharfbuzz-subset not loaded ' +
+      '(missing, or older than HarfBuzz 2.9)');
+  end;
+  {$endif OSWINDOWS}
+end;
+
+procedure TPdfSubsetTests.TestShaperRegistered;
+begin
+  {$ifdef OSWINDOWS}
+  {$ifdef NO_USE_UNISCRIBE}
+  Check(FontShaper = nil, 'no Uniscribe under NO_USE_UNISCRIBE');
+  {$else}
+  Check(FontShaper <> nil, 'Uniscribe not registered on Windows');
+  {$endif NO_USE_UNISCRIBE}
+  {$else}
+  if LoadHarfBuzz then
+    Check(FontShaper <> nil, 'libharfbuzz loaded but no shaper registered')
+  else
+  begin
+    // one line for the run: every shaper test skips without a word
+    Check(true, 'SKIP: libharfbuzz not loaded');
+    AddConsole('shaper tests skipped: libharfbuzz not loaded');
+  end;
   {$endif OSWINDOWS}
 end;
 
@@ -613,8 +655,9 @@ begin
     exit;
   end;
   SetLength(junk, 4096);
+  // a fixed pattern: a failure has to be reproducible from the log
   for i := 1 to length(junk) do
-    junk[i] := AnsiChar(Random32 and 255);
+    junk[i] := AnsiChar((i * 151 + i shr 5) and 255);
   PCardinal(junk)^ := $00000100; // looks like a TrueType sfnt header
   ClearRequest(req);
   SetLength(req.Unicodes, 1);
@@ -624,11 +667,10 @@ begin
     font := fFont
   else
     font := nil;
-  // must not crash; whatever comes back, it must not claim to hold glyph A
-  if FontSubsetter.Subset(junk, req, FaceHandle(font), sub) then
-    Check(SfntGlyphLength(sub, 1) <= 0, 'garbage produced a glyph')
-  else
-    CheckEqual(sub, '', 'failure must not return data');
+  // must not crash, and must not hand junk on as a font to embed
+  Check(not FontSubsetter.Subset(junk, req, FaceHandle(font), sub),
+    'garbage accepted as a font');
+  CheckEqual(sub, '', 'failure must not return data');
   {$ifdef OSWINDOWS}
   // FontSub resolves the code points through the font: it needs the handle
   if font <> nil then
@@ -782,7 +824,7 @@ begin
       if aBold then
       begin
         PDF.Canvas.SetFont(StringToUtf8(aFont), 12, [pfsBold], aCharSet);
-        DrawUtf8Text(PDF, 15, 770, aText + '!');
+        DrawUtf8Text(PDF, 15, 770, aText + 'Z');
       end;
       if aTagged then
         PDF.Canvas.EndStructContent;
@@ -796,6 +838,36 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+procedure TPdfSubsetEngineTests.TestSoftHyphenKeepsHyphen;
+const
+  SOFT_HYPHEN: RawUtf8 = {$ifdef HASCODEPAGE} #$00AD {$else} #$C2#$AD {$endif};
+var
+  pdf, ttf, drawn: RawByteString;
+  g: integer;
+begin
+  { WinAnsi byte 173 is named 'hyphen' (ISO 32000-1 D.2): a reader maps it
+    through U+002D in the (3,1) cmap (9.6.6.4) - the subset kept U+00AD
+    only, and a text without '-' lost the glyph }
+  if FontSubsetter = nil then
+  begin
+    Check(true, 'SKIP: no IFontSubsetter registered');
+    Check(true, 'SKIP: no IFontSubsetter registered');
+    Check(true, 'SKIP: no IFontSubsetter registered');
+    exit;
+  end;
+  pdf := BuildPdf(SansFont, 'Ab' + SOFT_HYPHEN + 'c', false, false, false);
+  ttf := FirstFontFile(pdf);
+  Check(FirstSubsetTag(pdf) <> '', 'subset embedded');
+  // the bytes set one by one: joined with AnsiChar(173), Unicode Delphi
+  // converted the expected text and the check failed on a correct PDF
+  drawn := '(Abxc)';
+  drawn[4] := AnsiChar(173);
+  Check(PosEx(drawn, pdf) > 0, 'drawn as WinAnsi byte 173');
+  g := SfntCmapLookup(ttf, $2d);
+  Check((g > 0) and
+        (SfntGlyphLength(ttf, g) > 0), 'U+002D mapped to a glyph with an outline');
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetEmbeddedIsSmaller;
@@ -814,6 +886,16 @@ begin
     FormatString('subset glyf % bytes, whole %',
       [GlyfLength(FirstFontFile(sub)), GlyfLength(FirstFontFile(whole))]));
   Check(copy(FirstFontFile(sub), 1, 4) = #0#1#0#0, 'embedded subset is an sfnt');
+end;
+
+// a character the subset maps to a glyph with an outline: glyph 0, what
+// a dropped character maps to, has an outline (.notdef) and must not count
+function SfntCharKept(const Face: RawByteString; CodePoint: cardinal): boolean;
+var
+  g: integer;
+begin
+  g := SfntCmapLookup(Face, CodePoint);
+  result := (g > 0) and (SfntGlyphLength(Face, g) > 0);
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetSharedStreamAndTag;
@@ -836,9 +918,10 @@ begin
   CheckEqual(CountOccurrences('/' + tag, pdf), 4,
     'the same tag on all fonts and the descriptor');
   ttf := FirstFontFile(pdf);
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('H'))) > 0, 'H kept');
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, $03A9)) > 0, 'Omega kept');
+  Check(SfntCharKept(ttf, ord('H')), 'H kept');
+  Check(SfntCharKept(ttf, $03A9), 'Omega kept');
   CheckEqual(SfntCmapLookup(ttf, ord('Z')), 0, 'Z dropped from the cmap');
+  Check(not SfntCharKept(ttf, ord('Z')), 'a dropped character is not kept');
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetUnionOfStyles;
@@ -858,10 +941,11 @@ begin
   pdf := BuildPdf(SansFont, 'Hello ' + OMEGA, false, false, true);
   CheckEqual(CountOccurrences('/Length1 ', pdf), 1, 'Regular and Bold share one file');
   ttf := FirstFontFile(pdf);
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('H'))) > 0, 'H kept');
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, $03A9)) > 0, 'Omega kept');
-  Check(SfntGlyphLength(ttf, SfntCmapLookup(ttf, ord('!'))) > 0,
-    '! drawn only in Bold, yet kept in the shared subset');
+  Check(SfntCharKept(ttf, ord('H')), 'H kept');
+  Check(SfntCharKept(ttf, $03A9), 'Omega kept');
+  // Z: dropped from a subset of the regular run alone (see SharedStreamAndTag)
+  Check(SfntCharKept(ttf, ord('Z')),
+    'Z drawn only in Bold, yet kept in the shared subset');
 end;
 
 procedure TPdfSubsetEngineTests.TestSubsetTagIsDeterministic;
@@ -1164,7 +1248,7 @@ begin
   // the test symbol font: its cmap at U+F0xx, as Wingdings has it
   Check(EnsureTestFonts, 'the test fonts registered');
   name := TEST_SYMBOL;
-  // SYMBOL_CHARSET makes the font symbolic (/Flags)
+  // its (3,0) cmap makes the font symbolic (/Flags)
   whole := FirstFontFile(BuildPdf(name, SAMPLE, true, false, false, pdfaNone, 2));
   sub := FirstFontFile(BuildPdf(name, SAMPLE, false, false, false, pdfaNone, 2));
   Check(whole <> '', name + ': embedded');
@@ -1254,6 +1338,37 @@ begin
   end;
 end;
 
+procedure TPdfSubsetEngineTests.TestSymbolicFromCmap;
+var
+  s: RawByteString;
+  cs: integer;
+begin
+  { a face whose simple font reads its (3,0) cmap is symbolic whatever the
+    charset asked for, one without a (3,0) cmap is not, and a symbolic
+    TrueType font has no /Encoding (ISO 32000-1 9.6.6.4, ISO 19005-2
+    6.2.11.6): the codes go to the (3,0) cmap }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for cs := 1 to 2 do // DEFAULT_CHARSET, SYMBOL_CHARSET
+  begin
+    s := BuildPdf(TEST_SYMBOL, 'abc', true, false, false, pdfaNone, cs);
+    Check(PosEx('/Flags 4', s) > 0, 'a (3,0) cmap: symbolic');
+    Check(PosEx('/Flags 32', s) = 0, 'a (3,0) cmap: not nonsymbolic');
+    Check(PosEx('/Encoding', s) = 0, 'a symbolic font: no /Encoding');
+  end;
+  s := BuildPdf(TEST_SANS, 'abc', true, false, false, pdfaNone, 1);
+  Check(PosEx('/Flags 32', s) > 0, 'a (3,1) cmap: nonsymbolic');
+  Check(PosEx('/WinAnsiEncoding', s) > 0, 'a nonsymbolic font: WinAnsiEncoding');
+  {$ifndef OSWINDOWS}
+  // which face GDI selects for SYMBOL_CHARSET is not decided here
+  s := BuildPdf(TEST_SANS, 'abc', true, false, false, pdfaNone, 2);
+  Check(PosEx('/Flags 32', s) > 0, 'SYMBOL_CHARSET, a (3,1) cmap: nonsymbolic');
+  Check(PosEx('/WinAnsiEncoding', s) > 0, 'SYMBOL_CHARSET, a (3,1) cmap: WinAnsiEncoding');
+  {$else}
+  Check(true, 'SKIP: GDI selects the face for SYMBOL_CHARSET');
+  Check(true, 'SKIP: GDI selects the face for SYMBOL_CHARSET');
+  {$endif OSWINDOWS}
+end;
+
 procedure TPdfSubsetEngineTests.TestSubsetCjkGlyf;
 const
   // the golden CJK text: glyphs 4201 and up in the test font
@@ -1341,6 +1456,8 @@ var
   fnt: TPdfFontTrueTypeAccess;
   i: integer;
 begin
+  // registered before the document reads its font list
+  Check(EnsureTestFonts, 'the test fonts registered');
   PDF := TPdfDocument.Create;
   try
     PDF.EmbeddedTTF := true;
@@ -1349,6 +1466,7 @@ begin
       PDF_DEFAULT_CHARSET));
     if not Check(fnt.InheritsFrom(TPdfFontTrueType), 'a TrueType font') then
       exit;
+    Check(PosEx('mORMotTestSans', fnt.Name) > 0, 'the test font, not a fallback');
     fnt := TPdfFontTrueTypeAccess(fnt.WinAnsiFont);
     CheckEqual(fnt.FindOrAddUsedWideChar('A'), fnt.FindOrAddUsedCodePoint(65),
       'the WideChar method is the code point one');
@@ -1557,19 +1675,19 @@ begin
         'measured U+1F600');
     end;
     {$ifndef OSWINDOWS}
-    { on GDI the measurer's request (ANSI_CHARSET, as TPdfCanvas.SetFont
-      in a 1252 document) does not reach these two test faces }
+    { GDI resolves no face of a format 12 cmap only: the request reaches
+      another face there }
     // a format 12 cmap only: Omega 782
     if Check(measurer.SetFont(TEST_FORMAT12, false, false, false),
          TEST_FORMAT12) then
       CheckEqual(measurer.Current.TextWidth(OMEGA), 782,
         'measured Omega, format 12');
+    {$endif OSWINDOWS}
     // a symbol font: U+F041 639
     if Check(measurer.SetFont(TEST_SYMBOL, false, false, false),
          TEST_SYMBOL) then
       CheckEqual(measurer.Current.TextWidth(SYMBOL_A), 639,
         'measured U+F041');
-    {$endif OSWINDOWS}
     // a base-14 font draws '?' for it: 556 in Helvetica, its space 278 - and
     // two for a code point above U+FFFF, one per UTF-16 code unit
     if Check(measurer.SetFont('Helvetica', false, false, true), 'Helvetica') then
@@ -1646,6 +1764,42 @@ begin
 end;
 
 {$endif OSWINDOWS}
+
+procedure TPdfSubsetEngineTests.TestShapedGlyphZeroAdvance;
+const
+  // mORMot Test Arabic: out of the cmap, hmtx advance 0 (fontTools)
+  ZERO_GLYPH = 177;
+  ZERO_GLYPH2 = 178;
+var
+  PDF: TPdfDocument;
+  fnt: TPdfFontTrueTypeAccess;
+begin
+  { an advance of 0 read as 'the tables cannot be read': the shaper's
+    positioned advance went to /W instead, a negative one as 65496 }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  PDF := TPdfDocument.Create;
+  try
+    PDF.EmbeddedTTF := true;
+    PDF.AddPage;
+    fnt := TPdfFontTrueTypeAccess(
+      (PDF.Canvas.SetFont(TEST_ARABIC, 12, [],
+        PDF_DEFAULT_CHARSET) as TPdfFontTrueType).WinAnsiFont);
+    CheckEqual(fnt.UsedWideGlyphWidth(ZERO_GLYPH), -1, 'not registered yet');
+    fnt.GetAndMarkGlyphAsUsedWithWidth(ZERO_GLYPH, -40);
+    CheckEqual(fnt.UsedWideGlyphWidth(ZERO_GLYPH), 0,
+      'a negative shaped advance: the hmtx 0');
+    fnt.GetAndMarkGlyphAsUsedWithWidth(ZERO_GLYPH2, 120);
+    CheckEqual(fnt.UsedWideGlyphWidth(ZERO_GLYPH2), 0,
+      'a positive shaped advance: the hmtx 0');
+    // .notdef shaped (hmtx 600, in /W), then a missing character measured:
+    // its entry of glyph 0 and width 0 is not in /W and hides nothing
+    fnt.GetAndMarkGlyphAsUsedWithWidth(0, 300);
+    fnt.FindOrAddUsedWideChar('A'); // not in the Arabic face
+    CheckEqual(fnt.UsedWideGlyphWidth(0), 600, 'the /W width of .notdef');
+  finally
+    PDF.Free;
+  end;
+end;
 
 procedure TPdfSubsetEngineTests.TestShapedGlyphKeys;
 const
@@ -1884,6 +2038,54 @@ begin
     result := TFaceFileFailFace.Create(result);
 end;
 
+procedure TPdfSubsetEngineTests.TestType0FaceNotFoundUnembedded;
+const
+  OMEGA: RawUtf8 = {$ifdef HASCODEPAGE} #$03A9 {$else} #$CE#$A9 {$endif};
+var
+  saved: IFontProvider;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  raised: boolean;
+  s: RawByteString;
+begin
+  { EmbeddedTtf off: the program is asked for by the Type0 font alone, so
+    a face whose file cannot be read is written as before, not refused }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  saved := FontProvider;
+  FontProvider := TFaceFileFailProvider.Create(saved);
+  try
+    raised := false;
+    Stream := TMemoryStream.Create;
+    try
+      PDF := TPdfDocument.Create(false, 0, pdfaNone);
+      try
+        PDF.CompressionMethod := cmNone;
+        PDF.EmbeddedWholeTtf := true; // the whole face, which is not found
+        PDF.AddPage;
+        PDF.Canvas.SetFont(TEST_SANS, 24, [], PDF_DEFAULT_CHARSET);
+        DrawUtf8Text(PDF, 40, 650, OMEGA);
+        try
+          PDF.SaveToStream(Stream);
+        except
+          on EPdfInvalidOperation do
+            raised := true;
+        end;
+      finally
+        PDF.Free;
+      end;
+      SetString(s, PAnsiChar(Stream.Memory), Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  finally
+    FontProvider := saved;
+  end;
+  Check(not raised, 'the save succeeds');
+  Check(PosEx('/Encoding/Identity-H', s) > 0, 'the Type0 font written');
+  Check(PosEx('/FontFile2', s) = 0, 'no program');
+  Check(PosEx('/CIDToGIDMap', s) = 0, 'no CIDToGIDMap');
+end;
+
 procedure TPdfSubsetEngineTests.TestFaceNotFoundRaises;
 var
   saved: IFontProvider;
@@ -1993,7 +2195,9 @@ procedure TPdfSubsetEngineTests.TestTaggedAlwaysEmbeds;
   var
     PDF: TPdfDocument;
     Stream: TMemoryStream;
+    sans: RawUtf8;
   begin
+    sans := StringToUtf8(SansFont); // registered before the document is made
     Stream := TMemoryStream.Create;
     try
       PDF := TPdfDocument.Create(false, 0, pdfaNone);
@@ -2001,12 +2205,12 @@ procedure TPdfSubsetEngineTests.TestTaggedAlwaysEmbeds;
         PDF.CompressionMethod := cmNone;
         PDF.Tagged := true;
         if Ignore then
-          PDF.EmbeddedTtfIgnore.Add(StringToUtf8(SansFont))
+          PDF.EmbeddedTtfIgnore.Add(sans)
         else
           PDF.EmbeddedTTF := false;
         PDF.AddPage;
         PDF.Canvas.BeginStructContent(psrP);
-        PDF.Canvas.SetFont(StringToUtf8(SansFont), 12, []);
+        PDF.Canvas.SetFont(sans, 12, [], PDF_DEFAULT_CHARSET);
         DrawUtf8Text(PDF, 15, 800, 'Hello');
         PDF.Canvas.EndStructContent;
         PDF.SaveToStream(Stream);
@@ -2021,9 +2225,13 @@ procedure TPdfSubsetEngineTests.TestTaggedAlwaysEmbeds;
     end;
   end;
 
+var
+  pdf: RawByteString;
 begin
   // PDF/UA needs the font file, whatever is set after Tagged
-  Check(FirstFontFile(TaggedPdf(false)) <> '', 'EmbeddedTTF off after Tagged');
+  pdf := TaggedPdf(false);
+  Check(FirstFontFile(pdf) <> '', 'EmbeddedTTF off after Tagged');
+  Check(PosEx('mORMotTestSans', pdf) > 0, 'the test font, not a fallback');
   Check(FirstFontFile(TaggedPdf(true)) <> '', 'EmbeddedTtfIgnore after Tagged');
 end;
 

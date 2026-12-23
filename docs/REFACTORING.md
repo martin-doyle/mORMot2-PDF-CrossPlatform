@@ -87,8 +87,14 @@ session (Windows: per compiler) does exactly this:
    the trunk's `mormot.ui.pdf` into the output folder it shares with
    `mormot2`
 3. `test_runner`: the expected count, no failure. At a baseline also
-   `test_runner --golden-record`; at a step, the plain run compares
-4. `pdfcheck run <compiler> <folder>` into the state's folder. It sets
+   `test_runner --golden-record`; at a step, `test_runner --require-golden
+   --require-fonts` compares, and fails where a baseline, or a system face
+   a golden case needs (`cjk_system`, `arabic_system`), is missing
+4. `pdfcheck run <compiler> <folder>` into the state's folder. A demo
+   executable older than its sources (`src/pdf`, the demo's folder, with
+   `MORMOT2` set mORMot2's `src` and `static`; for `fpc` also the Lazarus
+   project and package) fails: a build that failed or was skipped; set
+   `MORMOT2` for a Lazarus session too, or a new pin goes unchecked. It sets
    `SOURCE_DATE_EPOCH` to 2026-01-01 unless it is set, and `report_demo` and
    `mormot_demo` print that date: with the same valid value, unchanged demo
    output compares equal across days. A folder made before (Phase 1b) differs
@@ -115,8 +121,8 @@ veraPDF `ua1` on the seven tagged files (six demos and `tagged_unicode`),
 
 **The golden files never leave `golden/` beside `test_runner`:** not
 copied to the folder, not given to veraPDF or PAC. They are compared there
-automatically; their names lack the system; five are untagged on purpose,
-so a validator reports them as failures that are none; and they are
+automatically; their names lack the system; most of them are untagged on
+purpose, so a PDF/UA check is not meant for them; and they are
 recorded again from the baseline commit if lost
 
 ---
@@ -175,8 +181,9 @@ checked against that record:
    - one report of a difference: `ComparePdfText` shows up to ten
      differences across the objects (members of object streams included) and
      the text outside them, the rest counted - an added or removed object by
-     number and generation, a changed one with the byte and the line of each
-     side - for the golden files and `pdfcheck` alike
+     number and generation, a changed one, and the text outside them, with
+     the byte in the first file and the line of each side, counted in the
+     normalized files - for the golden files and `pdfcheck` alike
 
    **Checked** on Windows (FPC Win64, Delphi 7, Delphi 2010): `test_runner`
    279/279 without a baseline, while recording and comparing; a changed
@@ -208,7 +215,9 @@ checked against that record:
    from `964874b88` that of 2026-10-26,
    from `287ef426f` that of 2026-10-18,
    before it `d60cc6e80` - plus the new
-   `mormot.lib.*` units (see Phase 1, "Where the code lives"):
+   `mormot.lib.*` units (see Phase 1, "Where the code lives"), now
+   `69a60e2ae` of `pdf-review-round1`, a branch on top of `5dd86a7ca`. The
+   pins in turn:
    `89d652a77` (2026-10-04, `mormot.lib.core` added, no other change), then
    `5a1fb60fc` (2026-10-04, `mormot.lib.freetype` and `mormot.lib.harfbuzz`
    added, unused here until the old POSIX backends are replaced; in
@@ -306,7 +315,12 @@ checked against that record:
    and one TJ adjustment that compensated the truncated width; on Linux
    none; `test_runner` 1912 on Windows, 1919 on Linux, 1960 on macOS, all
    passed but those golden cases against the baselines of `d99e0e186`;
-   FPC 3.2.2 Win32: also the 11 known failures).
+   FPC 3.2.2 Win32: also the 11 known failures), then
+   `69a60e2ae` (2026-12-22, branch `pdf-review-round1`: the backend fixes of
+   review round 1 on top of `5dd86a7ca`, no trunk merge; `test_runner` 2877
+   on Windows (FPC 3.3.1), 2873 with Delphi 7, 2878 with Delphi 13, 2866 on
+   Linux, 2909 on macOS, all passed; the golden files of Linux and macOS
+   recorded anew after their differences were checked).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
    298/298 on Linux, 317/317 on macOS (fpcupdeluxe, FPC 3.2.3). Against
@@ -1317,8 +1331,8 @@ Process, agreed in the forum:
   used HarfBuzz's repacker, the same tables in other bytes (found when the
   new font was added - every existing file differed). The fallback finding
   of 3b, corrected by Codex and Fable from the code: on Windows any item
-  Uniscribe shapes with S_OK keeps its `.notdef` (Microsoft: the caller
-  must scan for `wgDefault`; `fskPlain` also comes from `E_OUTOFMEMORY` and
+  Uniscribe shapes with S_OK keeps its `.notdef` (the shaper did not scan
+  for `wgDefault`; `fskPlain` also comes from `E_OUTOFMEMORY` and
   failed retries, not only `USP_E_SCRIPT_NOT_IN_FONT`); with HarfBuzz the
   one run takes the first script other than Common/Inherited, so
   `<Arabic> Ab` is shaped as Arabic with the Latin as `.notdef`, and only

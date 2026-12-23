@@ -9,6 +9,9 @@ interface
 {$I mormot.defines.inc}
 
 uses
+  {$ifdef OSWINDOWS}
+  Windows,      // GetProcAddress, GetDeviceCaps: the DPI of a thread
+  {$endif OSWINDOWS}
   {$ifdef FPC}
   Interfaces,   // registers the widgetset (Win32 on Windows, GTK2/Cocoa on Unix)
   {$endif FPC}
@@ -21,6 +24,12 @@ uses
   mormot.core.unicode, // CountOccurrences
   mormot.core.test,
   pdf_inspect,       // InflatePdf
+  {$ifdef FPC}
+  printers,                  // Printer: nil, no OS backend is linked here
+  intfgraphics,              // TLazIntfImage: the pixels, fast on every widgetset
+  fpimage,                   // TFPColor
+  mormot.pdf.report.preview, // PrintReport
+  {$endif FPC}
   mormot.pdf.report; // re-exports what the ExportPdf* options take
 
 type
@@ -44,15 +53,34 @@ type
     procedure TestTaggedRepeatedHeaderAndTitle;
     procedure TestTableFooterRow;
     procedure TestTableGridColor;
+    /// a background left at 0 is a default fill, never black under the
+    // black cell text - header, body, a partly set footer, the legacy BeginTable
+    procedure TestTableUnsetBackground;
     procedure TestTableGroupsAcrossPages;
     procedure TestListItemBullet;
     procedure TestParagraphKeepsQuotes;
+    /// a zoomed rendering scales the font by its pixel height, not to a
+    // whole point size
+    procedure TestRenderZoomFont;
     procedure TestExportPdfAttachment;
+    /// title, author, subject, outline and attachment names beyond the ANSI
+    // code page reach /Info, the outline, the file spec and the XMP as written
+    procedure TestExportUnicodeMetadata;
     procedure TestTableFooterRowHeader;
     procedure TestExportPdfPageMode;
     procedure TestExportPdfFile;
     /// a row font of TTableLayout: its name, size and style, each inherited alone
     procedure TestTableRowFonts;
+    {$ifdef FPC}
+    /// PrintReport without an LCL printer backend raises EPdfReport
+    procedure TestPrintWithoutPrinter;
+    /// PrintReport calls Abort, not EndDoc, when a page raises
+    procedure TestPrintAbortsOnError;
+    /// PrintReport keeps the aspect of the page on a printer of another one
+    procedure TestPrintKeepsAspect;
+    {$endif FPC}
+    /// BeginTable with fewer alignments than columns: the rest left-aligned
+    procedure TestTableFewerAligns;
     /// the legacy table API tags its rows: Table > THead/TBody > TR > TH/TD
     procedure TestLegacyTableTagged;
     /// the legacy BeginTable saves the layout its EndTable restores
@@ -61,10 +89,16 @@ type
     procedure TestExportClosesOpenList;
     /// a table header row that does not fit moves to the next page
     procedure TestTableHeaderPageBreak;
+    /// the row stripes keep their phase across a page break
+    procedure TestTableBandingAcrossPageBreak;
     /// an outline destination uses the bottom margin of its own page
     procedure TestOutlinePerPageMargin;
+    /// the PDF export is the same whatever the DPI of the screen
+    procedure TestExportIndependentOfScreenDpi;
     /// a call out of order or with a wrong argument raises EPdfReport
     procedure TestMisuseRaises;
+    /// PDF/A and Tagged keep the base-14 replacement off, in any order
+    procedure TestPdfAEmbedsStandardFonts;
   private
     procedure RunMisuse(const Params: array of const);
   end;
@@ -523,7 +557,11 @@ begin
     CheckEqual(ExpectedLH,
       Report.Pages[2].Commands[1].Y - Report.Pages[2].Commands[0].Y,
       'line advance is FontSize x LineHeightFactor, not a widgetset height');
-    CheckEqual('Hello', Report.Pages[2].Commands[0].Text, 'first wrapped line');
+    { the wrapped line keeps its separator for the tagged text stream; the
+      width it was measured with excludes it }
+    CheckEqual('Hello ', Report.Pages[2].Commands[0].Text, 'first wrapped line');
+    CheckEqual(ExpectedW, Report.Pages[2].Commands[0].TextWidthMM,
+      'first wrapped line measured without its separator');
     CheckEqual('Hello', Report.Pages[2].Commands[1].Text, 'second wrapped line');
     Report.EndDoc;
   finally
@@ -644,6 +682,101 @@ begin
     'GridColor on the header, data and footer borders');
 end;
 
+procedure TReportTests.TestTableUnsetBackground;
+
+  { the cell fills the table records: Black counts those of colour 0, First
+    is the first fill (the header's) in mode 0 and the last one otherwise }
+  procedure Fills(Mode: integer; out Black: integer; out First: TColor);
+  var
+    Report: TGDIPages;
+    Layout: TTableLayout;
+    i: Integer;
+    Cmd: TDrawCommand;
+  begin
+    Black := 0;
+    First := -1;
+    Report := TGDIPages.Create(nil);
+    try
+      Report.NewPage;
+      FillChar(Layout, SizeOf(Layout), 0);
+      SetLength(Layout.ColumnWidths, 2);
+      SetLength(Layout.ColumnAligns, 2);
+      Layout.ColumnWidths[0] := 5000;
+      Layout.ColumnWidths[1] := 5000;
+      case Mode of
+        0:
+          begin // nothing but the columns
+            Report.BeginTable(Layout);
+            Report.DrawTableHeader(['Item', 'Value']);
+            Report.DrawTableRow(['Row', '10']);
+            Report.DrawTableFooter(['Total', '10']);
+            Report.EndTable;
+          end;
+        1:
+          begin // a styled table whose footer sets its font style only
+            Layout.HeaderBkColor := clSilver;
+            Layout.BodyBkColor := clWhite;
+            Layout.FooterFontStyle := [fsBold];
+            Report.BeginTable(Layout);
+            Report.DrawTableHeader(['Item', 'Value']);
+            Report.DrawTableRow(['Row', '10']);
+            Report.DrawTableFooter(['Total', '10']);
+            Report.EndTable;
+          end;
+      else
+        begin // the legacy overload, after a table of another layout
+          Layout.BodyBkColor := clYellow;
+          Report.BeginTable(Layout);
+          Report.DrawTableRow(['Row', '10']);
+          Report.EndTable;
+          Report.BeginTable([5000, 5000], []);
+          Report.DrawTableRow(['Row', '10']);
+          Report.EndTable;
+        end;
+      end;
+      Report.EndDoc;
+      for i := 0 to High(Report.Pages[0].Commands) do
+      begin
+        Cmd := Report.Pages[0].Commands[i];
+        if Cmd.Kind = dckFillRect then
+        begin
+          if First = -1 then
+            First := Cmd.Color;
+          if Cmd.Color = 0 then
+            inc(Black);
+        end;
+      end;
+      if Mode >= 1 then
+      begin
+        // the last fill: the footer's, or the legacy table's
+        for i := High(Report.Pages[0].Commands) downto 0 do
+          if Report.Pages[0].Commands[i].Kind = dckFillRect then
+          begin
+            First := Report.Pages[0].Commands[i].Color;
+            break;
+          end;
+      end;
+    finally
+      Report.Free;
+    end;
+  end;
+
+var
+  black: integer;
+  first: TColor;
+begin
+  Fills(0, black, first);
+  CheckEqual(black, 0, 'no black fill in an unstyled table');
+  CheckEqual(first, $E0E0E0, 'an unset header is light grey');
+  Fills(1, black, first);
+  CheckEqual(black, 0, 'a footer setting its style only is not black');
+  CheckEqual(first, clSilver, 'it takes the header background');
+  Fills(2, black, first);
+  CheckEqual(black, 0, 'no black fill in a legacy table');
+  CheckEqual(first, clWhite,
+    'the legacy table takes nothing of the table before');
+end;
+
 procedure TReportTests.TestTableGroupsAcrossPages;
 var
   Report: TGDIPages;
@@ -738,14 +871,47 @@ begin
     for i := 0 to High(Report.Pages[0].Commands) do
       if Report.Pages[0].Commands[i].Kind = dckDrawText then
       begin
-        if t <> '' then
-          t := t + ' ';
-        t := t + Report.Pages[0].Commands[i].Text;
+        t := t + Report.Pages[0].Commands[i].Text; // separators drawn
         inc(lines);
       end;
     Check(lines > 1, 'the quoted part wraps like any text');
     CheckEqual(t, QUOTED, 'quotes kept');
   finally
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestRenderZoomFont;
+var
+  Report: TGDIPages;
+  bmp: TBitmap;
+  base, dest, size, i: integer;
+begin
+  Report := TGDIPages.Create(nil);
+  bmp := TBitmap.Create;
+  try
+    Report.NewPage;
+    Report.DrawText('zoomed');
+    Report.EndDoc;
+    // a screen's resolution: at 72 dpi a pixel height is a whole point size
+    bmp.Canvas.Font.PixelsPerInch := 96;
+    size := 0;
+    for i := 0 to High(Report.Pages[0].Commands) do
+      if Report.Pages[0].Commands[i].Kind = dckDrawText then
+        size := Report.Pages[0].Commands[i].FontSize;
+    CheckEqual(size, 10, 'the text at 10 pt');
+    base := MMToPixels(Report.Pages[0].PageHeight + Report.Pages[0].MarginTop +
+      Report.Pages[0].MarginBottom, bmp.Canvas.Font.PixelsPerInch);
+    // 75% as the preview computes it: 10 pt is 7.5 pt, no whole size
+    dest := round(base * 0.75);
+    bmp.Width := (dest * 7) div 10;
+    bmp.Height := dest;
+    Report.RenderPageToCanvas(bmp.Canvas, 0, bmp.Width, dest);
+    CheckEqual(bmp.Canvas.Font.Height,
+      -round(size * (dest / base) * bmp.Canvas.Font.PixelsPerInch / 72),
+      'the pixel height of the zoomed size');
+  finally
+    bmp.Free;
     Report.Free;
   end;
 end;
@@ -805,6 +971,61 @@ begin
   finally
     MS.Free;
     Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestExportUnicodeMetadata;
+const
+  // U+0416, outside every ANSI code page of Delphi 7's Latin systems
+  ZH: RawUtf8 = {$ifdef HASCODEPAGE} #$0416 {$else} #$D0#$96 {$endif};
+var
+  Report: TGDIPages;
+  MS: TMemoryStream;
+  s: RawUtf8;
+  pdfa: boolean;
+begin
+  // both XMP writers: the PDF/A packet and the PDF/UA one without PDF/A
+  for pdfa := false to true do
+  begin
+    Report := TGDIPages.Create(nil);
+    MS := TMemoryStream.Create;
+    try
+      if pdfa then
+        Report.ExportPdfLevel := pdfa3U;
+      Report.ExportPdfTagged := true;
+      Report.UseOutlines := true;
+      Report.Title := ZH + '-Title';
+      Report.Author := ZH + '-Author';
+      Report.Subject := ZH + '-Subject';
+      Report.ExportPdfCreator := ZH + '-Creator';
+      Report.NewPage;
+      Report.DrawHeading(1, ZH + '-Head');
+      Report.EndDoc;
+      Report.AddExportPdfAttachment('<x/>', ZH + '.xml', ZH + '-Desc',
+        'text/xml', afrAlternative);
+      Check(Report.ExportPdfStream(MS), 'export');
+      FastSetString(s, MS.Memory, MS.Size);
+      s := InflatePdf(s);
+      // U+0416 and '-T', '-A', '-S', '-H', '.x', '-D' as UTF-16BE
+      Check(PosEx('/Title<FEFF0416002D0054', s) > 0, '/Info /Title');
+      Check(PosEx('/Author<FEFF0416002D0041', s) > 0, '/Info /Author');
+      Check(PosEx('/Subject<FEFF0416002D0053', s) > 0, '/Info /Subject');
+      Check(PosEx('/Creator<FEFF0416002D0043', s) > 0, '/Info /Creator');
+      Check(PosEx('/Title<FEFF0416002D0048', s) > 0, 'outline /Title');
+      Check(PosEx('/F<FEFF0416002E0078', s) > 0, 'file spec /F');
+      Check(PosEx('/UF<FEFF0416002E0078', s) > 0, 'file spec /UF');
+      Check(PosEx('/Desc<FEFF0416002D0044', s) > 0, 'file spec /Desc');
+      Check(PosEx('>' + ZH + '-Title</rdf:li>', s) > 0, 'dc:title in the XMP');
+      Check(PosEx('>' + ZH + '-Author</rdf:li>', s) > 0, 'dc:creator in the XMP');
+      Check(PosEx('>' + ZH + '-Creator</xmp:CreatorTool>', s) > 0,
+        'xmp:CreatorTool');
+      if pdfa then // the PDF/A packet alone carries the subject
+        Check(PosEx('>' + ZH + '-Subject</rdf:li>', s) > 0,
+          'dc:description in the XMP');
+    finally
+      MS.Free;
+      Report.Free;
+    end;
   end;
 end;
 
@@ -1081,7 +1302,7 @@ begin
   MS := nil;
   Report := TGDIPages.Create(nil);
   try
-    if not (Params[0].VInteger in [0, 13, 15]) then
+    if not (Params[0].VInteger in [0, 13, 15, 19, 22, 23]) then
       Report.NewPage;
     case Params[0].VInteger of
       0:
@@ -1133,9 +1354,71 @@ begin
       15:
         Report.ExportPDF(WorkDir + 'report_misuse.pdf', false, false,
           'Title', 'Company');
+      16:
+        Report.ExportPdfLevel := pdfa3B; // the page was measured with base-14
+      17:
+        Report.ExportPdfStandardFonts := false; // the same
+      18, 19: // a title of spaces only: no bookmark text, no H element
+        Report.DrawHeading(1, '  ');
+      20: // at the page bottom: the automatic page break must not reopen it
+        begin
+          Report.AddVerticalSpace(Report.PageHeight);
+          Report.EndDoc;
+          Report.DrawText('x');
+        end;
+      21:
+        begin
+          Report.EndDoc;
+          Report.NewPage;
+        end;
+      22: // the engine raised its own error about an open struct element
+        begin
+          Report.ExportPdfTagged := true;
+          Report.Title := 'Open table'; // only the table is missing
+          Report.NewPage;
+          Report.BeginTable(Layout);
+          Report.DrawTableRow(['cell']);
+          MS := TMemoryStream.Create;
+          Report.ExportPdfStream(MS, {aRaiseException=}true);
+        end;
+      23: // PDF/UA 7.1: no Title and no H1 would leave dc:title empty
+        begin
+          Report.ExportPdfTagged := true;
+          Report.NewPage;
+          Report.DrawText('no title');
+          MS := TMemoryStream.Create;
+          Report.ExportPdfStream(MS, {aRaiseException=}true);
+        end;
     end;
   finally
     MS.Free;
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestPdfAEmbedsStandardFonts;
+var
+  Report: TGDIPages;
+begin
+  // PDF/A forbids the unembedded base-14 faces (ISO 19005-3 6.2.11.4.1), as
+  // PDF/UA does: the level sets the TrueType mode, as ExportPdfTagged does
+  Report := TGDIPages.Create(nil);
+  try
+    Check(Report.ExportPdfStandardFonts, 'the default replaces the fonts');
+    Report.ExportPdfLevel := pdfa3B;
+    Check(not Report.ExportPdfStandardFonts, 'PDF/A drops the replacement');
+    Check(Report.ExportPdfEmbeddedTTF, 'PDF/A embeds');
+    Report.ExportPdfStandardFonts := true;
+    Check(not Report.ExportPdfStandardFonts, 'and keeps it off when set later');
+  finally
+    Report.Free;
+  end;
+  Report := TGDIPages.Create(nil);
+  try
+    Report.ExportPdfTagged := true;
+    Report.ExportPdfStandardFonts := true;
+    Check(not Report.ExportPdfStandardFonts, 'Tagged keeps it off when set later');
+  finally
     Report.Free;
   end;
 end;
@@ -1229,6 +1512,317 @@ begin
     'a 20 pt body row is higher than an 11 pt one');
 end;
 
+{$ifdef FPC}
+procedure TReportTests.TestPrintWithoutPrinter;
+var
+  Report: TGDIPages;
+  raised: boolean;
+begin
+  // the test runner links no osprinters: the LCL's Printer stays nil
+  if Printer <> nil then
+  begin
+    Check(true, 'SKIP: a printer backend is linked');
+    exit;
+  end;
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.DrawText(0, Report.CurrentY, 'Page');
+    Report.EndDoc;
+    raised := false;
+    try
+      PrintReport(Report);
+    except
+      on EPdfReport do
+        raised := true;
+    end;
+    Check(raised, 'EPdfReport, no access violation');
+    raised := false;
+    try
+      PrintReport(Report, 5, 6); // no page to print: raises all the same
+    except
+      on EPdfReport do
+        raised := true;
+    end;
+    Check(raised, 'EPdfReport for a range beyond the last page');
+  finally
+    Report.Free;
+  end;
+end;
+
+type
+  // counts how the jobs end
+  TEndDocPrinter = class(TPrinter)
+  protected
+    procedure DoEndDoc(aAborted: boolean); override;
+  public
+    EndDocs, Aborted: integer;
+  end;
+
+procedure TEndDocPrinter.DoEndDoc(aAborted: boolean);
+begin
+  inc(EndDocs);
+  if aAborted then
+    inc(Aborted);
+end;
+
+procedure TReportTests.TestPrintAbortsOnError;
+var
+  Report: TGDIPages;
+  fake: TEndDocPrinter;
+  raised: boolean;
+begin
+  if Printer <> nil then
+  begin
+    Check(true, 'SKIP: a printer backend is linked');
+    exit;
+  end;
+  Report := TGDIPages.Create(nil);
+  fake := TEndDocPrinter.Create;
+  try
+    Report.NewPage;
+    Report.DrawText(0, Report.CurrentY, 'Page');
+    Report.EndDoc;
+    fake.RawMode := true; // its Canvas raises EPrinter: a page that fails
+    Printer := fake;
+    raised := false;
+    try
+      PrintReport(Report);
+    except
+      on EPrinter do
+        raised := true;
+    end;
+    Check(raised, 'the error of the page reaches the caller');
+    CheckEqual(fake.EndDocs, 1, 'the job ended once');
+    CheckEqual(fake.Aborted, 1, 'ended as aborted');
+  finally
+    Printer := nil;
+    fake.Free;
+    Report.Free;
+  end;
+end;
+
+var
+  // what TBitmapPrinterCanvas draws on
+  PrintBitmap: TBitmap;
+
+type
+  // a printer canvas on the handle of PrintBitmap
+  TBitmapPrinterCanvas = class(TPrinterCanvas)
+  protected
+    procedure CreateHandle; override;
+  end;
+
+  // one printer, the size of PrintBitmap, at XDpi x YDpi
+  TSquarePrinter = class(TPrinter)
+  protected
+    procedure DoEnumPrinters(Lst: TStrings); override;
+    function DoSetPrinter(aName: string): integer; override;
+    function GetXDPI: integer; override;
+    function GetYDPI: integer; override;
+  public
+    XDpi, YDpi: integer;
+  end;
+
+procedure TBitmapPrinterCanvas.CreateHandle;
+begin
+  Handle := PrintBitmap.Canvas.Handle;
+end;
+
+procedure TSquarePrinter.DoEnumPrinters(Lst: TStrings);
+begin
+  Lst.Add('Square');
+end;
+
+function TSquarePrinter.DoSetPrinter(aName: string): integer;
+begin
+  result := Printers.IndexOf(aName);
+end;
+
+function TSquarePrinter.GetXDPI: integer;
+begin
+  result := XDpi;
+end;
+
+function TSquarePrinter.GetYDPI: integer;
+begin
+  result := YDpi;
+end;
+
+// a 20 mm square at 10,10 mm of an A4 page, printed on W x H pixels at
+// XDpi x YDpi: the box of the dark pixels, and the page
+function PrintedSquare(XDpi, YDpi, W, H: integer; out Page: TPageData): TRect;
+var
+  Report: TGDIPages;
+  fake: TSquarePrinter;
+  paper: TPaperRect;
+  img: TLazIntfImage;
+  x, y: integer;
+  c: TFPColor;
+begin
+  result.Left := MaxInt;
+  result.Top := MaxInt;
+  result.Right := -1;
+  result.Bottom := -1;
+  Report := nil;
+  fake := nil;
+  PrintBitmap := nil;
+  try
+    Report := TGDIPages.Create(nil);
+    PrintBitmap := TBitmap.Create;
+    fake := TSquarePrinter.Create;
+    PrintBitmap.SetSize(W, H);
+    PrintBitmap.Canvas.Brush.Color := clWhite;
+    PrintBitmap.Canvas.FillRect(0, 0, W, H);
+    fake.XDpi := XDpi;
+    fake.YDpi := YDpi;
+    fake.CanvasClass := TBitmapPrinterCanvas;
+    FillChar(paper, SizeOf(paper), 0);
+    paper.PhysicalRect.Right := W;
+    paper.PhysicalRect.Bottom := H;
+    paper.WorkRect := paper.PhysicalRect;
+    fake.PaperSize.PaperRect := paper;
+    Printer := fake;
+    Report.NewPage;
+    Report.DrawFilledRect(1000, 1000, 3000, 3000, clBlack);
+    Report.EndDoc;
+    PrintReport(Report);
+    Page := Report.Pages[0];
+    img := TLazIntfImage.Create(PrintBitmap.RawImage, {DataOwner=}false);
+    try
+      for y := 0 to H - 1 do
+        for x := 0 to W - 1 do
+        begin
+          // dark only: an antialiased edge is no part of the square
+          c := img.Colors[x, y];
+          if (c.red shr 8) + (c.green shr 8) + (c.blue shr 8) < 3 * $80 then
+          begin
+            if x < result.Left then
+              result.Left := x;
+            if y < result.Top then
+              result.Top := y;
+            if x > result.Right then
+              result.Right := x;
+            if y > result.Bottom then
+              result.Bottom := y;
+          end;
+        end;
+    finally
+      img.Free;
+    end;
+  finally
+    Printer := nil;
+    fake.Free;
+    PrintBitmap.Free;
+    PrintBitmap := nil;
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestPrintKeepsAspect;
+var
+  box: TRect;
+  page: TPageData;
+  mm: double;
+begin
+  if Printer <> nil then
+  begin
+    Check(true, 'SKIP: a printer backend is linked');
+    exit;
+  end;
+  // A4 in 400 pixels of height: the 297 mm of the page give the scale
+  box := PrintedSquare(96, 96, 400, 400, page);
+  mm := 400 / ((page.PageHeight + page.MarginTop + page.MarginBottom) / 100);
+  Check(Abs(box.Right - box.Left + 1 - 20 * mm) <= 1.5, 'its width');
+  Check(Abs(box.Bottom - box.Top + 1 - 20 * mm) <= 1.5, 'its height');
+  // from the top left: the margins and 10 mm
+  Check((Abs(box.Left - (10 + page.MarginLeft / 100) * mm) <= 1.5) and
+        (Abs(box.Top - (10 + page.MarginTop / 100) * mm) <= 1.5), 'its position');
+  // twice the pixels per inch across: twice as wide in pixels, square on paper
+  box := PrintedSquare(192, 96, 800, 400, page);
+  Check(Abs(box.Right - box.Left + 1 - 40 * mm) <= 2, 'its width at 192 x 96 dpi');
+  Check(Abs(box.Bottom - box.Top + 1 - 20 * mm) <= 1.5, 'its height at 192 x 96 dpi');
+end;
+{$endif FPC}
+
+// the text command of a table cell, for its alignment and position
+function FindCell(Report: TGDIPages; const Text: RawUtf8;
+  out Cmd: TDrawCommand): boolean;
+var
+  i: PtrInt;
+begin
+  result := true;
+  for i := 0 to high(Report.Pages[0].Commands) do
+  begin
+    Cmd := Report.Pages[0].Commands[i];
+    if (Cmd.Kind = dckDrawText) and
+       (Cmd.Text = Text) then
+      exit;
+  end;
+  result := false;
+end;
+
+procedure TReportTests.TestTableFewerAligns;
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+  ref, refa, cmd: TDrawCommand;
+  n: integer;
+begin
+  // the reference: both columns given as left-aligned
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    Report.BeginTable([5000, 5000], [tcaLeft, tcaLeft]);
+    Report.AddTableRow(['a', 'b']);
+    Report.EndTable;
+    Report.EndDoc;
+    if CheckFailed(FindCell(Report, 'b', ref), 'the reference cell') or
+       CheckFailed(FindCell(Report, 'a', refa), 'the first reference cell') then
+      exit;
+  finally
+    Report.Free;
+  end;
+  // no alignment, one of two, and a TTableLayout without ColumnAligns
+  for n := 0 to 2 do
+  begin
+    Report := TGDIPages.Create(nil);
+    try
+      Report.NewPage;
+      case n of
+        0:
+          Report.BeginTable([5000, 5000], []);
+        1:
+          Report.BeginTable([5000, 5000], [tcaRight]);
+      else
+        begin
+          FillChar(Layout, SizeOf(Layout), 0); // no managed field set yet
+          SetLength(Layout.ColumnWidths, 2);
+          Layout.ColumnWidths[0] := 5000;
+          Layout.ColumnWidths[1] := 5000;
+          Report.BeginTable(Layout);
+        end;
+      end;
+      if n < 2 then
+        Report.AddTableRow(['a', 'b'])
+      else
+        Report.DrawTableRow(['a', 'b']);
+      Report.EndTable;
+      Report.EndDoc;
+      if not CheckFailed(FindCell(Report, 'b', cmd), 'the second cell') then
+        CheckEqual(cmd.X, ref.X, 'where a left-aligned cell starts');
+      if (n = 1) and
+         not CheckFailed(FindCell(Report, 'a', cmd), 'the first cell') then
+        // a right cell is placed by its X and recorded left-aligned; a
+        // centred one would keep Align 2
+        Check((cmd.X > refa.X) and
+              (cmd.Align = 0), 'the alignment given: right');
+    finally
+      Report.Free;
+    end;
+  end;
+end;
+
 procedure TReportTests.TestLegacyTableTagged;
 var
   Report: TGDIPages;
@@ -1240,6 +1834,7 @@ begin
   MS := TMemoryStream.Create;
   try
     Report.ExportPdfTagged := true;
+    Report.Title := 'Legacy table';
     Report.NewPage;
     Report.BeginTable([5000, 5000], [tcaLeft, tcaRight]);
     Report.AddTableRow(['Item', 'Value'], true);
@@ -1299,6 +1894,7 @@ begin
   MS := TMemoryStream.Create;
   try
     Report.ExportPdfTagged := true;
+    Report.Title := 'Open list';
     Report.NewPage;
     Report.DrawListItem(800, Report.CurrentY, 'Item');
     // no EndDoc: the list is still open
@@ -1312,14 +1908,20 @@ end;
 
 procedure TReportTests.TestMisuseRaises;
 const
-  MISUSE: array[0..15] of RawUtf8 = (
+  MISUSE: array[0..23] of RawUtf8 = (
     'drawing before NewPage', 'drawing after EndDoc', 'heading level 0',
     'heading level 7', 'empty heading', 'EndTable without BeginTable',
     'DrawTableHeader without BeginTable', 'DrawTableRow without BeginTable',
     'DrawTableFooter without BeginTable', 'AddTableRow without BeginTable',
     'BeginTable(Layout) twice', 'BeginTable(widths) twice',
     'ExportPdfTagged after the first page', 'ExportPdfStream without a page',
-    'ExportPDF with Protect', 'ExportPDF without a page');
+    'ExportPDF with Protect', 'ExportPDF without a page',
+    'ExportPdfLevel after the first page',
+    'ExportPdfStandardFonts changed after the first page',
+    'blank heading', 'blank heading before NewPage',
+    'drawing after EndDoc at the page bottom', 'NewPage after EndDoc',
+    'tagged export with a table left open',
+    'tagged export without a title');
 var
   i: integer;
 begin
@@ -1367,6 +1969,58 @@ begin
     Report.EndDoc;
     CheckEqual(PageOfText(Report, 'HEAD'), 1, 'the header on the next page');
     CheckEqual(PageOfText(Report, 'ROW'), 1, 'its row below it');
+  finally
+    Report.Free;
+  end;
+end;
+
+procedure TReportTests.TestTableBandingAcrossPageBreak;
+var
+  Report: TGDIPages;
+  Layout: TTableLayout;
+  p, i, LastTR: integer;
+  Fills: array[0..1] of TIntegerDynArray;
+  Cmd: TDrawCommand;
+begin
+  { the header repeated on a continuation page is no body row: the stripes
+    go on alternating across the break }
+  Report := TGDIPages.Create(nil);
+  try
+    Report.NewPage;
+    FillChar(Layout, SizeOf(Layout), 0);
+    SetLength(Layout.ColumnWidths, 1);
+    SetLength(Layout.ColumnAligns, 1);
+    Layout.ColumnWidths[0] := 17000;
+    Layout.AlternateRowColor := $F5F5F5;
+    Layout.BodyBkColor := clWhite;
+    Report.BeginTable(Layout);
+    Report.DrawTableHeader(['HEAD']);
+    while Report.PageCount < 2 do
+      Report.DrawTableRow(['ROW']);
+    Report.EndTable;
+    Report.EndDoc;
+    CheckEqual(Report.PageCount, 2, 'the table crosses one page break');
+    for p := 0 to 1 do
+    begin
+      Fills[p] := nil;
+      LastTR := -1;
+      for i := 0 to high(Report.Pages[p].Commands) do
+      begin
+        Cmd := Report.Pages[p].Commands[i];
+        if Cmd.Kind = dckBeginTR then
+          LastTR := Cmd.Color
+        else if (Cmd.Kind = dckFillRect) and (LastTR = 0) then
+        begin
+          SetLength(Fills[p], length(Fills[p]) + 1);
+          Fills[p][high(Fills[p])] := Cmd.Color;
+          LastTR := -1; // one fill per row
+        end;
+      end;
+    end;
+    Check((Fills[0] <> nil) and (Fills[1] <> nil), 'body rows on both pages');
+    if (Fills[0] <> nil) and (Fills[1] <> nil) then
+      Check(Fills[0][high(Fills[0])] <> Fills[1][0],
+        'the first row of page 2 differs from the last of page 1');
   finally
     Report.Free;
   end;
@@ -1427,6 +2081,79 @@ begin
         (PosEx(' ', same, sp + 1) > sp + 1), 'two destinations written');
   CheckEqual(copy(changed, 1, cp - 1), copy(same, 1, sp - 1),
     'the first heading keeps its destination');
+end;
+
+{ a heading, text and a rule, exported: normalized, and the DPI the screen had
+  while it was laid out and exported - in a thread of DPI awareness Context
+  (-1 unaware: 96, -2 system aware: the real one) }
+function DpiReportPdf(Context: PtrInt; out Dpi: integer): RawUtf8;
+{$ifdef OSWINDOWS}
+type
+  TSetThreadDpiAwarenessContext = function(Context: PtrInt): PtrInt; stdcall;
+var
+  setctx: TSetThreadDpiAwarenessContext;
+  dc: HDC;
+{$endif OSWINDOWS}
+var
+  old: PtrInt;
+  Report: TGDIPages;
+  MS: TMemoryStream;
+  s: RawByteString;
+  err: RawUtf8;
+begin
+  old := 0;
+  {$ifdef OSWINDOWS}
+  @setctx := nil;
+  @setctx := GetProcAddress(GetModuleHandle('user32.dll'),
+    'SetThreadDpiAwarenessContext');
+  if Assigned(setctx) then
+    old := setctx(Context);
+  {$endif OSWINDOWS}
+  try
+    {$ifdef OSWINDOWS}
+    dc := CreateCompatibleDC(0);
+    Dpi := GetDeviceCaps(dc, LOGPIXELSY);
+    DeleteDC(dc);
+    {$else}
+    Dpi := 96;
+    {$endif OSWINDOWS}
+    Report := TGDIPages.Create(nil);
+    MS := TMemoryStream.Create;
+    try
+      Report.NewPage;
+      Report.DrawHeading(1, 'Heading');
+      Report.DrawText('Some text under it');
+      Report.DrawLine(2000, 6000, 12000, 6000, 1, clBlack);
+      Report.EndDoc;
+      Report.ExportPdfStream(MS);
+      SetString(s, PAnsiChar(MS.Memory), MS.Size);
+    finally
+      MS.Free;
+      Report.Free;
+    end;
+  finally
+    {$ifdef OSWINDOWS}
+    if old <> 0 then
+      setctx(old);
+    {$endif OSWINDOWS}
+  end;
+  result := NormalizePdf(s, err);
+end;
+
+procedure TReportTests.TestExportIndependentOfScreenDpi;
+var
+  ref, aware: RawUtf8;
+  refdpi, dpi: integer;
+begin
+  { the export took the screen DPI for its canvas: the text baseline (the
+    font size added in pixels) and the pen widths moved with it }
+  ref := DpiReportPdf(-1, refdpi);
+  aware := DpiReportPdf(-2, dpi);
+  if (refdpi <> 96) or
+     (dpi = 96) then
+    Check(true, 'SKIP: the screen has 96 dpi, or no DPI-aware thread')
+  else
+    Check(aware = ref, 'the same PDF at the screen DPI as at 96');
 end;
 
 end.

@@ -131,7 +131,8 @@ packages `mormot2` and `LCL`, and the runner uses `Interfaces` and
 
 **mORMot2:** `actions/checkout` of the commit pinned in the refactoring
 baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a
-commit of the `pdf-font-layer` branch of `landrix/mORMot2` - its
+commit of the `pdf-font-layer` branch of `landrix/mORMot2` or of a branch
+on top of it (now `pdf-review-round1`) - its
 packages registered with `lazbuild --add-package-link`, plus the static
 libraries from `mormot2static.tgz`.
 
@@ -143,12 +144,11 @@ check means the pin is stale. `no_hbsubset.sh` needs
 `kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu.
 
 **Validators, pinned:** veraPDF as the veraPDF project's own Docker image
-(`verapdf/cli:v1.30.2`) — a `docker run`, not an action; its exit codes are
-not documented, so the step counts `isCompliant="true"` in the XML report.
-Mustang CLI from Maven Central, checked by SHA-256; it exits non-zero
-unless the file is completely valid (`Main.java`, `performValidate`). The
-exit code alone would pass a file read as BASIC or MINIMUM, so the step also
-requires the profile `urn:cen.eu:en16931:2017` in the report and every
+(`verapdf/cli:v1.30.2`) — a `docker run`, not an action; the step does
+not rely on its exit code: it counts `isCompliant="true"` in the XML report.
+Mustang CLI from Maven Central, checked by SHA-256; the step does not rely
+on its exit code alone: it fails on a non-zero one, and requires the
+profile `urn:cen.eu:en16931:2017` in the report and every
 `<summary status=…>` in it valid. Mustang validates whatever is embedded,
 not that it is our file: a separate step extracts the attachment with
 `qpdf --show-attachment=factur-x.xml` and compares it with
@@ -159,8 +159,8 @@ updating version and checksum in the workflow's `env`.
 `lazbuild` finds the LCL without `--lazarusdir`; `test_runner` 330/330
 (Debian machine: 318); `no_hbsubset.sh` masks the library, 304/304 with the
 subset suite at 7 of 19 assertions — the fallback holds; veraPDF `ua1` 7 of
-7, `3u` 1 of 1; Mustang valid, with the one warning and two notices
-`examples/zugferd_demo/THIRD_PARTY.md` names. Whether `xvfb-run` is needed
+7, `3u` 1 of 1; Mustang valid (for the invoice of that time, since
+replaced by the project's own sample). Whether `xvfb-run` is needed
 was not tried; it stays.
 
 **Still to check:**

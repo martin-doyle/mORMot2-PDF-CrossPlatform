@@ -4,7 +4,7 @@ Source: `src/pdf/mormot.pdf.report.pas`, preview and printing in `src/pdf/mormot
 
 `TGDIPages` is a high-level layout engine for multi-page documents. All drawing commands are recorded as a `TDrawCommand` array; actual rendering to canvas or PDF only happens when `RenderPageToCanvas()` is called.
 
-**Strings:** all text, font and format names are `RawUtf8` — parameters, records, `TDrawCommand`, the format registry; file names are `TFileName`. Conversion happens only at the boundaries: `Utf8ToString` for LCL fonts, captions, the preview's `TextOut` and layer 1's `string` API (`Info.*`, `CreateOutline`, `GetPdfFonts`); the PDF bridge gets `TextOutUtf8`. Words are split with `CsvToRawUtf8DynArray` at spaces only, so a `"` in the text stays text — `TStringList.DelimitedText` would take it as a quote and drop it.
+**Strings:** all text, font and format names are `RawUtf8` — parameters, records, `TDrawCommand`, the format registry; file names are `TFileName`. Conversion happens only at the boundaries: `Utf8ToString` for LCL fonts, captions, the preview's `TextOut` and layer 1's `string` API (`GetPdfFonts`); the PDF bridge gets `TextOutUtf8`, the export writes `/Info` through `Info.Data.AddItemTextUtf8` and calls `CreateOutlineUtf8` and `CreateFileAttachmentFromUtf8` - a `string` would narrow to ANSI on Delphi 7. Words are split with `CsvToRawUtf8DynArray` at spaces only, so a `"` in the text stays text — `TStringList.DelimitedText` would take it as a quote and drop it.
 
 ---
 
@@ -84,7 +84,7 @@ keeps the size and margins it was created with (`TPageData`).
 |---|---|
 | `NewPage` | Begin a new page - always, there is no check for content; `CurrentX`/`CurrentY` back to 0 |
 | `ForceNewPage` | the same as `NewPage` (it sets Y to the top again) |
-| `EndDoc` | Finalise document: closes an open list, then any further drawing raises; call it before export |
+| `EndDoc` | Finalise document: closes an open list, then any further drawing raises - `NewPage` too, also an automatic page break; call it before export |
 | `CurrentY` | Current Y position (read-only) |
 | `CurrentX` | Current X position (read/write) |
 | `PageWidth` | Content width (read-only) |
@@ -180,7 +180,7 @@ Report.DrawLink(X, Y, 'Link text', 'http://...');
 ```
 
 - `DrawHeading` raises `EPdfReport` for a level outside 1..6 or an empty
-  title. It starts a new page when the heading line does not fit, records
+  title, spaces only included. It starts a new page when the heading line does not fit, records
   the heading for the outline, wraps the title and advances by a third of
   the font size.
 - `DrawListItem` draws at the Y passed and then advances `CurrentY` by one
@@ -290,8 +290,12 @@ begin
   result.HeaderBkColor     := $E0E0E0;
   result.BodyBkColor       := $FFFFFF;
   result.AlternateRowColor := $F5F5F5;   // 0 = no alternation
+  { body rows at an odd index take it, counted from the table's first row
+    (the header, if any, is row 0); a header repeated after a page break
+    is not counted }
   { leaving all four Footer* fields at '' / 0 / [] / 0 makes the row drawn by
-    DrawTableFooter look exactly like the header row }
+    DrawTableFooter look exactly like the header row; a background of 0 is
+    never black: header $E0E0E0, body clWhite, footer the header's }
   result.GridColor := clSilver;          // cell borders; 0 = clBlack
   result.FooterRowHeader := false;       // true: first footer cell is a row header (TH /Scope /Row)
 end;
@@ -345,8 +349,8 @@ the header repeated, so the footer is never orphaned on a page of its own.
 - `CELL_PADDING = 200` (2 mm). Row/cell height = `LineHeightMM + CELL_PADDING`.
 - `LineHeightMM` is `FontSize * LineHeightFactor` converted to 1/100 mm — no canvas involved, identical on every platform.
 - Column loop in every row method: `for i := 0 to Min(High(Cells), High(fTableColWidths))` — extra cells are dropped, missing ones leave their columns empty.
-- `fTableColWidths`/`fTableColAligns` are populated from `Length(Layout.ColumnWidths)` / `Length(Layout.ColumnAligns)`: an empty `ColumnWidths` draws no cell at all.
-- `AddCommand` raises `EPdfReport` ("call NewPage before drawing") if `fCurrCmds = nil` — i.e. if `NewPage` was not called before any draw method, or after `EndDoc`.
+- `fTableColWidths`/`fTableColAligns` are populated from `Length(Layout.ColumnWidths)` / `Length(Layout.ColumnAligns)`: an empty `ColumnWidths` draws no cell at all. `DefaultColAligns` then gives every column an alignment, `tcaLeft` for the missing ones, in both `BeginTable` overloads: the cell code indexes `fTableColAligns` by column (`TestTableFewerAligns`).
+- `AddCommand` raises `EPdfReport` ("call NewPage before drawing") if `fCurrCmds = nil` — i.e. if `NewPage` was not called before any draw method, or after `EndDoc`. `NewPage` raises after `EndDoc` (`fDocEnded`), so a draw call at the page bottom cannot reopen the report through its automatic page break.
 
 ### Legacy API — ColWidths / ColAligns Arrays
 
@@ -371,7 +375,7 @@ Report.EndTable;
 - this `BeginTable` saves the layout and `EndTable` restores it, as with
   `BeginTable(Layout)`
 
-**Automatic page break:** When a data row no longer fits, it moves to the next page and the column headers are automatically repeated at the top. A header row that does not fit moves the table to the next page first, and a footer row breaks the same way. Header content is saved internally when `DrawTableHeader` is called; `EndTable` clears the saved headers. The repetition is recorded as `dckBeginTR` with `Color = 2`; a tagged export renders it inside `BeginArtifact`/`EndArtifact` with no struct elements, so the struct tree holds the header once. Running page header/footer text is an artifact too. A tagged export with an empty `Title` takes the first H1 as the document title. A single row taller than the page is not split (R-10).
+**Automatic page break:** When a data row no longer fits, it moves to the next page and the column headers are automatically repeated at the top. A header row that does not fit moves the table to the next page first, and a footer row breaks the same way. Header content is saved internally when `DrawTableHeader` is called; `EndTable` clears the saved headers. The repetition is recorded as `dckBeginTR` with `Color = 2`; a tagged export renders it inside `BeginArtifact`/`EndArtifact` with no struct elements, so the struct tree holds the header once. Running page header/footer text is an artifact too. A tagged export with an empty `Title` takes the first H1 as the document title; without one it is refused (`EPdfReport` with `aRaiseException`, false otherwise). A single row taller than the page is not split (R-10).
 
 ---
 
@@ -400,7 +404,9 @@ only the public API (`PageCount`, `Pages[]`, margins, `Title`,
 ShowReportPreview(Report);
 
 // Print on the LCL's current printer (Printers.Printer, its settings; range
-// clipped, 0-based, defaults print all pages; no dialog):
+// clipped, 0-based, defaults print all pages; no dialog). The program links
+// the unit osprinters (package Printer4Lazarus), as both GUI demos do:
+// without it Printer is nil and PrintReport raises EPdfReport
 PrintReport(Report);
 PrintReport(Report, 0, 2);
 
@@ -434,14 +440,20 @@ Report.ExportPdfPageMode := pmUseAttachments; // opens the attachments panel;
 `ExportPdfTagged := True` also sets `ExportPdfEmbeddedTTF` true and
 `ExportPdfStandardFonts` false: PDF/UA forbids the unembedded base-14
 faces, and the flags decide the measurement, hence the error after the
-first page.
+first page. `ExportPdfLevel` other than `pdfaNone` does the same, for PDF/A
+(ISO 19005-3 6.2.11.4.1): it raises after the first page only where the
+flags would change, and `ExportPdfStandardFonts := True` stays false under
+either; a change of `ExportPdfStandardFonts` itself after the first page
+raises too.
 
 **Errors:** the unit raises `EPdfReport = class(ESynException)` - the
 trunk's `mormot.ui.report` has `EReport` for the same; a name of its own,
 because both units exist until the 2.5 merge. Misuse raises it: drawing
 before `NewPage` or after `EndDoc`, `DrawHeading` with a level outside
 1..6 or an empty title, a table call without `BeginTable`, `BeginTable`
-twice, `ExportPdfTagged` after the first page (`TestMisuseRaises`, one
+twice, `ExportPdfTagged` after the first page, a tagged export with a
+table left open or with neither a `Title` nor a level 1 heading - PDF/UA
+7.1 needs `dc:title` (`TestMisuseRaises`, one
 `CheckRaised` each, exact class). Errors of the engine and of the file
 pass through with their own class.
 
@@ -459,7 +471,7 @@ protection asked for must not silently give an open file (the trunk's
 `ExportPdfEncryption*` properties are open work, see ROADMAP;
 `TPdfDocumentVcl.Create` already takes a `TPdfEncryption`, PDF/A refuses
 one, PDF/UA needs `/P` bit 10 - `Tagged` raises without
-`epContentExtraction`, which RC4-40 always sets); otherwise the export's own
+`epContentExtraction`, with RC4-40 without `epContentCopy`); otherwise the export's own
 exception or that of writing the file (`EPdfInvalidOperation`,
 `EFCreateError`, ...). `ATitle` replaces `Title`, `ACompany` becomes
 `ExportPdfSubject`. The PDF is built in a `TMemoryStream` and the file is
@@ -470,7 +482,7 @@ written in place, not as a temporary file renamed over the target:
 read-only file, and a rename on Windows does not overwrite.
 
 `ExportPdfStream` owns its `TPdfDocumentVcl`, so these are the only way to
-reach `CreateFileAttachmentFrom` and `PdfAMetadaExtension`. The extension is
+reach `CreateFileAttachmentFromUtf8` and `PdfAMetadaExtension`. The extension is
 assigned **before** `SaveToStreamDirectBegin` — PDF/A writes its XMP packet
 there; the attachments are created after the outlines, before
 `SaveToStreamDirectEnd`, which works in the direct streaming mode
@@ -520,12 +532,15 @@ Coordinates scale by `DestWidth`/`DestHeight` over the full page size
 
 **Font scaling (zoom):** `RenderPageToCanvas` computes `FontScale = DestHeight / BaseHeight`
 where `BaseHeight = MMToPixels(totalPageHeight, SourceDPI or ACanvas.Font.PixelsPerInch)`.
-All text commands apply `Font.Size := Round(storedSize * FontScale)`. The preview
+All text commands set the font through `SetFontSize`: `Font.Height := -Round(storedSize * FontScale * Font.PixelsPerInch / 72)` without `SourceDPI` (preview, printing) - a whole point size would not scale the text with the positions (75% of 10 pt is 7.5 pt) - and `Font.Size := Round(storedSize * FontScale)` with it (PDF export). The preview
 passes `DestHeight = fH * fZoom` with `fH` the page height at 96 dpi and no
 `SourceDPI`, so on a 96 dpi canvas `FontScale = fZoom` — fonts scale
 proportionally with zoom. For PDF export (`SourceDPI = PDF.ScreenLogPixels`),
-`FontScale = 1.0` always. `PrintReport` renders each page into
-`Printer.PageWidth` × `Printer.PageHeight`.
+`FontScale = 1.0` always. `PrintReport` renders each page with one scale
+for both axes, in inches (`Printer.XDPI`, `YDPI`) - the largest that fits
+`Printer.PageWidth` × `Printer.PageHeight`, from the top left - since
+`FontScale` follows the height alone; a `DestWidth`/`DestHeight` of
+another aspect distorts the page.
 
 **Through the PDF bridge.** Delphi 7's `TCanvas` drawing methods are
 static, so a call through the `TCanvas` parameter would bypass the bridge.
@@ -540,8 +555,8 @@ already, and through the `TCanvas` reference the call reached the LCL
 widgetset with a DC that has no drawable (GTK2: `Gdk-CRITICAL` per page).
 
 `dckFillRect` is drawn as `Rectangle()` with `Pen.Style := psClear`, never
-`FillRect()`: `FillRect` does not trigger brush synchronisation in
-`TPdfVclCanvas`.
+`FillRect()`: the bridge's `FillRect` is reintroduced, so through the
+`TCanvas` reference it reaches the LCL/VCL, not the PDF.
 
 ---
 
@@ -634,6 +649,10 @@ items and the coordinate overloads keep `BlockId = 0` (standalone). A block
 interrupted by a page break is reopened on the next page via
 `TPdfDocumentVcl.ResumeStructContent`, so it stays one element with one MCID
 per page. Any command other than `dckDrawText` closes the open block.
+Every line but the last keeps the space it was broken at (`EmitTextCmd`'s
+`Separator`: in `Text`, not in `TextWidthMM`), because the region's text
+stream must hold the word separators (ISO 32000-1 14.8.2.5); without it
+the element's text has no space between the words across the break.
 
 **Inline runs (Tagged PDF).** The coordinate-less overloads (`DrawText`,
 `DrawStrong`, `DrawEm`, `DrawCode`, `DrawLink`) advance `CurrentX` on the

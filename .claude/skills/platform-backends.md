@@ -1,11 +1,11 @@
 # Platform Backends — IFontFace / IFontProvider / IFontEnumerator (+ optional IFontShaper / IFontSubsetter)
 
 Contracts: `src/lib/mormot.lib.core.pas` of mORMot2 (during the refactoring
-the branch `pdf-font-layer` of `landrix/mORMot2`, see `docs/REFACTORING.md`)
+the commit of `landrix/mORMot2` pinned in `docs/REFACTORING.md`)
 Windows backend: mORMot2 `src/lib/mormot.lib.uniscribe.pas` (the GDI services,
 the Uniscribe shaper, the FontSub subsetter)
 Unix/macOS backends: mORMot2 `src/lib/mormot.lib.freetype.pas` and
-`mormot.lib.harfbuzz.pas` (shaper and subsetter), in the same branch
+`mormot.lib.harfbuzz.pas` (shaper and subsetter), at the same commit
 
 The names of v0.10.0 (`TPdfLogFont`, `IPdfPlatformFont`, `IPdfTextShaper`,
 `IPdfFontSubsetter`, `TPdfPlatformDC`...) have no alias any more; there is no
@@ -35,9 +35,11 @@ What stays Windows-only in `mormot.pdf`:
   and `TPdfDocumentGdi` set `GdiScreenLogPixels` (`GetDeviceCaps(LOGPIXELSY)`
   of a compatible DC) on Windows - no font service. It follows the process's
   DPI awareness: a program whose `.res` carries the Lazarus DPI-aware
-  manifest gets the real DPI (144 at 150 % scaling), and `TGDIPages` lays its
-  pages out with it - compare demo PDFs only between builds with the same
-  `.res`
+  manifest gets the real DPI (144 at 150 % scaling). `TGDIPages.ExportPdfStream`
+  sets its document to 96: the text baseline the bridge adds in pixels and
+  the pen widths would move with the DPI (`TestExportIndependentOfScreenDpi`,
+  a DPI-aware thread); a `TPdfDocumentVcl` of the program's own keeps the
+  screen's
 - `TPdfDocument.EmfDC` (`USE_METAFILE`), a compatible DC made when first
   needed - it stays in the engine, protected; the EMF renderer that uses it
   (`TMetaFileCanvas`, `EnumEnhMetaFile`, `TPdfEnum`'s own fonts,
@@ -86,8 +88,13 @@ Metrics and widths are those of a 1000 units per em face: the engine asks
 for `Height = -1000`; GDI scales to the requested height, the FreeType face
 always to 1000 units. A face belongs to the thread that uses it: the GDI
 face's DC is made by the thread which first measures it and is valid while
-that thread lives, and all FreeType faces share one `FT_Library`, whose
-`FT_New_Face`/`FT_Done_Face` are not serialized. The FreeType unit unloads
+that thread lives, and all FreeType faces share one `FT_Library`: creating
+and releasing a face (`FT_New_Face`, `FT_New_Memory_Face`, `FT_Done_Face`)
+run under one lock of the unit (`FaceLock`) - the font directory scans of
+the provider's and the enumerator's constructors run before any face and
+take none, nor do the other calls on a face. `TestFacesOnThreads` is a
+smoke test only: it passes without the lock too, the backend ignores the
+result of `FT_Done_Face`. The FreeType unit unloads
 the library only once the last face is released. The GDI face
 (`TGdiFontFace`) owns its HFONT and a compatible DC made when first needed,
 with the font selected into it for the face's lifetime; its destructor
@@ -165,9 +172,9 @@ The two shapers:
   `RightToLeft` sets `uBidiLevel := 1`), returns false when no item is
   complex or right-to-left, and gives one run per item in visual order
   (`ScriptLayout`); an empty item gives none. Never itemize the `#0` after
-  the text: the last item would hold it together with real text, a real
-  `U+0000` before it is lost, and next to digits it changes their bidi level
-  and the item boundaries. `ScriptShape` runs without a DC first, then with
+  the text: on a line of `rtl_demo` with digits it changed the bidi levels
+  and the item boundaries (`0628` at level 2 and ` BA ` with it, `0628 ` at
+  level 0 and `BA ` without; measured 2026-10-09, `docs/REFACTORING.md`). `ScriptShape` runs without a DC first, then with
   its own DC holding the font on `E_PENDING`/`USP_E_SCRIPT_NOT_IN_FONT`.
   Failures: `E_OUTOFMEMORY` or a failed retry -> `fskPlain` + `fsoFailed`,
   any other error -> `fskSkip` + `fsoFailed`; no glyph at all -> `fskSkip` +
@@ -192,10 +199,23 @@ The two shapers:
   a run HarfBuzz gives nothing for is `fskPlain` + `fsoFailed`. The face is
   sized to 1000 units per em first (`FreeTypeSetEmSize1000`), because
   `hb_ft_font_create` copies the scale of the `FT_Face` - unsized, every
-  advance is 0. Visual order by two levels only: the base is RTL with
-  `RightToLeft`, LTR otherwise (as Uniscribe's `uBidiLevel`); a sequence of
-  runs against the base is reversed - no full bidi (no FriBidi), so digits
-  inside an Arabic run still come out reversed
+  advance is 0. Visual order by bidi levels (UAX #9 L2), the base RTL with
+  `RightToLeft`, LTR otherwise (as Uniscribe's `uBidiLevel`): an RTL run 1,
+  an LTR run 0 on an LTR base and 2 on an RTL one; a number in RTL text is
+  an LTR run of its own at level 2 (UAX #9 I2), its script that of the text
+  around it (`HbNumbers`): Arabic numbers (AN) are U+0660-0669 with
+  U+066B/066C, and European digits (U+0030-0039, U+06F0-06F9) after an
+  Arabic, Syriac, Thaana or Hanifi Rohingya letter (W2); the others are
+  European (EN). A single `. , : /` or no-break space joins two numbers of
+  one class, `+ -` two European ones only (W4); `%`, currency and degree
+  signs next to a European number join it (W5); a mark after a number (a
+  keycap, a variation selector) stays with it. No full bidi (no FriBidi):
+  no explicit embeddings, and a number before the first letter takes the
+  direction of that letter's script, not the base direction (it can land on
+  the wrong side of the word). `TestShaperRtlDigits` checks a number alone,
+  Arabic numbers apart and with U+066B, digits in Arabic text on both bases
+  and after an Arabic letter, `1.5%` in Hebrew and a keycap; Uniscribe
+  passes the same cases
 
 **The one caller**, `TPdfWrite.AddUnicodeHexTextShaped`: checks every run
 before writing anything - `TextStart`/`TextLen` inside the text, at least one
@@ -213,7 +233,8 @@ positioning when the run has `Advances`; `fskSkip` -> nothing. **Fallback**
 font lacks), is shaped again with the fallback face through `IFontRunShaper`
 and drawn from it when that gives `fsoDone`; otherwise the simple path falls
 back per character, and a missing-glyph run is drawn as it is - or raises
-`EPdfInvalidOperation` under PDF/A (ISO 19005-2 6.2.11.8). **`YOffsets` are
+`EPdfInvalidOperation` under PDF/A or PDF/UA (ISO 19005-2 6.2.11.8, ISO
+14289-1 7.21.8). **`YOffsets` are
 not drawn yet:** `TJ` moves horizontally only; placing marks vertically
 needs a text rise (`Ts`) per glyph, and Uniscribe `ScriptPlace` first
 (ROADMAP "Shaped Text: Real `/ToUnicode` and Vertical Offsets").
@@ -222,7 +243,8 @@ needs a text rise (`Ts`) per glyph, and Uniscribe `ScriptPlace` first
 
 ## Registration
 
-Each backend registers its implementations in the `initialization` section:
+Each backend registers its implementations from its `initialization`
+section, through its register routine:
 
 ```pascal
 // In mormot.lib.uniscribe.pas (Windows), RegisterUniscribe:
@@ -231,8 +253,13 @@ Each backend registers its implementations in the `initialization` section:
     TGdiFontEnumerator.Create);
   OnRegisterFontData := GdiInstallFontData;       // RegisterFontData for GDI
   {$ifndef NO_USE_UNISCRIBE}
-  FontShaper := TUniscribeShaper;                 // always
-  FontSubsetter := TFontSubSubsetter;             // if HasCreateFontPackage
+  RegisteredShaper := TUniscribeShaper.Create;   // always
+  FontShaper := RegisteredShaper;
+  if HasCreateFontPackage then
+  begin
+    RegisteredSubsetter := TFontSubSubsetter.Create;
+    FontSubsetter := RegisteredSubsetter;
+  end;
   {$endif NO_USE_UNISCRIBE}
 // its finalization releases its own shaper and subsetter, the installed
 // fonts, then FontSub.dll
@@ -245,11 +272,19 @@ initialization
 // its finalization releases them again; the library is unloaded once the
 // last face is released
 
-// In mormot.lib.harfbuzz.pas (Unix/macOS):
+// In mormot.lib.harfbuzz.pas (Unix/macOS), RegisterHarfBuzz:
   if LoadHarfBuzz then
-    FontShaper := THarfBuzzShaper;
+  begin
+    RegisteredShaper := THarfBuzzShaper.Create;
+    FontShaper := RegisteredShaper;
+  end;
   if LoadHarfBuzzSubset then
-    FontSubsetter := THarfBuzzSubsetter;
+  begin
+    RegisteredSubsetter := THarfBuzzSubsetter.Create;
+    FontSubsetter := RegisteredSubsetter;
+  end;
+// the Registered* unit variables let the finalization release only what
+// the unit registered itself
 ```
 
 `RegisterFontPlatform` of `mormot.lib.core` sets the globals `FontProvider`
@@ -294,8 +329,9 @@ package builds every unit on every target.
   on both platforms; each run takes its own from its script. Glyphs come back
   in visual order. Code that sets only `RightToLeftText` draws unshaped on
   every platform; `TestShapingSwitch` guards it
-- Limit: two levels only on Linux/macOS (no full bidi algorithm): digits and
-  neutral characters join the script run before them
+- Limit on Linux/macOS (no full bidi algorithm): neutral characters join
+  the script run before them; numbers in RTL text are kept left to right
+  (above)
 
 ---
 
@@ -363,23 +399,37 @@ siblings, or calls `EnsureTestFonts` before the document it draws with
 install a second copy in GDI. An installed face is an extra: a test that
 needs one asks `SystemFaceExtra(self, Name)` first - one assertion either
 way; a missing face of `REQUIRED_SYSTEM_FACES` (the typical faces of this
-OS: Microsoft YaHei, Tahoma, MS Gothic, Nirmala UI; Hiragino Sans GB, Geeza
+OS: on Windows Microsoft YaHei, Tahoma, MS Gothic, Nirmala UI and every other
+face a Windows test asks for - Verdana, Gabriola, the UI faces of the CJK
+collections, Times New Roman, Arial, Courier New; Hiragino Sans GB, Geeza
 Pro, Helvetica; Droid Sans Fallback, Noto Naskh Arabic, Noto Sans CJK JP) is
 reported on the console, and fails with `test_runner --require-fonts`; the
-face of another OS is skipped silently. The golden cases `cjk_system` and
+face of another OS is skipped silently - so a face a test of this OS needs
+belongs in its list. The golden cases `cjk_system` and
 `arabic_system` draw the golden texts in those faces, `cjk_glyf_subset` in
 `mORMot Test CJK Glyf` - TrueType outlines, so FontSub subsets it on
 Windows, where the CFF of Test CJK is embedded whole.
 
-**Symbol faces.** A face whose only cmap is (3,0) (Wingdings, the test
-symbol fonts) gets no charmap from FreeType, and `FT_Load_Char` then reads
-a code as a glyph index. `CreateFace` selects `FT_ENCODING_MS_SYMBOL` for
-it (`TFreeTypeFont.IsSymbol`), and `GetCharAbcWidths` looks a byte up at
-U+00xx, then U+F0xx, F1xx and F2xx (`FT_Get_Char_Index`) - the ranges ISO
-32000-1 9.6.6.4 lets a PDF viewer look in. GDI reads F0xx-F2xx but not
-00xx: a symbol font mapping the bytes as they are gets the `.notdef` advance
-there (`mORMot Test Symbol Low`), so `TestRegisteredSymbol` checks that
-variant on POSIX only. The engine's own lookup (`FindOrAddUsedWideChar`)
+**Symbol faces.** A face whose only cmap is (3,0) (Wingdings; of the test
+fonts all symbol ones but `mORMot Test Symbol Uni`) gets no charmap from
+FreeType, and `FT_Load_Char` then reads a code as a glyph index. `CreateFace` selects `FT_ENCODING_MS_SYMBOL` for
+it (`TFreeTypeFont.IsSymbol`). A symbol face with a Unicode platform cmap
+beside its (3,0) one gets that one selected; `mORMot Test Symbol Uni`,
+whose (0,3) cmap holds U+F020-F07E only, was measured `.notdef` for its
+bytes (`TestRegisteredSymbol`). So `CreateFace` looks in
+`FT_FaceRec.charmaps` for the (3,0) cmap the engine's `TPdfTtf.LoadCmap`
+takes its glyphs from - the last one, of format 4, no (3,1) beside it
+(`TFreeTypeFont.SymbolMap`) - and `GetCharAbcWidths` selects it for its
+lookups only: the shaper (`hb_ft_font_create`) keeps the charmap FreeType
+chose. `GetCharAbcWidths` looks a byte up at U+00xx, then U+F0xx, F1xx
+and F2xx (`FT_Get_Char_Index`) - the ranges ISO
+32000-1 9.6.6.4 lets a PDF viewer look in. On Windows the GDI backend
+reads a symbol font's bytes with `GetGlyphIndicesA` and looks a byte it
+finds no glyph for up again at U+00xx through `GetGlyphIndicesW` (a cmap
+at 00xx: `mORMot Test Symbol Low`) - where its WinAnsi character is the byte, so not the
+27 remapped codes of 128..159, which the engine and the subset look up as
+WinAnsi (U+20AC for 128) - and
+the test checks all three variants on every platform. The engine's own lookup (`FindOrAddUsedWideChar`)
 tries the code, then U+F000, F100 and F200 + the WinAnsi byte
 (`WideCharToWinAnsi`, the byte the simple path writes); a character with no
 WinAnsi byte keeps glyph 0 and goes to the fallback font. It matters once a
@@ -435,7 +485,7 @@ TFontOutlineMetrics = record
   otmAscent:       integer;
   otmDescent:      integer;
   otmLineGap:      integer;
-  otmItalicAngle:  integer;
+  otmItalicAngle:  integer;  // tenths of a degree; /ItalicAngle = value / 10
   otmrcFontBox:    record Left, Top, Right, Bottom: integer; end;
   otmMacAscent, otmMacDescent: integer;
   otmMacLineGap:   cardinal;
@@ -505,13 +555,15 @@ GDI API mapping:
 | face destructor | `SelectObject` back, `DeleteDC`, `DeleteObject` |
 | (face DC) | `CreateCompatibleDC(0)` + `SelectObject`, when first needed |
 | `GetTextMetrics` | `GetTextMetricsW` |
-| `GetOutlineMetrics` | `GetOutlineTextMetricsW` |
-| `GetCharAbcWidths` | `GetCharABCWidthsA` for the bearings (ANSI — maps the byte through the charset of the selected font, so with `ANSI_CHARSET` bytes 128..159 resolve to their WinAnsi characters; code points above 255 are not reachable through this call); the advance is the `hmtx` of the glyph (`FontHmtxAdvance`, `mormot.lib.core`): the WinAnsi character through `GetGlyphIndicesW`, a symbol face (the charset GDI selected, `GetTextCharset`) the byte through `GetGlyphIndicesA` - one result per byte, or GDI's values; unmapped: glyph 0 - scaled once to the size of the font, the bearings of the same glyphs through `GetCharABCWidthsI`. GDI's own widths are hinted at that size (Verdana i: 272 at -1000, hmtx 274) and include a synthesized bold, while the regular program is embedded (#109, PDF/A 6.2.11.5); GDI's values when the tables are missing, the font has a cell height or a width, a code above 255 is asked for, or not every byte maps to one glyph; if only `GetCharABCWidthsI` fails, the advance is still `hmtx` and the bearings stay those of `GetCharABCWidthsA` |
+| `GetOutlineMetrics` | `GetOutlineTextMetricsW`; `otmItalicAngle` in tenths of a degree (Times New Roman Italic: -164, `TestItalicAngleDegrees`) |
+| `GetCharAbcWidths` | `GetCharABCWidthsA` for the bearings (ANSI — maps the byte through the charset of the selected font, so with `ANSI_CHARSET` bytes 128..159 resolve to their WinAnsi characters; code points above 255 are not reachable through this call); the advance is the `hmtx` of the glyph (`FontHmtxAdvance`, `mormot.lib.core`): the WinAnsi character through `GetGlyphIndicesW`, a symbol face (the charset GDI selected, `GetTextCharset`) the byte through `GetGlyphIndicesA`, a byte it leaves unmapped at U+00xx through `GetGlyphIndicesW` (where its WinAnsi character is the byte) - one result per byte, or GDI's values; unmapped: glyph 0 - scaled once to the size of the font, the bearings of the same glyphs through `GetCharABCWidthsI`. GDI's own widths are hinted at that size (Verdana i: 272 at -1000, hmtx 274) and include a synthesized bold, while the regular program is embedded (#109, PDF/A 6.2.11.5); GDI's values when the tables are missing, the font has a cell height or a width, a code above 255 is asked for, or not every byte maps to one glyph; if only `GetCharABCWidthsI` fails, the advance is still `hmtx` and the bearings stay those of `GetCharABCWidthsA` |
 | `GetFontData` | `GetFontData` |
 | `GetGlyphAdvance` | `hmtx` of the glyph, scaled once, as `GetCharAbcWidths` (`GetCharABCWidthsI` checks the glyph, and gives the value without the tables) |
 | `GetFaceFile` | `GetFontData` (`'ttcf'`, the table directory) + `TtcFaceIndex` + `ExtractSfntFromTtc` |
 | `EnumTrueTypeFonts` | `EnumFontFamiliesExW` (`DEFAULT_CHARSET`, TrueType and device fonts, no `@` vertical names) on a DC of its own, plus `AddRegisteredFontNames` |
 | `GdiScreenLogPixels` (no interface) | `GetDeviceCaps(CreateCompatibleDC(0), LOGPIXELSY)` |
+
+**Variable fonts.** A named instance GDI lists as a family of its own (`Bahnschrift Condensed`) is measured as the default instance: `GetFontData` gives the whole variable file (with `fvar`), its `hmtx` the default advances, not those GDI reports for the instance (its `A` narrower in GDI than measured; `TestVariableInstanceIsDefault`, ROADMAP "Named Instances of Variable Fonts").
 
 No additional runtime dependency — GDI is part of Windows.
 
@@ -525,11 +577,11 @@ FreeType2 API mapping:
 |---|---|
 | `CreateFace` | a registered font: `FT_New_Memory_Face` at its face index; a file: `FT_New_Face`, face 0 of the file (the face: `TFreeTypeFontFace`) |
 | face destructor | `FT_Done_Face` |
-| `GetTextMetrics` | `FT_FaceRec.ascender/descender/height`, scaled |
-| `GetOutlineMetrics` | `FT_FaceRec.bbox` + scaled values |
-| `GetCharAbcWidths` | `WinAnsiConvert.AnsiToWide[]`, then `FT_Get_Char_Index` (the code itself without a charmap, as `FT_Load_Char`) + `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) for the bearings (`horiBearingX`/`width`); a symbol face: `FT_Get_Char_Index` at U+00xx, F0xx, F1xx, F2xx. The advance is the glyph's `hmtx` (`FontHmtxAdvance`): `horiAdvance` takes that of a component marked `USE_MY_METRICS` (Verdana's glyph 380: 1296, its hmtx 1291); `horiAdvance` only without the tables |
+| `GetTextMetrics` | `FT_FaceRec.ascender/descender/height`, scaled to 1000 rounded half away from zero |
+| `GetOutlineMetrics` | `FT_FaceRec.bbox` + scaled values, rounded half away from zero (`TestScaledNegativeMetrics`: the negative descent and FontBBox bottom of two test fonts, FontBBox left of one); `otmItalicAngle` from `post.italicAngle` (16.16), in tenths as GDI (`TestFreeTypeItalicAngle`) |
+| `GetCharAbcWidths` | `WinAnsiConvert.AnsiToWide[]`, then `FT_Get_Char_Index` (the code itself without a charmap, as `FT_Load_Char`) + `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) for the bearings (`horiBearingX`/`width`); a symbol face: `FT_Get_Char_Index` at U+00xx, F0xx, F1xx, F2xx. The advance is the glyph's `hmtx` (`FontHmtxAdvance`): `horiAdvance` takes that of a component marked `USE_MY_METRICS` (Verdana's glyph 380: 1296, its hmtx 1291); `horiAdvance` only without the tables; a glyph `FT_Load_Glyph` refuses keeps its `hmtx` advance, bearings 0 (`TestBrokenGlyphAdvance`) |
 | `GetFontData` | `FT_Load_Sfnt_Table` (tag byte-swapped); tag 0 of a `.ttc`: the face extracted (`ExtractSfntFromTtc`) |
-| `GetGlyphAdvance` | `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) checks the glyph; the advance is its `hmtx` (`FontHmtxAdvance`), `horiAdvance` only without the tables |
+| `GetGlyphAdvance` | the glyph's `hmtx` (`FontHmtxAdvance`), false past the glyph count - an outline `FT_Load_Glyph` refuses keeps it; without the tables `FT_Load_Glyph` (`FT_LOAD_NO_SCALE`) and its `horiAdvance` |
 | `GetFaceFile` | `GetFontData(0)`: the loaded face; fails on a collection it could not extract |
 | `EnumTrueTypeFonts` | filesystem scan + `FT_New_Face`, plus `AddRegisteredFontNames` |
 
@@ -613,11 +665,10 @@ var FontSubsetter: IFontSubsetter;  // mormot.lib.core; nil = no subsetter
   | macOS (Homebrew) | the current release (rolling) | on |
 - Tuning globals: `HbSubsetFlags` (default `RETAIN_GIDS or NOTDEF_OUTLINE or
   NO_HINTING`; `RETAIN_GIDS` is always forced), `HbSubsetDropLayoutTables`
-  (default true: drop `GSUB/GPOS/GDEF`). Keeping the layout tables makes the
-  subsets up to an eighth larger, keeping the hinting nearly doubles them, and
-  all variants render the same, so the smallest is the default. A PDF viewer
-  never shapes text, and the glyph set of the request already holds every
-  shaped glyph that was drawn
+  (default true: drop `GSUB/GPOS/GDEF`). No test toggles them: their size
+  and rendering effects are not measured here. The layout tables are dropped
+  because the PDF holds the shaped glyphs: the glyph set of the request
+  already holds every shaped glyph that was drawn
 - **Windows: `TFontSubSubsetter`** in `mormot.lib.uniscribe`,
   registered when `HasCreateFontPackage` (FontSub.dll) resolves.
   `CreateFontPackage` with a glyph keep list (`TTFCFP_FLAGS_GLYPHLIST`,
@@ -662,7 +713,7 @@ end;
 - `SetFont` repeats `TPdfCanvas.SetFont`'s resolution order: the base-14 AFM tables (`STANDARDFONTS`) when `aStandardFonts` is set and the name is Helvetica/Times/Courier or an alias, otherwise `FontProvider.CreateFace` on a `Height = -1000` request plus `GetCharAbcWidths(32, 255)` — i.e. 1000-per-em units, like every other width in the engine.
 - Returns `false` when nothing resolves (no backend registered); the caller then falls back to its own measurement.
 - Faces are cached per (name, bold, italic, standard-flag) on the measurer instance; `TPdfFaceMetrics` holds its `IFontFace` until the measurer is freed.
-- Code points above WinAnsi: the face's cmap (`TPdfTtf.CreateCmap`, read on the first such code point) gives the glyph, `GetGlyphAdvance` its `hmtx` advance - the `/W` width `TextOutW` draws; a symbol face's (3,0) cmap too (`TextOutW` looks up U+F0xx there); `DefaultWidth` (the space, `/DW`) for a code point the face lacks; a base-14 font the width of `?`, which `TextOutW` writes for it; a code point above U+FFFF twice `DefaultWidth` or twice `?`, since `TextOutW` draws each UTF-16 code unit on its own (R-32). The request is `ANSI_CHARSET`, as `TPdfCanvas.SetFont` asks in a 1252 document, so GDI may resolve another face for one without that code page, in both alike. U+00A0 is still measured by its own glyph, though the simple-font writer draws a space: the writer has no single rule for it (a `Type0Only` face, a symbol face, the fallback font and the neighbouring characters each draw the U+00A0 glyph), so a fix must mirror each path.
+- Code points above WinAnsi: the face's cmap (`TPdfTtf.CreateCmap`, read on the first such code point) gives the glyph, `GetGlyphAdvance` its `hmtx` advance - the `/W` width `TextOutW` draws; a symbol face's (3,0) cmap too (`TextOutW` looks up U+F0xx there); `DefaultWidth` (the space, `/DW`) for a code point the face lacks; a base-14 font the width of `?`, which `TextOutW` writes for it; a code point above U+FFFF twice `DefaultWidth` or twice `?`, since `TextOutW` draws each UTF-16 code unit on its own (R-32). The request is `DEFAULT_CHARSET`, as the bridge (`Font.Charset` unless set) and `TGDIPages` draw: `ANSI_CHARSET` made GDI resolve another face for a face of `SYMBOL_CHARSET` only (Wingdings, `mORMot Test Symbol`); GDI resolves no face of a format 12 cmap only (`mORMot Test Format12`) either way. U+00A0 is still measured by its own glyph, though the simple-font writer draws a space: the writer has no single rule for it (a `Type0Only` face, a symbol face, the fallback font and the neighbouring characters each draw the U+00A0 glyph), so a fix must mirror each path.
 
 ---
 

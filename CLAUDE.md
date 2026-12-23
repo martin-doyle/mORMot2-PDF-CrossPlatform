@@ -78,7 +78,7 @@ examples/
   (each demo folder carries a short README.md; the source header of its .lpr
    (`layer1_demo`: .dpr) says the same thing in two sentences)
 tests/
-  test_runner.lpr              runs every suite below (green: 1947 assertions on Windows with FPC 3.3.1, FPC 3.2.2 Win32 and Win64, Delphi 7 and Delphi 13 - Delphi 2010 is not measured on every change; 1999 on macOS, 1958 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
+  test_runner.lpr              runs every suite below (green: 2879 assertions on Windows with FPC 3.3.1, 2875 with Delphi 7, 2880 with Delphi 13, 2879 with FPC 3.2.2 Win32 and Win64 - Delphi 2010 is not measured on every change; 2909 on macOS, 2866 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
   test_defines.inc             PDF_HASVCLCANVAS: the TCanvas bridge suites (all compilers since R-20)
   build_delphi7.bat            dcc32 build of one project (R-19)
   build_delphi2010.bat         the same with Delphi 2010, warnings on (R-25, Unicode Delphi)
@@ -107,6 +107,7 @@ docs/
   REFACTORING.md      mORMot Refactoring: integration into the trunk as src/pdf (R-28)
   MIGRATION.md        For users of the trunk's mormot.ui.pdf/mormot.ui.report: units, calls, what changed
   CI.md               GitHub Actions for FPC/Lazarus: rule, install options, this project's jobs (R-24)
+  ACCESSIBILITY_REFERENCES.md  published accessible-PDF references the engine meets, shows or misses (R-30)
 CHANGELOG.md          Released versions; a release's entry is written from ROADMAP "To Announce", the one list of user-visible changes
 .claude/skills/      the skill files: see "Skills — Mandatory First Step"
 ```
@@ -156,7 +157,7 @@ Rendering only happens in `RenderPageToCanvas(ACanvas, PageIndex)`, called by pr
 
 New features: add a command, do not draw directly on canvas. Follow the pattern from existing Draw* methods.
 
-Important: `RenderPageToCanvas` uses `ACanvas.Rectangle()` instead of `FillRect()`, because `FillRect` does not trigger brush synchronisation in `TPdfVclCanvas`.
+Important: `RenderPageToCanvas` draws through `CanvasRectangle()` (the bridge's `Rectangle` when it renders to the PDF) instead of `FillRect()`, because the bridge's `FillRect` is reintroduced: through the `TCanvas` reference it reaches the LCL/VCL, not the PDF.
 
 ### Coordinate Systems
 
@@ -184,6 +185,10 @@ Linux/macOS, `CreateFontPackage` with a glyph keep list on Windows (R-15) —
 both keeping glyph IDs, so `/ToUnicode` stays valid. Both
 have to be set **before the first page is drawn** — the font flags decide which
 metrics the layout is measured with — and both raise `ESynException` if set later (`EPdfReport`, its descendant, from the report).
+A PDF/A level keeps `StandardFontsReplace` off as well, set before or after
+it: `PdfA :=` starts a new document anyway, `ExportPdfLevel` raises after the
+first page where it would change the font flags, as `ExportPdfStandardFonts`
+does.
 
 Full details including dual-instance model, CMAP loading, text rendering chains, and RTL/Arabic limitations: `.claude/skills/fonts.md`
 
@@ -257,6 +262,11 @@ Details on interfaces and registration: `.claude/skills/platform-backends.md`
     either) with one of another code page drops the 65535 operand: text
     that is joined later is made with `FastSetString`, bytes
     are joined with `Append`
+  - **FPC 3.2.2 on Windows:** a nested function reading `fCanvas`
+    (`IsDocumentGroup` in `TPdfEnum.HandleComment`) stopped the build - an
+    internal error on Win64, an undefined label on Win32 - while FPC 3.3.1
+    and the Linux build passed; the cause is not narrowed down. Build with
+    FPC 3.2.2 for Win32 and Win64 before a PR
 - `RawUtf8` instead of `string` for internal strings
 - **No non-ASCII in string literals** — in `src/`, demos and tests: FPC
   converts such a literal under `{$CODEPAGE UTF8}` (R-21: a default parameter
@@ -280,7 +290,8 @@ Details on interfaces and registration: `.claude/skills/platform-backends.md`
   - **unit head:** a `///` line saying what the unit is, then
     `// - this unit is a part of the Open Source Synopse mORMot framework 2,`
     `// licensed under a MPL/GPL/LGPL three license - see LICENSE.md` - in
-    every unit and program, tests and demos too
+    every unit and program; the tests and demos get it at the move, with
+    their formatting (`docs/REFACTORING.md`, "At the move, not now")
   - **overview block** under the `unit` line: `{ ***** … ***** }` naming the
     sections of the unit
   - **section banners** in interface and implementation:
@@ -369,11 +380,20 @@ for a check session, not for CI.
 **Golden files.** `test_runner --golden-record` writes this machine's baseline
 to `golden/<os>_<cpu>_<compiler>/` next to the executable (not versioned:
 embedded faces depend on the fonts installed); a normal run compares against
-it and skips without one. Record on the commit before a change, then run on the
-change: a difference names the object, the byte and the line of each side,
+it, and skips a case without one, reported on the console - a failure with
+`--require-golden`. The baseline notes whether a shaper and a subsetter
+were loaded (`libraries.txt`; HarfBuzz on Linux/macOS): a run with other
+libraries fails every case with that cause instead of comparing, and a
+recording with other libraries, or into an older baseline without the
+note, is refused - delete the folder first. Record on the commit
+before a change, then run on the
+change: a difference names the object - a changed one, like the text
+outside the objects, with the byte in the first file and the line of each
+side -
 and the new file is kept as `<case>.actual.pdf`. Compared after inflating the
-streams and blanking `/ID`, subset tags, dates, `/Length` and offsets
-(`pdf_inspect.NormalizePdf`, also used by `pdfcheck`). The golden files stay
+streams, blanking `/ID`, dates, `/Length` and offsets and numbering the
+subset tags by their order (`pdf_inspect.NormalizePdf`, also used by
+`pdfcheck`). The golden files stay
 in that folder: never copied with the demo PDFs, never given to veraPDF or
 PAC — how a check session runs and what goes where: `docs/REFACTORING.md`,
 "A Check Session".
@@ -412,15 +432,19 @@ knowledge in the skills.
   Android64 layer 1 only: no VCL), not the preview
 - **Table pagination:** no row break within a cell (R-10)
 - **Symbol fonts on POSIX:** embedded whole, not subset (R-15b)
+- **Variable fonts on Windows:** a named instance (`Bahnschrift Condensed`)
+  is measured with the advances of the default instance
 - **TTC collections:** FreeType's lookup by name reaches only face 0 of a
   system `.ttc` (R-11); a registered collection takes a face index, and
   Windows resolves every face
 - **Links in tagged output:** `TGDIPages.DrawLink` draws a `Span`, the URL is
   not clickable (R-29, item 7)
 - **Text above U+FFFF:** each surrogate drawn as `.notdef`, a raise under
-  PDF/A (R-32)
-- **PDF/A-1 and A-2:** implemented, not verified (ROADMAP "V"); A-3U with
-  PDF/UA-1, A-3A and A-3B are
+  PDF/A or PDF/UA (R-32)
+- **PDF/A-1 and A-2:** implemented, not verified as levels (ROADMAP
+  "PDF/A - What R-17 Left Open": a tagged A-1a and a 1b with print scaling
+  passed veraPDF, transparency and optional content are not refused under
+  A-1 yet); A-3U with PDF/UA-1, A-3A and A-3B are verified
 - **Out of scope:** invoice XML - the engine writes the PDF/A-3 container,
   never the XML (`docs/DEMOS.md`, `zugferd_demo`), and sample invoice data
   only under this project's licence (mORMot's MPL/GPL/LGPL); a chart engine (ROADMAP
@@ -434,7 +458,7 @@ the cmap does not reach.
 
 ## Dependencies
 
-Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.2.2 on Windows, 3.2.3 on Linux and macOS), or Delphi 7 / Delphi 2010 for Win32 (no preview window yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
+Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32 (no preview window yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2` or of a branch on top of it (now `pdf-review-round1`), the trunk plus the new `mormot.lib.*` units
 
 Runtime Windows: none (GDI is part of the OS)
 

@@ -45,6 +45,7 @@ uses
   mormot.pdf.canvas,
   {$endif PDF_HASVCLCANVAS}
   pdf_inspect,
+  test_pdf_crossplatform, // the test fonts
   test_pdf_golden;
 
 type
@@ -53,6 +54,10 @@ type
   published
     procedure PixelFormats;
     procedure PixelReuse;
+    {$ifndef NO_USE_PDFSECURITY}
+    /// the palette of an /Indexed image is encrypted with the document
+    procedure PaletteEncrypted;
+    {$endif NO_USE_PDFSECURITY}
     procedure PixelChecks;
     procedure JpegData;
     procedure FormFonts;
@@ -73,6 +78,12 @@ type
     /// a bitmap with a colour key stays lossless under ForceJPEGCompression
     procedure BitmapJpegKey;
     procedure BitmapBridge;
+    /// a graphic that raises in Draw or StretchDraw leaves no bitmap behind
+    procedure BitmapBridgeRaising;
+    /// a CMYK JPEG, which /DCTDecode here does not take, is drawn decoded
+    procedure BitmapBridgeCmykJpeg;
+    /// a pf8bit bitmap given a palette of 16 entries in code (the VCL keeps it)
+    procedure BitmapShortPalette;
     procedure MetaFileCanvas;
     procedure MetaFileRender;
     procedure MetaFileForm;
@@ -95,6 +106,58 @@ type
     /// a line after a record that ended its path with n is drawn: the n
     // left the renderer as if inside a path
     procedure MetaFileLineAfterEndedPath;
+    /// a line right after EndPath starts with its own m: the m of the path
+    // went with the path, not to the page
+    procedure MetaFileLineAfterPathBracket;
+    /// Polyline, Polygon, PolyBezier, PolyPolyline, PolyPolygon and SetPixelV
+    // keep the current position: a LineTo after them starts at the MoveTo
+    procedure MetaFileCurrentPositionAfterPoly;
+    /// PolyDraw from the current position starts with an m outside a path,
+    // also before a leading PT_BEZIERTO, in the 16-bit and the 32-bit record;
+    // PT_CLOSEFIGURE closes the figure with h
+    procedure MetaFilePolyDraw;
+    /// after SetPixelV, a line of a pen of width 0 is stroked one pixel wide,
+    // not 0 w
+    procedure MetaFileSetPixelWidth0Pen;
+    /// a metafile rendered with a negative scale writes a positive line width
+    procedure MetaFileNegativeScalePen;
+    /// ExtTextOut with ETO_PDY: its dx holds x,y pairs, the x advances alone
+    // place the glyphs and give the text's width
+    procedure MetaFileTextPdy;
+    /// ExtTextOut with ETO_OPAQUE fills its rectangle in the background
+    // colour, also with no characters; only ETO_CLIPPED clips the text to it
+    procedure MetaFileOpaqueBackground;
+    /// StretchDIBits with PATCOPY, which needs no source, fills the
+    // destination with the brush instead of drawing an image
+    procedure MetaFileStretchDIBitsPatCopy;
+    /// poly records whose point counts do not fit their size are skipped,
+    // never read past the record
+    procedure MetaFileMalformedPolyCounts;
+    /// a bitmap record whose header or bits lie outside the record draws
+    // no image, and raises nothing
+    procedure MetaFileBitmapOutsideRecord;
+    /// a region record whose rectangles do not fit it is skipped
+    procedure MetaFileMalformedRegion;
+    /// a text record whose characters lie outside it draws no text
+    procedure MetaFileMalformedText;
+    /// the private comments of a metafile from elsewhere: no file read, no
+    // group of another document followed
+    procedure MetaFileForeignComments;
+    /// a mono or DIB pattern brush fills nothing: the brush selected before
+    // it never fills its shape
+    procedure MetaFilePatternBrush;
+    /// ExcludeClipRect, ExtSelectClipRgn with RGN_AND and OffsetClipRgn
+    // change the clip as GDI does
+    procedure MetaFileClipRecords;
+    /// ScaleWindowExtEx and ScaleViewportExtEx draw as the extents they make
+    procedure MetaFileScaleExtents;
+    /// SetDIBitsToDevice draws its bitmap as StretchDIBits at the same size
+    procedure MetaFileSetDIBitsToDevice;
+    /// the line join of a pen: ExtCreatePen's join, round for CreatePen
+    procedure MetaFilePenJoin;
+    /// SetPixelV (Canvas.Pixels[]) draws in its own colour and one pixel wide
+    // whatever was written before it
+    procedure MetaFileSetPixel;
     /// text in a path is painted by the painting record, in the brush or the
     // pen of it, or dropped with the path
     procedure MetaFileTextInPath;
@@ -107,6 +170,9 @@ type
     /// EMR_EXTTEXTOUTA after a stock font reads bytes in the system code page
     procedure MetaFileAnsiStockFont;
     procedure MetaFileStockFontMetrics;
+    /// the OPAQUE background of unclipped text sits where its alignment puts
+    // the text, not at the reference point
+    procedure MetaFileBackgroundAligned;
     /// a stock font reads its bytes in the code page of its own charset
     procedure MetaFileStockCodePages;
     /// EMR_STRETCHDIBITS under a flipped transform flips a copy of its header
@@ -117,6 +183,15 @@ type
     // exclusive for the fills, the corners of EMR_ROUNDRECT mapped
     procedure MetaFileBoxes;
     procedure MetaFileClipBoxes;
+    /// an 'n' only ends a path object: none after q, Q, a painting or a
+    // color, where no path is open - only after a path left unpainted
+    procedure MetaFileNoStrayN;
+    /// MM_ISOTROPIC maps as GDI plays it where it keeps a square: the recorded
+    // extents, the larger ratio shrunk to the smaller, each sign kept - in
+    // square device pixels, as the renderer draws them, whatever the header
+    procedure MetaFileIsotropic;
+    /// two fonts that differ in lfCharSet alone are two fonts
+    procedure MetaFileFontCharset;
     procedure MetaFileWorldBoxes;
     procedure MetaFileBitmapBounds;
     /// a bitmap after an empty clip region is clipped by a valid empty path
@@ -140,6 +215,15 @@ implementation
 type
   // reads the text states GSave keeps
   TPdfCanvasPeek = class(TPdfCanvas);
+
+  {$ifdef PDF_HASVCLCANVAS}
+  // a PNG that fails to draw, as a damaged one may - drawn on a bitmap first,
+  // where a JPEG goes as it is
+  TRaisingPng = class({$ifdef OSWINDOWS}TPngImage{$else}TPortableNetworkGraphic{$endif})
+  protected
+    procedure Draw(ACanvas: TCanvas; const Rect: Types.TRect); override;
+  end;
+  {$endif PDF_HASVCLCANVAS}
 
 function Box(L, B, W, H: single): TPdfBox;
 begin
@@ -314,6 +398,76 @@ begin
   CheckGolden('images_raw', pdf);
 end;
 
+{$ifndef NO_USE_PDFSECURITY}
+procedure TPdfImageRawTests.PaletteEncrypted;
+var
+  doc: TPdfDocument;
+  buf, pdf, lut: RawByteString;
+  px: TPdfImagePixels;
+  b: TPdfBox;
+  p, i: integer;
+  ok: boolean;
+begin
+  doc := TPdfDocument.Create(false, 0, pdfaNone,
+    TPdfEncryption.New(elRC4_128, '', 'owner', PDF_PERMISSION_ALL));
+  try
+    doc.CompressionMethod := cmNone;
+    doc.StandardFontsReplace := true;
+    doc.AddPage;
+    px := RawPixels(ipfIndexed8, buf);
+    b := Box(40, 700, RAW_W * 10, RAW_H * 10);
+    doc.CreateOrGetImage(px, @b);
+    pdf := SaveToString(doc);
+  finally
+    doc.Free;
+  end;
+  Check(PosEx('00070E 151C23', pdf) = 0, 'no plain palette');
+  p := PosEx('/Indexed/DeviceRGB 255 <', pdf);
+  if CheckFailed(p > 0, 'the color space') then
+    exit;
+  inc(p, length('/Indexed/DeviceRGB 255 <'));
+  i := PosEx('>', pdf, p);
+  lut := HexToBin(copy(pdf, p, i - p)); // empty if it holds no plain hex
+  p := i;
+  CheckEqual(length(lut), 768, 'the 768 bytes, encrypted as one string');
+  // RC4 starts its key stream anew for the pixel stream of the same object:
+  // its pixels 0..11 give the stream that decrypts the first palette bytes
+  p := PosEx('stream', pdf, p);
+  if CheckFailed(p > 0, 'the pixel stream') then
+    exit;
+  inc(p, length('stream'));
+  if pdf[p] = #13 then
+    inc(p);
+  inc(p); // the line feed
+  ok := length(lut) = 768;
+  if ok then
+    for i := 0 to RAW_W * RAW_H - 1 do
+      if ord(lut[i + 1]) xor ord(pdf[p + i]) xor i <> (i * 7) and 255 then
+        ok := false;
+  Check(ok, 'the palette decrypts with the key of its image');
+  // AES: the IV and the padded 768 bytes, 800 in all
+  doc := TPdfDocument.Create(false, 0, pdfaNone,
+    TPdfEncryption.New(elAES_128, '', 'owner', PDF_PERMISSION_ALL));
+  try
+    doc.CompressionMethod := cmNone;
+    doc.StandardFontsReplace := true;
+    doc.AddPage;
+    px := RawPixels(ipfIndexed8, buf);
+    doc.CreateOrGetImage(px, @b);
+    pdf := SaveToString(doc);
+  finally
+    doc.Free;
+  end;
+  Check(PosEx('00070E 151C23', pdf) = 0, 'no plain palette with AES');
+  p := PosEx('/Indexed/DeviceRGB 255 <', pdf);
+  if CheckFailed(p > 0, 'the AES color space') then
+    exit;
+  inc(p, length('/Indexed/DeviceRGB 255 <'));
+  i := PosEx('>', pdf, p);
+  CheckEqual(length(HexToBin(copy(pdf, p, i - p))), 800, 'IV and padded palette');
+end;
+{$endif NO_USE_PDFSECURITY}
+
 procedure TPdfImageRawTests.PixelReuse;
 var
   doc: TPdfDocument;
@@ -354,6 +508,7 @@ begin
     doc.Free;
   end;
   txt := NormalizePdf(pdf, err);
+  CheckEqual(err, '');
   CheckEqual(CountOccurrences('/Mask[10 10 20 20 200 200]', txt), 2, 'the key of BGRx, R G B');
   Check(n1 <> '', 'named');
   CheckEqual(n2, n1, 'the same pixels in another buffer: one image');
@@ -866,6 +1021,27 @@ begin
     result.c[y and 3] := crc32c(result.c[y and 3], B.ScanLine[y], row);
 end;
 
+{$ifndef FPC}
+// 17 x 2 pixels of pf15bit, black - or with the last pixel of each row red
+function NewBitmap15(RedLast: boolean): TBitmap;
+var
+  y: integer;
+  p: PWordArray;
+begin
+  result := TBitmap.Create;
+  result.PixelFormat := pf15bit;
+  result.Width := 17;
+  result.Height := 2;
+  for y := 0 to 1 do
+  begin
+    p := result.ScanLine[y];
+    FillChar(p^, 17 * 2, 0);
+    if RedLast then
+      p^[16] := $7C00;
+  end;
+end;
+{$endif FPC}
+
 // the reuse key: the same pixels with a color key are another image, unless
 // the key writes no /Mask; a width whose rows the LCL does not pad to four
 // bytes is hashed as the LCL holds it
@@ -909,6 +1085,23 @@ begin
   CheckEqual(n4, n3, 'a width of 10 pixels: the same bitmap, one image');
   CheckEqual(n5, n3, 'the same pixels in another bitmap: one image');
   CheckEqual(n7, n6, 'pf32bit: the color key changes nothing');
+  {$ifndef FPC}
+  // pf15bit holds 16 bits per pixel: a difference in the last pixel of a
+  // row is another image (on Delphi 7 pf15bit reads back as pfCustom)
+  b1 := NewBitmap15(false);
+  b2 := NewBitmap15(true);
+  doc := TPdfDocument.Create;
+  try
+    doc.AddPage;
+    n1 := CreateOrGetBitmapImage(doc, b1);
+    n2 := CreateOrGetBitmapImage(doc, b2);
+  finally
+    doc.Free;
+    b1.Free;
+    b2.Free;
+  end;
+  Check(n2 <> n1, 'pf15bit: the last pixel of a row is hashed');
+  {$endif FPC}
   // four rows of 10 pixels, 1 and 8 bits: the row length of the framework -
   // lanes 1 to 3 hold rows only (lane 0 the palette of the VCL first)
   for pf := pf1bit to pf8bit do
@@ -1001,7 +1194,8 @@ begin
     c.Draw(40, 200, empty);
     c.StretchDraw(r, nil);
     c.StretchDraw(r, empty);
-    c.Draw(40, 260, jpg); // converted to a bitmap of its own
+    c.Draw(40, 260, jpg); // its own bytes
+    c.Draw(200, 260, jpg); // the same JPEG: one image drawn twice
     pdf := SaveDoc(doc);
   finally
     doc.Free;
@@ -1013,13 +1207,195 @@ begin
   txt := NormalizePdf(pdf, err);
   CheckEqual(err, '');
   CheckEqual(CountOccurrences('/Subtype/Image', txt), 2, 'the bitmap once, the JPEG once');
-  CheckEqual(CountOccurrences(' Do', txt), 4, 'four drawn');
+  CheckEqual(CountOccurrences('/DCTDecode', txt), 1, 'the JPEG as JPEG');
+  CheckEqual(CountOccurrences(' Do', txt), 5, 'five drawn');
   // 3/4 pt per pixel, Y from the top of the 842 pt page
   Check(HasMatrix(txt, 24, 3, 30, 809), 'Draw: 32 x 4 px at 40, 40');
   Check(HasMatrix(txt, 24, 3, 150, 809), 'Draw: at 200, 40');
   Check(HasMatrix(txt, 96, 24, 30, 728), 'StretchDraw: 128 x 32 px at 40, 120');
   CheckGolden('images_bridge', pdf);
 end;
+
+procedure TRaisingPng.Draw(ACanvas: TCanvas; const Rect: Types.TRect);
+begin
+  ESynException.RaiseU('TRaisingPng.Draw');
+end;
+
+function HeapUsed: PtrUInt;
+begin
+  {$ifdef FPC}
+  result := GetFPCHeapStatus.CurrHeapUsed;
+  {$else}
+  result := 0; // no measure on every Delphi memory manager: the raise only
+  {$endif FPC}
+end;
+
+procedure TPdfImageGoldenTests.BitmapBridgeRaising;
+var
+  doc: TPdfDocumentVcl;
+  bad: TRaisingPng;
+  src: TBitmap;
+  ms: TMemoryStream;
+  r: TRect;
+  i, raised: integer;
+  before: PtrUInt;
+begin
+  src := NewBitmap(pf24bit, 9);
+  ms := TMemoryStream.Create;
+  bad := TRaisingPng.Create;
+  doc := TPdfDocumentVcl.Create;
+  try
+    bad.Assign(src);
+    bad.SaveToStream(ms);
+    ms.Position := 0;
+    bad.LoadFromStream(ms); // not empty: the bridge draws it on a bitmap
+    doc.AddPage;
+    r.Left := 0;
+    r.Top := 0;
+    r.Right := 64;
+    r.Bottom := 16;
+    raised := 0;
+    before := 0;
+    for i := 0 to 4 do
+    begin
+      if i = 1 then
+        before := HeapUsed; // after a first run: what the LCL keeps for good
+      try
+        doc.VclCanvas.Draw(10, 10, bad);
+      except
+        on ESynException do
+          inc(raised);
+      end;
+      try
+        doc.VclCanvas.StretchDraw(r, bad);
+      except
+        on ESynException do
+          inc(raised);
+      end;
+    end;
+    CheckEqual(raised, 10, 'the exception reaches the caller');
+    // two bitmaps a run left behind made 4 KB a run here; the rest is noise
+    Check(HeapUsed < before + 1024, 'no bitmap left behind');
+  finally
+    doc.Free;
+    bad.Free;
+    ms.Free;
+    src.Free;
+  end;
+end;
+
+const
+  // 8 x 8 px of red as a CMYK JPEG (Adobe APP14), written by Pillow 12.3
+  CMYK_JPEG: array[0..350] of byte = (
+    $FF, $D8, $FF, $EE, $00, $0E, $41, $64, $6F, $62, $65, $00, $64, $00, $00, $00,
+    $00, $00, $FF, $DB, $00, $43, $00, $10, $0B, $0C, $0E, $0C, $0A, $10, $0E, $0D,
+    $0E, $12, $11, $10, $13, $18, $28, $1A, $18, $16, $16, $18, $31, $23, $25, $1D,
+    $28, $3A, $33, $3D, $3C, $39, $33, $38, $37, $40, $48, $5C, $4E, $40, $44, $57,
+    $45, $37, $38, $50, $6D, $51, $57, $5F, $62, $67, $68, $67, $3E, $4D, $71, $79,
+    $70, $64, $78, $5C, $65, $67, $63, $FF, $C0, $00, $14, $08, $00, $08, $00, $08,
+    $04, $43, $11, $00, $4D, $11, $00, $59, $11, $00, $4B, $11, $00, $FF, $C4, $00,
+    $1F, $00, $00, $01, $05, $01, $01, $01, $01, $01, $01, $00, $00, $00, $00, $00,
+    $00, $00, $00, $01, $02, $03, $04, $05, $06, $07, $08, $09, $0A, $0B, $FF, $C4,
+    $00, $B5, $10, $00, $02, $01, $03, $03, $02, $04, $03, $05, $05, $04, $04, $00,
+    $00, $01, $7D, $01, $02, $03, $00, $04, $11, $05, $12, $21, $31, $41, $06, $13,
+    $51, $61, $07, $22, $71, $14, $32, $81, $91, $A1, $08, $23, $42, $B1, $C1, $15,
+    $52, $D1, $F0, $24, $33, $62, $72, $82, $09, $0A, $16, $17, $18, $19, $1A, $25,
+    $26, $27, $28, $29, $2A, $34, $35, $36, $37, $38, $39, $3A, $43, $44, $45, $46,
+    $47, $48, $49, $4A, $53, $54, $55, $56, $57, $58, $59, $5A, $63, $64, $65, $66,
+    $67, $68, $69, $6A, $73, $74, $75, $76, $77, $78, $79, $7A, $83, $84, $85, $86,
+    $87, $88, $89, $8A, $92, $93, $94, $95, $96, $97, $98, $99, $9A, $A2, $A3, $A4,
+    $A5, $A6, $A7, $A8, $A9, $AA, $B2, $B3, $B4, $B5, $B6, $B7, $B8, $B9, $BA, $C2,
+    $C3, $C4, $C5, $C6, $C7, $C8, $C9, $CA, $D2, $D3, $D4, $D5, $D6, $D7, $D8, $D9,
+    $DA, $E1, $E2, $E3, $E4, $E5, $E6, $E7, $E8, $E9, $EA, $F1, $F2, $F3, $F4, $F5,
+    $F6, $F7, $F8, $F9, $FA, $FF, $DA, $00, $0E, $04, $43, $00, $4D, $00, $59, $00,
+    $4B, $00, $00, $3F, $00, $F4, $0A, $F3, $FA, $F3, $FA, $F4, $0A, $FF, $D9);
+
+procedure TPdfImageGoldenTests.BitmapBridgeCmykJpeg;
+var
+  doc: TPdfDocumentVcl;
+  jpg: TJpegImage;
+  ms: TMemoryStream;
+  pdf: RawByteString;
+  txt, err: RawUtf8;
+  ok: boolean;
+begin
+  ms := TMemoryStream.Create;
+  jpg := TJpegImage.Create;
+  doc := TPdfDocumentVcl.Create;
+  try
+    ms.WriteBuffer(CMYK_JPEG, SizeOf(CMYK_JPEG));
+    ms.Position := 0;
+    jpg.LoadFromStream(ms);
+    doc.Info.CreationDate := GOLDEN_DATE;
+    doc.AddPage;
+    ok := true;
+    try
+      doc.VclCanvas.Draw(10, 10, jpg);
+    except
+      ok := false;
+    end;
+    Check(ok, 'drawn, not refused');
+    pdf := SaveDoc(doc);
+  finally
+    doc.Free;
+    jpg.Free;
+    ms.Free;
+  end;
+  txt := NormalizePdf(pdf, err);
+  CheckEqual(err, '');
+  CheckEqual(CountOccurrences('/Subtype/Image', txt), 1, 'one image');
+  CheckEqual(CountOccurrences('/DCTDecode', txt), 0, 'decoded');
+end;
+
+procedure TPdfImageGoldenTests.BitmapShortPalette;
+{$ifndef FPC} // the LCL reads the pixels, not the palette
+var
+  doc: TPdfDocument;
+  bmp: TBitmap;
+  lp: record
+    Version, Count: word;
+    Entry: array[0..15] of TPaletteEntry;
+  end;
+  i: integer;
+  name: PdfString;
+  pdf: RawByteString;
+  txt, err: RawUtf8;
+begin
+  bmp := NewBitmap(pf8bit, 0);
+  doc := TPdfDocument.Create;
+  try
+    lp.Version := $300;
+    lp.Count := 16;
+    for i := 0 to 15 do
+    begin
+      lp.Entry[i].peRed := i * 16;
+      lp.Entry[i].peGreen := 0;
+      lp.Entry[i].peBlue := 0;
+      lp.Entry[i].peFlags := 0;
+    end;
+    bmp.Palette := CreatePalette(PLogPalette(@lp)^);
+    doc.AddPage;
+    name := '';
+    try
+      name := CreateOrGetBitmapImage(doc, bmp);
+    except
+      on EPdfInvalidValue do
+        name := '';
+    end;
+    Check(name <> '', 'not refused');
+    pdf := SaveDoc(doc);
+  finally
+    doc.Free;
+    bmp.Free;
+  end;
+  txt := NormalizePdf(pdf, err);
+  CheckEqual(err, '');
+  CheckEqual(CountOccurrences('/Indexed', txt), 1, 'indexed, as 256 entries');
+end;
+{$else}
+begin
+end;
+{$endif FPC}
 
 procedure TPdfImageGoldenTests.BitmapJpeg;
 var
@@ -1449,12 +1825,26 @@ end;
 const
   // the record types, by number: the windows unit of FPC lacks some names
   R_POLYPOLYLINE = 7;
+  R_POLYDRAW = 56;
+  R_FILLRGN = 71;
+  R_EXTSELECTCLIPRGN = 75;
+  R_BITBLT = 76;
+  R_POLYBEZIER16 = 85;
+  R_POLYGON16 = 86;
+  R_POLYDRAW16 = 92;
+  R_OFFSETCLIPRGN = 26;
+  R_SCALEVIEWPORTEXTEX = 31;
+  R_SCALEWINDOWEXTEX = 32;
+  R_EXCLUDECLIPRECT = 29;
+  R_CREATEMONOBRUSH = 93;
+  R_CREATEDIBPATTERNBRUSHPT = 94;
   R_SAVEDC = 33;
   R_SELECTOBJECT = 37;
   R_EXTCREATEFONTINDIRECTW = 82;
   R_RESTOREDC = 34;
   R_CREATEBRUSHINDIRECT = 39;
   R_STRETCHDIBITS = 81;
+  R_SETDIBITSTODEVICE = 80;
   R_EXTTEXTOUTA = 83;
   R_EXTTEXTOUTW = 84;
   R_POLYPOLYLINE16 = 90;
@@ -1506,7 +1896,8 @@ end;
 // the metafile rendered into one page, the PDF normalized and inflated
 function RenderedEmf(Mf: TMetaFile; PxX: integer = 0; PxY: integer = 0;
   TextClipping: TPdfCanvasRenderMetaFileTextClipping = tcAlwaysClip;
-  ScaleX: single = 1; ScaleY: single = 1): RawUtf8;
+  ScaleX: single = 1; ScaleY: single = 1;
+  Positioning: TPdfCanvasRenderMetaFileTextPositioning = tpSetTextJustification): RawUtf8;
 var
   doc: TPdfDocumentGdi;
   ms: TMemoryStream;
@@ -1524,7 +1915,7 @@ begin
     TPdfDocumentGdiAccess(doc).fPrinterPxPerInch.Y := PxY;
     doc.AddPage;
     RenderMetaFile(doc.Canvas, Mf, ScaleX, ScaleY, 0, 0,
-      tpSetTextJustification, 99, 101, TextClipping);
+      Positioning, 99, 101, TextClipping);
     doc.SaveToStream(ms, GOLDEN_DATE);
     FastSetRawByteString(pdf, ms.Memory, ms.Size);
   finally
@@ -2119,6 +2510,7 @@ begin
       doc.SaveToStream(ms, GOLDEN_DATE);
       FastSetRawByteString(pdf, ms.Memory, ms.Size);
       tagged := InflatePdf(NormalizePdf(pdf, err));
+      CheckEqual(err, '', 'tagged normalized');
     finally
       doc.Free;
       ms.Free;
@@ -2232,6 +2624,7 @@ begin
     doc.SaveToStream(ms, GOLDEN_DATE);
     FastSetRawByteString(pdf, ms.Memory, ms.Size);
     two := InflatePdf(NormalizePdf(pdf, err));
+    CheckEqual(err, '', 'two metafiles normalized');
   finally
     doc.Free;
     ms.Free;
@@ -2469,6 +2862,1116 @@ begin
     result := RenderedEmf(mf, 0, 0, tcNeverClip);
   finally
     mf.Free;
+  end;
+end;
+
+// a line drawn between EndPath and StrokePath, with no MoveTo after the
+// path: Kind 0 after a shape, 1 after a MoveTo inside the path
+function LineAfterPathBracketEmf(Kind: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      MoveToEx(mc.Handle, 20, 20, nil);
+      BeginPath(mc.Handle);
+      if Kind = 0 then
+        Rectangle(mc.Handle, 250, 250, 300, 300)
+      else
+      begin
+        MoveToEx(mc.Handle, 10, 10, nil);
+        LineTo(mc.Handle, 50, 10);
+        MoveToEx(mc.Handle, 20, 150, nil);
+      end;
+      EndPath(mc.Handle);
+      LineTo(mc.Handle, 200, 350);
+      StrokePath(mc.Handle);
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+end;
+
+// MoveToEx(10,10), a record of Kind (0 Polyline, 1 Polygon, 2 PolyBezier,
+// 3 PolyPolyline, 4 PolyPolygon, 5 SetPixelV, 6 Polyline beyond 16 bits),
+// then LineTo(10,50); Records32 counts the EMR_POLYLINE records
+function PositionAfterPolyEmf(Kind: integer; out Records32: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pts: array[0..3] of Windows.TPoint;
+  counts: array[0..1] of DWORD;
+begin
+  pts[0].X := 100;
+  pts[0].Y := 100;
+  pts[1].X := 150;
+  pts[1].Y := 50;
+  pts[2].X := 200;
+  pts[2].Y := 150;
+  pts[3].X := 250;
+  pts[3].Y := 100;
+  counts[0] := 2;
+  counts[1] := 2;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      MoveToEx(mc.Handle, 10, 10, nil);
+      case Kind of
+        0:
+          Polyline(mc.Handle, PPoint(@pts)^, 4);
+        1:
+          Polygon(mc.Handle, PPoint(@pts)^, 4);
+        2:
+          PolyBezier(mc.Handle, PPoint(@pts)^, 4);
+        3:
+          PolyPolyline(mc.Handle, PPoint(@pts)^, PDWORD(@counts)^, 2);
+        4:
+          PolyPolygon(mc.Handle, PPoint(@pts)^, PInteger(@counts)^, 2);
+        5:
+          SetPixelV(mc.Handle, 30, 30, 0);
+        6:
+          begin
+            pts[3].X := 40000; // a coordinate beyond 16 bits
+            Polyline(mc.Handle, PPoint(@pts)^, 4);
+          end;
+      end;
+      LineTo(mc.Handle, 10, 50);
+    finally
+      mc.Free;
+    end;
+    Records32 := length(EmfRecords(EmfBytes(mf), EMR_POLYLINE));
+    result := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+end;
+
+// the first two operands of the line of Txt that ends at the #10 at P
+procedure LineOperands(const Txt: RawUtf8; P: PtrInt; out X, Y: double);
+var
+  r: PtrInt;
+  line: RawUtf8;
+begin
+  r := P;
+  while (r > 1) and
+        (Txt[r - 1] <> #10) do
+    dec(r);
+  line := copy(Txt, r, P - r);
+  X := GetExtended(pointer(GetCsvItem(pointer(line), 0, ' ')));
+  Y := GetExtended(pointer(GetCsvItem(pointer(line), 1, ' ')));
+end;
+
+procedure TPdfImageGoldenTests.MetaFileCurrentPositionAfterPoly;
+const
+  WHAT: array[0..6] of RawUtf8 = (
+    'Polyline', 'Polygon', 'PolyBezier', 'PolyPolyline', 'PolyPolygon',
+    'SetPixelV', 'Polyline of 32-bit points');
+var
+  k, n32: integer;
+  txt: RawUtf8;
+  p, q: PtrInt;
+  mx, my, lx, ly: double;
+begin
+  for k := 0 to high(WHAT) do
+  begin
+    txt := PositionAfterPolyEmf(k, n32);
+    Check(txt <> '', Utf8ToString(WHAT[k]));
+    if k = 6 then
+      CheckEqual(n32, 1, 'recorded as EMR_POLYLINE');
+    // the LineTo is the last l; the line before it is its own m
+    p := 0;
+    q := PosEx(' l'#10, txt);
+    while q > 0 do
+    begin
+      p := q;
+      q := PosEx(' l'#10, txt, q + 1);
+    end;
+    Check(p > 0, Utf8ToString(WHAT[k]));
+    if p = 0 then
+      continue;
+    LineOperands(txt, p + 2, lx, ly);
+    while (p > 1) and
+          (txt[p - 1] <> #10) do
+      dec(p);
+    dec(p); // the #10 ending the line before
+    Check((txt[p - 1] = 'm') and
+          (txt[p - 2] = ' '), Utf8ToString(WHAT[k]));
+    LineOperands(txt, p, mx, my);
+    // from (10,10) to (10,50) px: x 7.5 pt, 30 pt between both y
+    CheckSame(mx, 7.5, 0.01, Utf8ToString(WHAT[k]));
+    CheckSame(my - ly, 30, 0.01, Utf8ToString(WHAT[k]));
+  end;
+end;
+
+// one signature for every compiler: the windows units differ
+function GdiPolyDraw(DC: HDC; Points, Types: pointer; Count: integer): BOOL;
+  stdcall; external 'gdi32.dll' name 'PolyDraw';
+
+// MoveToEx(10,10), then a PolyDraw of two lines (Kind 0), one bezier
+// (Kind 1), two lines closing the figure (Kind 2) or two lines with a
+// coordinate beyond 16 bits (Kind 3) from there, outside a path;
+// Records32 counts the EMR_POLYDRAW records
+function PolyDrawEmf(Kind: integer; out Records32: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pts: array[0..2] of Windows.TPoint;
+  types: array[0..2] of byte;
+  n: integer;
+begin
+  pts[0].X := 50;
+  pts[0].Y := 10;
+  pts[1].X := 50;
+  pts[1].Y := 50;
+  pts[2].X := 90;
+  pts[2].Y := 90;
+  if Kind <> 1 then
+  begin
+    types[0] := PT_LINETO;
+    types[1] := PT_LINETO;
+    if Kind = 2 then
+      types[1] := PT_LINETO or PT_CLOSEFIGURE;
+    if Kind = 3 then
+      pts[1].X := 40000;
+    n := 2;
+  end
+  else
+  begin
+    types[0] := PT_BEZIERTO;
+    types[1] := PT_BEZIERTO;
+    types[2] := PT_BEZIERTO;
+    n := 3;
+  end;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      MoveToEx(mc.Handle, 10, 10, nil);
+      GdiPolyDraw(mc.Handle, @pts, @types, n);
+    finally
+      mc.Free;
+    end;
+    Records32 := length(EmfRecords(EmfBytes(mf), R_POLYDRAW));
+    result := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePolyDraw;
+const
+  OP: array[0..3] of RawUtf8 = (' l'#10, ' c'#10, ' l'#10, ' l'#10);
+var
+  k, n32: integer;
+  txt: RawUtf8;
+  p: PtrInt;
+  mx, my: double;
+begin
+  for k := 0 to 3 do
+  begin
+    txt := PolyDrawEmf(k, n32);
+    if k = 3 then
+      CheckEqual(n32, 1, 'EMR_POLYDRAW');
+    if k = 2 then
+      Check(PosEx(' l'#10'h'#10, txt) > 0, 'the figure closed with h');
+    Check(txt <> '', 'rendered');
+    Check(ValidPaths(txt), 'no l or c without a current point');
+    // the line before the first segment: the m at (10,10) px
+    p := PosEx(OP[k], txt);
+    Check(p > 0, 'drawn');
+    if p = 0 then
+      continue;
+    while (p > 1) and
+          (txt[p - 1] <> #10) do
+      dec(p);
+    dec(p);
+    Check((txt[p - 1] = 'm') and
+          (txt[p - 2] = ' '), 'an m before it');
+    LineOperands(txt, p, mx, my);
+    CheckSame(mx, 7.5, 0.01, 'from x = 10 px');
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetPixelWidth0Pen;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pen: HPEN;
+  txt, w: RawUtf8;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      pen := CreatePen(PS_SOLID, 0, 0);
+      SelectObject(mc.Handle, pen);
+      SetPixelV(mc.Handle, 10, 10, 0);
+      MoveToEx(mc.Handle, 20, 20, nil);
+      LineTo(mc.Handle, 200, 20);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcNeverClip);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  // the width the line is stroked with: the last w of the page
+  w := OperandsBefore(txt + '#end', '#end', ' w');
+  Check(w <> '', 'a width written');
+  Check(w <> '0', 'not 0 w');
+  CheckSame(GetExtended(pointer(w)), 0.75, 0.01, 'one pixel');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileNegativeScalePen;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pen: HPEN;
+  txt, line: RawUtf8;
+  p: PUtf8Char;
+  negative: boolean;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      pen := CreatePen(PS_SOLID, 2, 0);
+      SelectObject(mc.Handle, pen);
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Rectangle(mc.Handle, 20, 20, 120, 120);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+      pen := CreatePen(PS_SOLID, 0, 0);
+      SelectObject(mc.Handle, pen);
+      SetPixelV(mc.Handle, 200, 200, 0);
+      MoveToEx(mc.Handle, 20, 200, nil);
+      LineTo(mc.Handle, 150, 200);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcAlwaysClip, -1, -1);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  CheckEqual(OperandsBefore(txt, ' re', ' w'), '1.5', 'the 2 px pen');
+  CheckEqual(OperandsBefore(txt + '#end', '#end', ' w'), '0.75',
+    'the pen of width 0');
+  // the pixel and the pen of width 0: no w operand below 0
+  negative := false;
+  p := pointer(txt);
+  while p <> nil do
+  begin
+    line := GetNextLine(p, p);
+    if (length(line) > 2) and
+       (line[1] = '-') and
+       (copy(line, length(line) - 1, 2) = ' w') then
+      negative := true;
+  end;
+  Check(not negative, 'no negative w');
+end;
+
+// 'ABC' by ExtTextOutW at (10,10) with the advances Dx - x,y pairs with
+// ETO_PDY - rendered with Positioning
+function PdyEmf(const Dx: array of integer; Options: cardinal;
+  Positioning: TPdfCanvasRenderMetaFileTextPositioning): RawUtf8;
+const
+  ABC: array[0..2] of WideChar = ('A', 'B', 'C');
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SetBkMode(mc.Handle, TRANSPARENT);
+      ExtTextOutW(mc.Handle, 10, 10, Options, nil, @ABC, 3, @Dx[0]);
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf, 0, 0, tcNeverClip, 1, 1, Positioning);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileTextPdy;
+const
+  PDY = $2000; // ETO_PDY
+var
+  txt, ref, line: RawUtf8;
+  p: PUtf8Char;
+  xs: array of double;
+begin
+  // exact positions: the x advances step the glyphs, 20 px = 15 pt each
+  txt := PdyEmf([20, 0, 20, 0, 20, 0], PDY, tpExactTextCharacterPositining);
+  Check(txt <> '', 'rendered');
+  p := pointer(txt);
+  while p <> nil do
+  begin
+    line := GetNextLine(p, p);
+    if (length(line) > 3) and
+       (copy(line, length(line) - 2, 3) = ' Td') then
+    begin
+      SetLength(xs, length(xs) + 1);
+      xs[high(xs)] := GetExtended(pointer(GetCsvItem(pointer(line), 0, ' ')));
+    end;
+  end;
+  CheckEqual(length(xs), 3, 'one Td per glyph');
+  if length(xs) = 3 then
+  begin
+    CheckSame(xs[1] - xs[0], 15, 0.01, 'the second glyph');
+    CheckSame(xs[2] - xs[0], 30, 0.01, 'the third glyph');
+  end
+  else
+  begin
+    Check(false, 'the second glyph');
+    Check(false, 'the third glyph');
+  end;
+  // the text's width from the x advances: the scaling of the same advances
+  // without ETO_PDY, whatever the y advances
+  // (the first Tz: the last one sets 100 back)
+  ref := PdyEmf([20, 20, 20], 0, tpSetTextJustification);
+  Check((OperandsBefore(ref, ' Tz', ' Tz') <> '') and
+        (OperandsBefore(ref, ' Tz', ' Tz') <> '100'), 'a scaling to compare');
+  txt := PdyEmf([20, 30, 20, 0, 20, 0], PDY, tpSetTextJustification);
+  CheckEqual(OperandsBefore(txt, ' Tz', ' Tz'),
+    OperandsBefore(ref, ' Tz', ' Tz'), 'the horizontal scaling');
+  txt := PdyEmf([20, 30, 20, 0, 20, 0], PDY, tpExactTextCharacterPositining);
+  CheckEqual(OperandsBefore(txt, ' Tz', ' Tz'),
+    OperandsBefore(ref, ' Tz', ' Tz'), 'exact positions given up');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileOpaqueBackground;
+const
+  W8: array[0..7] of WideChar = ('W', 'W', 'W', 'W', 'W', 'W', 'W', 'W');
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  brush: HBRUSH;
+  r1, r2: Windows.TRect;
+  txt: RawUtf8;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      brush := CreateSolidBrush($0000FF); // red
+      SelectObject(mc.Handle, brush);
+      SetBkColor(mc.Handle, $FF0000); // blue
+      SetBkMode(mc.Handle, TRANSPARENT);
+      SetRect(r1, 10, 10, 30, 40);
+      ExtTextOutW(mc.Handle, 10, 10, ETO_OPAQUE, @r1, @W8, 8, nil);
+      SetRect(r2, 100, 60, 140, 80);
+      ExtTextOutW(mc.Handle, 100, 60, ETO_OPAQUE, @r2, nil, 0, nil);
+      SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+      DeleteObject(brush);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcClipReference);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  Check(PosEx(#10'0 0 1 rg'#10, txt) > 0, 'filled in the background colour');
+  Check(PosEx(#10'1 0 0 rg'#10, txt) = 0, 'not in the brush colour');
+  Check(PosEx(#10'W'#10, txt) = 0, 'the text not clipped: no ETO_CLIPPED');
+  // (10,10)-(30,40) and (100,60)-(140,80) px, each filled
+  Check(PosEx(#10'7.5 812 15 22.5 re'#10'f'#10, txt) > 0, 'the text rectangle');
+  Check(PosEx(#10'75 782 30 15 re'#10'f'#10, txt) > 0,
+    'the rectangle with no characters');
+  // ETO_CLIPPED text right-aligned in the OPAQUE mode: the background fills
+  // the clip rectangle (50,100)-(130,130) px
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      brush := CreateSolidBrush($FF0000);
+      SelectObject(mc.Handle, brush);
+      SetBkColor(mc.Handle, $FF0000);
+      SetBkMode(mc.Handle, OPAQUE);
+      SetTextAlign(mc.Handle, TA_RIGHT);
+      SetRect(r1, 50, 100, 130, 130);
+      ExtTextOutW(mc.Handle, 130, 100, ETO_CLIPPED, @r1, @W8, 2, nil);
+      SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+      DeleteObject(brush);
+    finally
+      mc.Free;
+    end;
+    txt := RenderedEmf(mf, 0, 0, tcClipReference);
+  finally
+    mf.Free;
+  end;
+  Check(PosEx(#10'37.5 744.5 60 22.5 re'#10'f'#10, txt) > 0,
+    'the background of the clipped text');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileStretchDIBitsPatCopy;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  brush: HBRUSH;
+  bmi: TBitmapInfo;
+  pix: array[0..15] of cardinal;
+  txt: RawUtf8;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 200;
+    mf.Height := 200;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      brush := CreateSolidBrush($0000FF); // red
+      SelectObject(mc.Handle, brush);
+      FillChar(bmi, SizeOf(bmi), 0);
+      bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+      bmi.bmiHeader.biWidth := 4;
+      bmi.bmiHeader.biHeight := 4;
+      bmi.bmiHeader.biPlanes := 1;
+      bmi.bmiHeader.biBitCount := 32;
+      FillChar(pix, SizeOf(pix), 0);
+      StretchDIBits(mc.Handle, 10, 10, 64, 64, 0, 0, 4, 4, @pix, bmi,
+        DIB_RGB_COLORS, PATCOPY);
+      SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+      DeleteObject(brush);
+    finally
+      mc.Free;
+    end;
+    CheckEqual(length(EmfRecords(EmfBytes(mf), R_STRETCHDIBITS)), 1,
+      'recorded as EMR_STRETCHDIBITS');
+    txt := RenderedEmf(mf);
+  finally
+    mf.Free;
+  end;
+  Check(txt <> '', 'rendered');
+  CheckEqual(CountOccurrences('/Subtype/Image', txt), 0, 'no image');
+  Check(PosEx(#10'1 0 0 rg'#10, txt) > 0, 'in the brush colour');
+  // (10,10)-(74,74) px
+  Check(PosEx(#10'7.5 786.5 48 48 re'#10'f'#10, txt) > 0, 'the destination filled');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedPolyCounts;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  pts: array[0..3] of Windows.TPoint;
+  types: array[0..2] of byte;
+  counts: array[0..1] of integer;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+  txt: RawUtf8;
+  raised: boolean;
+begin
+  pts[0].X := 10;
+  pts[0].Y := 10;
+  pts[1].X := 50;
+  pts[1].Y := 10;
+  pts[2].X := 50;
+  pts[2].Y := 50;
+  pts[3].X := 10;
+  pts[3].Y := 50;
+  types[0] := PT_LINETO;
+  types[1] := PT_LINETO;
+  types[2] := PT_LINETO;
+  counts[0] := 2;
+  counts[1] := 2;
+  txt := '';
+  raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Polygon(mc.Handle, pts, 3);
+      PolyPolygon(mc.Handle, pts, counts, 2);
+      PolyBezier(mc.Handle, pts, 4);
+      MoveToEx(mc.Handle, 10, 10, nil);
+      GdiPolyDraw(mc.Handle, @pts, @types, 3);
+      Rectangle(mc.Handle, 100, 100, 150, 150); // drawn after them
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    // the counts after EMR and rclBounds (24 bytes)
+    recs := EmfRecords(bytes, R_POLYGON16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYGON16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 100000000;
+    recs := EmfRecords(bytes, R_POLYPOLYGON16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYPOLYGON16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 32])^ := $7FFFFFFF; // aPolyCounts[0]
+    recs := EmfRecords(bytes, R_POLYBEZIER16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYBEZIER16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 3; // not 3n+1
+    recs := EmfRecords(bytes, R_POLYDRAW16);
+    if CheckEqual(length(recs), 1, 'EMR_POLYDRAW16') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 100000000;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      txt := RenderedEmf(mf);
+    except
+      raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+  Check(not raised, 'rendered without an exception');
+  Check(PosEx(' l'#10, txt) = 0, 'no line of the skipped records');
+  Check(PosEx(' c'#10, txt) = 0, 'no curve of the skipped records');
+  Check(PosEx(' re'#10, txt) > 0, 'the rectangle after them drawn');
+end;
+
+// a 4x4 bitmap by StretchDIBits (Kind 0) or BitBlt (Kind 1), the record
+// patched by Patch: its offBmiSrc moved far (0) or its DIB header made
+// 64x64 for the 4x4 bits (1); the rendered page, '' when it raised
+function BitmapRecordEmf(Kind, Patch: integer; out Raised: boolean): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bmi: TBitmapInfo;
+  pix: array[0..15] of cardinal;
+  bmp: TBitmap;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+  rec: PAnsiChar;
+  offbmi: PCardinal;
+begin
+  result := '';
+  Raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 200;
+    mf.Height := 200;
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf24bit;
+      bmp.Width := 4;
+      bmp.Height := 4;
+      bmp.Canvas.Brush.Color := clRed;
+      bmp.Canvas.Pixels[0, 0] := clRed;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        if Kind = 0 then
+        begin
+          FillChar(bmi, SizeOf(bmi), 0);
+          bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+          bmi.bmiHeader.biWidth := 4;
+          bmi.bmiHeader.biHeight := 4;
+          bmi.bmiHeader.biPlanes := 1;
+          bmi.bmiHeader.biBitCount := 32;
+          FillChar(pix, SizeOf(pix), $80);
+          StretchDIBits(mc.Handle, 10, 10, 40, 40, 0, 0, 4, 4, @pix, bmi,
+            DIB_RGB_COLORS, SRCCOPY);
+        end
+        else
+          BitBlt(mc.Handle, 10, 10, 4, 4, bmp.Canvas.Handle, 0, 0, SRCCOPY);
+      finally
+        mc.Free;
+      end;
+    finally
+      bmp.Free;
+    end;
+    bytes := EmfBytes(mf);
+    if Kind = 0 then
+      recs := EmfRecords(bytes, R_STRETCHDIBITS)
+    else
+      recs := EmfRecords(bytes, R_BITBLT);
+    if length(recs) <> 1 then
+      exit;
+    UniqueRawUtf8(RawUtf8(bytes));
+    rec := @PByteArray(bytes)[recs[0]];
+    if Kind = 0 then
+      offbmi := @PEMRStretchDIBits(rec)^.offBmiSrc
+    else
+      offbmi := @PEMRBitBlt(rec)^.offBmiSrc;
+    if Patch = 0 then
+      offbmi^ := $7FFFFFF0
+    else
+    begin
+      PBitmapInfoHeader(rec + offbmi^)^.biWidth := 64;
+      PBitmapInfoHeader(rec + offbmi^)^.biHeight := 64;
+    end;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      result := RenderedEmf(mf);
+    except
+      Raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapOutsideRecord;
+var
+  kind, patch: integer;
+  raised: boolean;
+  txt: RawUtf8;
+begin
+  for kind := 0 to 1 do
+    for patch := 0 to 1 do
+    begin
+      txt := BitmapRecordEmf(kind, patch, raised);
+      Check(not raised, 'no exception');
+      Check(txt <> '', 'rendered');
+      CheckEqual(CountOccurrences('/Subtype/Image', txt), 0, 'no image');
+    end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedRegion;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  rgn: HRGN;
+  brush: HBRUSH;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+  txt: RawUtf8;
+  raised: boolean;
+begin
+  txt := '';
+  raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      rgn := CreateRectRgn(20, 20, 120, 120);
+      brush := CreateSolidBrush($0000FF); // red
+      FillRgn(mc.Handle, rgn, brush);
+      SelectClipRgn(mc.Handle, rgn);
+      DeleteObject(rgn);
+      DeleteObject(brush);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Rectangle(mc.Handle, 50, 50, 100, 100); // drawn after them
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    UniqueRawUtf8(RawUtf8(bytes));
+    recs := EmfRecords(bytes, R_EXTSELECTCLIPRGN);
+    // the rectangles of the region: rdh.nCount at 24
+    if CheckEqual(length(recs), 1, 'EMR_EXTSELECTCLIPRGN') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := 1000000;
+    recs := EmfRecords(bytes, R_FILLRGN);
+    // the size of its region data, cbRgnData at 24
+    if CheckEqual(length(recs), 1, 'EMR_FILLRGN') then
+      PCardinal(@PByteArray(bytes)[recs[0] + 24])^ := $7FFFFFF0;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      txt := RenderedEmf(mf, 0, 0, tcNeverClip);
+    except
+      raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+  Check(not raised, 'rendered without an exception');
+  Check(PosEx(#10'W'#10, txt) = 0, 'no clip of the skipped region');
+  Check(PosEx(#10'1 0 0 rg'#10, txt) = 0, 'no fill of the skipped region');
+  Check(PosEx(' re'#10, txt) > 0, 'the rectangle after them drawn');
+end;
+
+// 'Hello' by ExtTextOutW, then a rectangle; the text record patched: nChars
+// $FFFFFFFF (Kind 0) or 200000 (1), offString far (2); '' when it raised
+function MalformedTextEmf(Kind: integer; out Raised: boolean): RawUtf8;
+const
+  HELLO: array[0..4] of WideChar = ('H', 'e', 'l', 'l', 'o');
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+begin
+  result := '';
+  Raised := false;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 400;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      ExtTextOutW(mc.Handle, 10, 10, 0, nil, @HELLO, 5, nil);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      SelectObject(mc.Handle, GetStockObject(NULL_BRUSH));
+      Rectangle(mc.Handle, 50, 50, 100, 100); // drawn after it
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    UniqueRawUtf8(RawUtf8(bytes));
+    recs := EmfRecords(bytes, R_EXTTEXTOUTW);
+    if length(recs) <> 1 then
+      exit;
+    // EMRTEXT.nChars at 44, offString at 48
+    case Kind of
+      0:
+        PCardinal(@PByteArray(bytes)[recs[0] + 44])^ := $FFFFFFFF;
+      1:
+        PCardinal(@PByteArray(bytes)[recs[0] + 44])^ := 200000;
+    else
+      PCardinal(@PByteArray(bytes)[recs[0] + 48])^ := $7FFFFFF0;
+    end;
+    mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+    try
+      result := RenderedEmf(mf, 0, 0, tcNeverClip);
+    except
+      Raised := true;
+    end;
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedText;
+var
+  k: integer;
+  raised: boolean;
+  txt: RawUtf8;
+begin
+  for k := 0 to 2 do
+  begin
+    txt := MalformedTextEmf(k, raised);
+    Check(not raised, 'rendered without an exception');
+    Check(PosEx(' Tj'#10, txt) = 0, 'no text of the record');
+    Check(PosEx(' re'#10, txt) > 0, 'the rectangle after it drawn');
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileForeignComments;
+var
+  fn: TFileName;
+  bmp: TBitmap;
+  jpg: TJpegImage;
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  docA, docB: TPdfDocumentGdi;
+  grpA, grpB: TPdfOptionalContentGroup;
+  r: TRect; // as GdiCommentJpegDirect declares it: mormot.pdf's on FPC
+  comment: RawByteString;
+  pdf: RawByteString;
+  txt, err: RawUtf8;
+  pass: integer;
+begin
+  fn := TemporaryFileName;
+  bmp := NewBitmap(pf24bit, 9);
+  jpg := TJpegImage.Create;
+  try
+    jpg.Assign(bmp);
+    jpg.SaveToFile(fn);
+  finally
+    jpg.Free;
+    bmp.Free;
+  end;
+  docA := TPdfDocumentGdi.Create;
+  try
+    docA.UseOptionalContent := true;
+    docA.AddPage;
+    grpA := docA.CreateOptionalContentGroup(nil, 'A', true);
+    // pass 0: a jpeg comment written as another process would, and the
+    // group of another document; pass 1: both recorded for this document
+    for pass := 0 to 1 do
+    begin
+      mf := TMetaFile.Create;
+      docB := TPdfDocumentGdi.Create;
+      try
+        docB.UseOptionalContent := true;
+        docB.EmbeddedTTF := false;
+        docB.StandardFontsReplace := true;
+        docB.AddPage;
+        grpB := docB.CreateOptionalContentGroup(nil, 'B', true);
+        mf.Width := 200;
+        mf.Height := 100;
+        mc := TMetaFileCanvas.Create(mf, 0);
+        try
+          r.Left := 10;
+          r.Top := 10;
+          r.Right := 50;
+          r.Bottom := 40;
+          if pass = 0 then
+          begin
+            FastSetRawByteString(comment, nil, 1 + SizeOf(r));
+            comment[1] := AnsiChar(ord(pgcJpegDirect));
+            MoveFast(r, comment[2], SizeOf(r));
+            Append(comment, StringToUtf8(fn)); // no +: FPC 3.2.2 Win32
+            {$ifdef FPC}
+            Windows.GdiComment(mc.Handle, length(comment), PByte(comment)^);
+            {$else}
+            Windows.GdiComment(mc.Handle, length(comment), pointer(comment));
+            {$endif FPC}
+            GdiCommentBeginMarkContent(mc.Handle, grpA);
+          end
+          else
+          begin
+            GdiCommentJpegDirect(mc.Handle, StringToUtf8(fn), r);
+            GdiCommentBeginMarkContent(mc.Handle, grpB);
+          end;
+          mc.Rectangle(60, 10, 120, 50);
+          GdiCommentEndMarkContent(mc.Handle);
+        finally
+          mc.Free;
+        end;
+        RenderMetaFile(docB.Canvas, mf);
+        pdf := SaveDoc(docB);
+      finally
+        docB.Free;
+        mf.Free;
+      end;
+      txt := NormalizePdf(pdf, err);
+      CheckEqual(err, '');
+      Check(PosEx(' re'#10, txt) > 0, 'the rectangle drawn');
+      Check(BalancedStreams(txt), 'marked content closed');
+      if pass = 0 then
+      begin
+        Check(PosEx('/Subtype/Image', txt) = 0, 'a file name of another metafile not read');
+        Check(PosEx('/OC /oc', txt) = 0, 'a group of another document not used');
+        Check(PosEx('/OC BMC', txt) > 0, 'its marked content kept without the group');
+      end
+      else
+      begin
+        Check(PosEx('/Subtype/Image', txt) > 0, 'a recorded file name read');
+        Check(PosEx('/OC /oc', txt) > 0, 'a group of this document used');
+        Check(PosEx('/OC BMC', txt) = 0, 'no marked content without a group');
+      end;
+    end;
+  finally
+    docA.Free;
+    DeleteFile(fn);
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePatternBrush;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  bmp: HBITMAP;
+  brush: HBRUSH;
+  rgn: HRGN;
+  dib: RawByteString;
+  hdr: PBitmapInfoHeader;
+  txt: RawUtf8;
+  kind: integer;
+const
+  MONOBITS: array[0..7] of word = ($AA, $55, $AA, $55, $AA, $55, $AA, $55);
+begin
+  for kind := 0 to 1 do
+  begin
+    bmp := 0;
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 200;
+      mf.Height := 100;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        dc := mc.Handle;
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        SelectObject(dc, GetStockObject(BLACK_BRUSH));
+        Rectangle(dc, 10, 10, 50, 50); // filled black
+        if kind = 0 then
+        begin
+          bmp := CreateBitmap(8, 8, 1, 1, @MONOBITS);
+          brush := CreatePatternBrush(bmp);
+        end
+        else
+        begin
+          // a packed DIB: 8x8 pixels of 24 bits, rows of 24 bytes
+          FastSetRawByteString(dib, nil, SizeOf(TBitmapInfoHeader) + 8 * 24);
+          FillCharFast(pointer(dib)^, length(dib), $80);
+          hdr := pointer(dib);
+          FillCharFast(hdr^, SizeOf(hdr^), 0);
+          hdr^.biSize := SizeOf(hdr^);
+          hdr^.biWidth := 8;
+          hdr^.biHeight := 8;
+          hdr^.biPlanes := 1;
+          hdr^.biBitCount := 24;
+          hdr^.biCompression := BI_RGB;
+          brush := CreateDIBPatternBrushPt(pointer(dib), DIB_RGB_COLORS);
+        end;
+        SelectObject(dc, brush);
+        Rectangle(dc, 100, 10, 140, 50); // the pattern: not filled black
+        SelectObject(dc, GetStockObject(BLACK_PEN));
+        Pie(dc, 10, 60, 50, 95, 50, 60, 10, 60); // stroked, not filled
+        Chord(dc, 60, 60, 100, 95, 100, 60, 60, 60);
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        SelectObject(dc, GetStockObject(BLACK_BRUSH));
+        rgn := CreateRectRgn(150, 10, 190, 50);
+        FillRgn(dc, rgn, brush); // its own brush, black stays selected
+        DeleteObject(rgn);
+        Rectangle(dc, 150, 60, 190, 100); // filled black
+        DeleteObject(brush);
+      finally
+        mc.Free;
+      end;
+      if kind = 0 then
+        Check(length(EmfRecords(EmfBytes(mf), R_CREATEMONOBRUSH)) = 1,
+          'a mono brush recorded')
+      else
+        Check(length(EmfRecords(EmfBytes(mf), R_CREATEDIBPATTERNBRUSHPT)) = 1,
+          'a DIB pattern brush recorded');
+      txt := RenderedEmf(mf);
+      CheckEqual(CountOccurrences(#10'f'#10, txt), 2, 'only the black rectangles filled');
+      CheckEqual(CountOccurrences(#10'S'#10, txt), 2, 'pie and chord stroked only');
+      Check(PosEx(#10'7.5 804.5 30 30 re'#10'f'#10, txt) > 0,
+        'the first black rectangle where it was drawn');
+      Check(PosEx(#10'112.5 767 30 30 re'#10'f'#10, txt) > 0,
+        'black selected again after FillRgn');
+    finally
+      mf.Free;
+      if bmp <> 0 then
+        DeleteObject(bmp);
+    end;
+  end;
+end;
+
+// a black square at 0,0-40,40 after one of the clip records
+function ClipRecordEmf(Kind: integer; out Records: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  rgn: HRGN;
+  bytes: RawByteString;
+  recs: TIntegerDynArray;
+begin
+  Records := 0;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      dc := mc.Handle;
+      SelectObject(dc, GetStockObject(NULL_PEN));
+      SelectObject(dc, GetStockObject(BLACK_BRUSH));
+      case Kind of
+        0:
+          ExcludeClipRect(dc, 10, 10, 20, 20);
+        1:
+          begin
+            IntersectClipRect(dc, 0, 0, 30, 30);
+            rgn := CreateRectRgn(10, 10, 50, 50);
+            ExtSelectClipRgn(dc, rgn, RGN_AND);
+            DeleteObject(rgn);
+          end;
+      else
+        begin
+          IntersectClipRect(dc, 0, 0, 20, 20);
+          OffsetClipRgn(dc, 10, 10);
+        end;
+      end;
+      Rectangle(dc, 0, 0, 41, 41);
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    case Kind of
+      0:
+        Records := length(EmfRecords(bytes, R_EXCLUDECLIPRECT));
+      1:
+        begin
+          // EMREXTSELECTCLIPRGN.iMode at 12
+          recs := EmfRecords(bytes, R_EXTSELECTCLIPRGN);
+          if (length(recs) = 1) and
+             (PInteger(@PByteArray(bytes)[recs[0] + 12])^ = RGN_AND) then
+            Records := 1;
+        end;
+    else
+      Records := length(EmfRecords(bytes, R_OFFSETCLIPRGN));
+    end;
+    result := RenderedEmf(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileClipRecords;
+var
+  txt: RawUtf8;
+  n: integer;
+begin
+  // the hole at 7.5..15 pt: four boxes around it, within the header bounds
+  // GDI records for this square (0..30 pt) a device pixel wider, clip it
+  txt := ClipRecordEmf(0, n);
+  CheckEqual(n, 1, 'ExcludeClipRect recorded');
+  Check(PosEx(#10'W'#10, txt) > 0, 'a clip');
+  CheckEqual(CountOccurrences(' re'#10, txt), 5, 'four boxes and the square');
+  Check(PosEx(#10'15 827 15.75 7.5 re'#10, txt) > 0, 'the box right of the hole');
+  // 0..30 and 10..50: 10..30 px, 7.5..22.5 pt
+  txt := ClipRecordEmf(1, n);
+  CheckEqual(n, 1, 'ExtSelectClipRgn RGN_AND recorded');
+  Check(PosEx(#10'7.5 819.5 15 15 re'#10, txt) > 0, 'the intersection clips');
+  // 0..20 moved by 10: 10..30 px
+  txt := ClipRecordEmf(2, n);
+  CheckEqual(n, 1, 'OffsetClipRgn recorded');
+  Check(PosEx(#10'7.5 819.5 15 15 re'#10, txt) > 0, 'the moved region clips');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
+var
+  k: integer;
+  txt, line: RawUtf8;
+  p, q, r: PtrInt;
+begin
+  for k := 0 to 1 do
+  begin
+    txt := LineAfterPathBracketEmf(k);
+    Check(txt <> '', 'rendered');
+    Check(ValidPaths(txt), 'every l after an m');
+    // the line right before the first l is the m of the line's own start,
+    // the position GDI draws it from: x = 20 px, 15 pt
+    p := PosEx(' l'#10, txt);
+    while (p > 1) and
+          (txt[p - 1] <> #10) do
+      dec(p);
+    q := p - 1; // the #10 ending the line before
+    Check((q > 2) and
+          (txt[q - 1] = 'm') and
+          (txt[q - 2] = ' '), 'an m right before the line');
+    r := q;
+    while (r > 1) and
+          (txt[r - 1] <> #10) do
+      dec(r);
+    line := copy(txt, r, q - r);
+    CheckSame(GetExtended(pointer(GetCsvItem(pointer(line), 0, ' '))), 15,
+      0.01, 'from x = 20 px');
   end;
 end;
 
@@ -3107,9 +4610,9 @@ begin
   end;
 end;
 
-// SYSTEM_FONT text on an opaque background at device pixel 320,320, aligned
-// by Align, at Mapped device pixels per logical unit
-function StockTextEmf(Mapped, Align: integer): RawUtf8;
+// SYSTEM_FONT (or Font) text on an opaque background at device pixel 320,320,
+// aligned by Align, at Mapped device pixels per logical unit
+function StockTextEmf(Mapped, Align: integer; Font: HFONT = 0): RawUtf8;
 var
   mf: TMetaFile;
   mc: TMetaFileCanvas;
@@ -3130,7 +4633,9 @@ begin
         SetWindowExtEx(dc, 100, 100, nil);
         SetViewportExtEx(dc, 100 * Mapped, 100 * Mapped, nil);
       end;
-      SelectObject(dc, GetStockObject(SYSTEM_FONT));
+      if Font = 0 then
+        Font := GetStockObject(SYSTEM_FONT);
+      SelectObject(dc, Font);
       SelectObject(dc, brush); // the background drawn in the brush's colour
       SetBkMode(dc, OPAQUE);
       SetBkColor(dc, $0000FF);
@@ -3222,6 +4727,79 @@ begin
       inc(e);
     result := result + copy(Txt, p + 10, e - p - 10) + ' ';
     p := PosEx('/BaseFont/', Txt, e);
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBackgroundAligned;
+const
+  ALIGNS: array[0..3] of integer = (
+    TA_LEFT or TA_TOP, TA_RIGHT or TA_TOP, TA_CENTER or TA_TOP,
+    TA_LEFT or TA_BOTTOM);
+  REFX = 240; // 320 px at 3/4 pt
+  REFY = 602; // 842 - 240
+var
+  a: PtrInt;
+  paths: TRawUtf8DynArray;
+  b: TPdfBox;
+  h, v: boolean;
+  font: HFONT;
+  old: HGDIOBJ;
+  dc: HDC;
+  tm: TTextMetric;
+begin
+  // a font of negative height, as the VCL makes them: its cell is taller
+  // than the height by the internal leading - GDI's tmHeight
+  font := CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, 0, 0, 0,
+    0, 'Arial');
+  try
+    dc := GetDC(0);
+    old := SelectObject(dc, font);
+    GetTextMetrics(dc, tm);
+    SelectObject(dc, old);
+    ReleaseDC(0, dc);
+    for a := 0 to 1 do
+    begin
+      paths := PaintedPaths(StockTextEmf(1, ALIGNS[a * 3], font));
+      if length(paths) = 1 then
+        b := PathBox(paths[0])
+      else
+        b := Box(0, 0, 0, 0);
+      Check(Abs(b.Height - tm.tmHeight * 0.75) < 0.5, 'the whole cell');
+      if a = 0 then
+        Check(Abs(b.Top + b.Height - REFY) < 0.5, 'its top at the reference')
+      else
+        Check(Abs(b.Top - REFY) < 0.5, 'its bottom at the reference');
+    end;
+  finally
+    DeleteObject(font);
+  end;
+  for a := 0 to high(ALIGNS) do
+  begin
+    paths := PaintedPaths(StockTextEmf(1, ALIGNS[a]));
+    CheckEqual(length(paths), 1, 'one background box');
+    if length(paths) <> 1 then
+    begin
+      Check(false, 'no box to place');
+      Check(false, 'no box to place');
+      continue;
+    end;
+    b := PathBox(paths[0]);
+    case ALIGNS[a] and TA_CENTER of
+      TA_RIGHT:
+        h := Abs(b.Left + b.Width - REFX) < 0.5;
+      TA_CENTER:
+        h := Abs(b.Left + b.Width / 2 - REFX) < 0.5;
+    else
+      h := Abs(b.Left - REFX) < 0.5;
+    end;
+    Check(h, 'horizontally at the reference as aligned');
+    case ALIGNS[a] and TA_BASELINE of
+      TA_BOTTOM:
+        v := Abs(b.Top - REFY) < 0.5;
+    else
+      v := Abs(b.Top + b.Height - REFY) < 0.5;
+    end;
+    Check(v, 'vertically at the reference as aligned');
   end;
 end;
 
@@ -3475,18 +5053,16 @@ var
   auto, zero: RawUtf8;
   raised: boolean;
 begin
-  { MM_ISOTROPIC divides by the printer resolution: one of 0 - a printer DC
-    that failed - was kept, as only its X was checked }
+  { the metric map modes scale by the printer resolution: one of 0 - a
+    printer DC that failed - was kept, as only its X was checked }
   mf := TMetaFile.Create;
   try
     mf.Width := 400;
     mf.Height := 400;
     mc := TMetaFileCanvas.Create(mf, 0);
     try
-      SetMapMode(mc.Handle, MM_ISOTROPIC);
-      SetWindowExtEx(mc.Handle, 1000, 1000, nil);
-      SetViewportExtEx(mc.Handle, 300, 300, nil);
-      Windows.Rectangle(mc.Handle, 100, 100, 600, 400);
+      SetMapMode(mc.Handle, MM_LOMETRIC);
+      Windows.Rectangle(mc.Handle, 100, -100, 600, -400);
     finally
       mc.Free;
     end;
@@ -3744,6 +5320,133 @@ begin
              (q > Pos));
 end;
 
+// the line before the first 'n' that follows no path construction or clip
+// operator: '' when every 'n' ends a path object (ISO 32000-1 8.2, figure 9)
+function StrayPathEnd(const Txt: RawUtf8): RawUtf8;
+var
+  lines: TRawUtf8DynArray;
+  i: PtrInt;
+  op: RawUtf8;
+begin
+  result := '';
+  CsvToRawUtf8DynArray(pointer(Txt), lines, #10);
+  for i := 1 to high(lines) do
+    if lines[i] = 'n' then
+    begin
+      op := lines[i - 1];
+      if PosEx(' ', op) > 0 then
+        op := SplitRight(op, ' ');
+      if (op <> 'm') and (op <> 'l') and (op <> 'c') and (op <> 'v') and
+         (op <> 'y') and (op <> 'h') and (op <> 're') and (op <> 'W') and
+         (op <> 'W*') then
+      begin
+        result := lines[i - 1];
+        exit;
+      end;
+    end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileNoStrayN;
+const
+  KINDS: array[0..2] of integer = (0, 2, 5);
+var
+  i, j: integer;
+  txt: RawUtf8;
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  brush: HBRUSH;
+  bmi: TBitmapInfo;
+  pix: array[0..15] of cardinal;
+  r: Windows.TRect;
+  pts: array[0..5] of Windows.TPoint;
+  counts: array[0..1] of integer;
+begin
+  // a clip pushed or popped, the clip of clipped text
+  for i := 0 to high(KINDS) do
+  begin
+    txt := ClipBoxEmf(KINDS[i], 1, 100);
+    Check(PosEx('W'#10'n'#10, txt) > 0, 'the clip ends its path');
+    CheckEqual(StrayPathEnd(txt), '', 'clip kind ' + IntToStr(KINDS[i]));
+  end;
+  // the q of RenderMetaFile followed by a fill, a path bracket, a painted
+  // path, a polypolygon; a line of a null pen still ends its path with 'n'
+  for i := 0 to 4 do
+  begin
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 400;
+      mf.Height := 400;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        brush := CreateSolidBrush($0000FF);
+        SelectObject(mc.Handle, brush);
+        SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+        case i of
+          0:
+            begin
+              FillChar(bmi, SizeOf(bmi), 0);
+              bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+              bmi.bmiHeader.biWidth := 4;
+              bmi.bmiHeader.biHeight := 4;
+              bmi.bmiHeader.biPlanes := 1;
+              bmi.bmiHeader.biBitCount := 32;
+              FillChar(pix, SizeOf(pix), 0);
+              StretchDIBits(mc.Handle, 10, 10, 64, 64, 0, 0, 4, 4, @pix, bmi,
+                DIB_RGB_COLORS, PATCOPY);
+              SetBkColor(mc.Handle, $FF0000);
+              SetRect(r, 100, 60, 140, 80);
+              ExtTextOutW(mc.Handle, 100, 60, ETO_OPAQUE, @r, nil, 0, nil);
+            end;
+          1, 2, 3:
+            begin
+              BeginPath(mc.Handle);
+              MoveToEx(mc.Handle, 20, 20, nil);
+              LineTo(mc.Handle, 200, 20);
+              LineTo(mc.Handle, 200, 200);
+              EndPath(mc.Handle);
+              SaveDC(mc.Handle);
+              IntersectClipRect(mc.Handle, 0, 0, 300, 300);
+              RestoreDC(mc.Handle, -1); // a clip removed before the painting
+              case i of
+                1:
+                  FillPath(mc.Handle);
+                2:
+                  StrokePath(mc.Handle);
+                3:
+                  StrokeAndFillPath(mc.Handle);
+              end;
+              SelectObject(mc.Handle, GetStockObject(NULL_PEN));
+              MoveToEx(mc.Handle, 20, 300, nil);
+              LineTo(mc.Handle, 200, 300); // GDI draws nothing: 'l n'
+            end;
+          4:
+            begin
+              for j := 0 to 5 do
+              begin
+                pts[j].X := 10 + 50 * (j mod 3);
+                pts[j].Y := 10 + 80 * ord(j mod 3 = 1) + 100 * (j div 3);
+              end;
+              counts[0] := 3;
+              counts[1] := 3;
+              PolyPolygon(mc.Handle, PPoint(@pts)^, PInteger(@counts)^, 2);
+            end;
+        end;
+        SelectObject(mc.Handle, GetStockObject(WHITE_BRUSH));
+        DeleteObject(brush);
+      finally
+        mc.Free;
+      end;
+      txt := RenderedEmf(mf);
+    finally
+      mf.Free;
+    end;
+    Check(txt <> '', 'rendered');
+    CheckEqual(StrayPathEnd(txt), '', 'case ' + IntToStr(i));
+    if i in [1..3] then
+      Check(PosEx(' l'#10'n'#10, txt) > 0, 'a null pen line ends with n');
+  end;
+end;
+
 procedure TPdfImageGoldenTests.MetaFileClipBoxes;
 const
   SCALE: array[0..2] of integer = (1, 10, 10);
@@ -3769,6 +5472,8 @@ begin
         [kind, SCALE[s], VIEW[s]]));
       txt := ClipBoxEmf(kind, SCALE[s], VIEW[s]);
       paths := PaintedPaths(txt);
+      // a clip path ends with its painting operator, not with Q (8.5.4)
+      Check(PosEx(#10'W'#10'Q'#10, txt) = 0, msg + ': W then Q');
       if CheckFailed(length(paths) > 0, msg) then
         continue;
       poly := PathBox(paths[0]);
@@ -3801,6 +5506,724 @@ begin
               SameBox(clip, poly) and
               ClipHolds(txt, at, paint), msg);
     end;
+end;
+
+const
+  // the steps of MetaFileIsotropic: SetMapMode, SetWindowExtEx,
+  // SetViewportExtEx, SetViewportOrgEx, SaveDC, RestoreDC; 0 ends
+  ISO_MAP = 1;
+  ISO_WIN = 2;
+  ISO_VIEW = 3;
+  ISO_ORG = 4;
+  ISO_SAVE = 5;
+  ISO_RESTORE = 6;
+  ISO_STEPS: array[0..14, 0..5, 0..2] of integer = (
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 300),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 600, 300),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, -300),
+     (ISO_ORG, 0, 300), (0, 0, 0), (0, 0, 0)),
+    // the rounded height decides: 4 * 3 / 9 rounds to 1, both kept
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 9, 3), (ISO_VIEW, 4, 1),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    // the viewport made isotropic stays so for the next window
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_WIN, 1000, 2000), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_SAVE, 0, 0), (ISO_RESTORE, 0, 0), (ISO_WIN, 1000, 2000)),
+    // a zero extent is refused
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_WIN, 0, 1000), (0, 0, 0), (0, 0, 0)),
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_VIEW, 0, 300), (0, 0, 0), (0, 0, 0)),
+    // no extents: those of MM_LOMETRIC on the reference device
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_ORG, 0, 300), (0, 0, 0),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    // set again: no new start
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_MAP, MM_ISOTROPIC, 0), (0, 0, 0), (0, 0, 0)),
+    // set after MM_ANISOTROPIC: the start of MM_LOMETRIC again
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 600),
+     (ISO_MAP, MM_ANISOTROPIC, 0), (ISO_MAP, MM_ISOTROPIC, 0), (ISO_ORG, 0, 300)),
+    // RestoreDC brings back the extents before SaveDC
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 300),
+     (ISO_SAVE, 0, 0), (ISO_WIN, 1000, 2000), (ISO_RESTORE, 0, 0)),
+    // the width shrinks, its sign kept
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, -1000, 1000), (ISO_VIEW, -600, 300),
+     (0, 0, 0), (0, 0, 0), (0, 0, 0)),
+    // a height shrunk to 0: the mapping before stays
+    ((ISO_MAP, MM_ISOTROPIC, 0), (ISO_WIN, 1000, 1000), (ISO_VIEW, 300, 300),
+     (ISO_WIN, 30000, 10), (0, 0, 0), (0, 0, 0)));
+  // the window and viewport extents the playback of GDI keeps; 0: the ones of
+  // MM_LOMETRIC on the reference device
+  ISO_EXPECTED: array[0..14, 0..3] of integer = (
+    (1000, 1000, 300, 300), (1000, 1000, 300, 300), (1000, 1000, 300, 300),
+    (1000, 1000, 300, -300), (9, 3, 4, 1), (1000, 2000, 150, 300),
+    (1000, 2000, 150, 300), (1000, 1000, 300, 300), (1000, 1000, 300, 300),
+    (0, 0, 0, 0), (1000, 1000, 300, 300), (0, 0, 0, 0), (1000, 1000, 300, 300),
+    (-1000, 1000, -300, 300), (1000, 1000, 300, 300));
+
+// the square 100,100,300,300 after the steps of ISO_STEPS[Index], or
+// (Expected) under MM_ANISOTROPIC with the extents WX, WY, VX, VY
+function IsoEmfWith(Index: integer; Expected: boolean;
+  WX, WY, VX, VY: integer): TMetaFile;
+var
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  i: integer;
+  pts: array[0..3] of TPoint;
+begin
+  result := TMetaFile.Create;
+  result.Width := 400;
+  result.Height := 400;
+  mc := TMetaFileCanvas.Create(result, 0);
+  try
+    dc := mc.Handle;
+    for i := 0 to 5 do
+      case ISO_STEPS[Index, i, 0] of
+        ISO_MAP:
+          if Expected then
+            SetMapMode(dc, MM_ANISOTROPIC)
+          else
+            SetMapMode(dc, ISO_STEPS[Index, i, 1]);
+        ISO_WIN:
+          if not Expected then
+            SetWindowExtEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
+        ISO_VIEW:
+          if not Expected then
+            SetViewportExtEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
+        ISO_ORG:
+          SetViewportOrgEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
+        ISO_SAVE:
+          if not Expected then
+            SaveDC(dc);
+        ISO_RESTORE:
+          if not Expected then
+            RestoreDC(dc, -1);
+      end;
+    if Expected then
+    begin
+      SetWindowExtEx(dc, WX, WY, nil);
+      SetViewportExtEx(dc, VX, VY, nil);
+    end;
+    // a polygon, not Rectangle: the recording DC keeps the viewport asked for,
+    // and records a rectangle one of its device pixels inside
+    pts[0] := Point(100, 100);
+    pts[1] := Point(300, 100);
+    pts[2] := Point(300, 300);
+    pts[3] := Point(100, 300);
+    Windows.Polygon(dc, pts, 4);
+  finally
+    mc.Free;
+  end;
+end;
+
+// the square after the steps of ISO_STEPS[Index], or under MM_ANISOTROPIC
+// with the extents of ISO_EXPECTED[Index] (Ref: the steps)
+function IsoEmf(Index: integer; Ref: TMetaFile = nil): TMetaFile;
+var
+  hdr: TEnhMetaHeader;
+begin
+  if Ref = nil then
+    result := IsoEmfWith(Index, false, 0, 0, 0, 0)
+  else if ISO_EXPECTED[Index, 0] = 0 then
+  begin
+    // the reference device of the header of the steps
+    FillChar(hdr, SizeOf(hdr), 0);
+    GetEnhMetaFileHeader(Ref.Handle, SizeOf(hdr), @hdr);
+    result := IsoEmfWith(Index, true, hdr.szlMillimeters.cx * 10,
+      hdr.szlMillimeters.cy * 10, hdr.szlDevice.cx, -hdr.szlDevice.cy);
+  end
+  else
+    result := IsoEmfWith(Index, true, ISO_EXPECTED[Index, 0],
+      ISO_EXPECTED[Index, 1], ISO_EXPECTED[Index, 2], ISO_EXPECTED[Index, 3]);
+end;
+
+// Mf with another reference device in its header: Px pixels on Mm millimetres
+procedure SetIsoDevice(Mf: TMetaFile; PxX, PxY, MmX, MmY: integer);
+var
+  bytes: RawByteString;
+begin
+  bytes := EmfBytes(Mf);
+  PEnhMetaHeader(bytes)^.szlDevice.cx := PxX;
+  PEnhMetaHeader(bytes)^.szlDevice.cy := PxY;
+  PEnhMetaHeader(bytes)^.szlMillimeters.cx := MmX;
+  PEnhMetaHeader(bytes)^.szlMillimeters.cy := MmY;
+  Mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
+end;
+
+// the box of the pixels GDI itself draws, playing Mf on 400 x 400
+function PlayedBox(Mf: TMetaFile): TRect;
+var
+  mem: HDC;
+  bmp, old: HBITMAP;
+  bi: TBitmapInfo;
+  bits: PCardinalArray;
+  r: Windows.TRect;
+  x, y: integer;
+begin
+  result := Rect(MaxInt, MaxInt, -1, -1);
+  FillChar(bi, SizeOf(bi), 0);
+  bi.bmiHeader.biSize := SizeOf(bi.bmiHeader);
+  bi.bmiHeader.biWidth := 400;
+  bi.bmiHeader.biHeight := -400; // top-down
+  bi.bmiHeader.biPlanes := 1;
+  bi.bmiHeader.biBitCount := 32;
+  mem := CreateCompatibleDC(0);
+  bmp := CreateDIBSection(mem, bi, DIB_RGB_COLORS, pointer(bits), 0, 0);
+  old := SelectObject(mem, bmp);
+  try
+    PatBlt(mem, 0, 0, 400, 400, WHITENESS);
+    r.Left := 0;
+    r.Top := 0;
+    r.Right := 400;
+    r.Bottom := 400;
+    PlayEnhMetaFile(mem, Mf.Handle, r);
+    GdiFlush;
+    for y := 0 to 399 do
+      for x := 0 to 399 do
+        if bits[y * 400 + x] and $ffffff <> $ffffff then
+        begin
+          if x < result.Left then
+            result.Left := x;
+          if y < result.Top then
+            result.Top := y;
+          if x > result.Right then
+            result.Right := x;
+          if y > result.Bottom then
+            result.Bottom := y;
+        end;
+  finally
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+  end;
+end;
+
+// a square of 0,0-50,50 logical under MM_ANISOTROPIC, window and viewport
+// 100: Kind 0 as set, 1 window scaled 2/1, 2 window set to 200, 3 viewport
+// scaled 1/2, 4 viewport set to 50, 7 window scaled 2/3, 8 window set to
+// 66; under MM_LOMETRIC: 5 as set, 6 window scaled 2/1 - rendered, and as
+// GDI plays it back (Played)
+function ScaleExtentEmf(Kind: integer; out Records: integer;
+  out Played: TRect): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  dc: HDC;
+  bytes: RawByteString;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 200;
+    mf.Height := 200;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      dc := mc.Handle;
+      SelectObject(dc, GetStockObject(BLACK_PEN));
+      SelectObject(dc, GetStockObject(GRAY_BRUSH));
+      if Kind in [5, 6] then
+        SetMapMode(dc, MM_LOMETRIC)
+      else
+      begin
+        SetMapMode(dc, MM_ANISOTROPIC);
+        SetWindowExtEx(dc, 100, 100, nil);
+        SetViewportExtEx(dc, 100, 100, nil);
+      end;
+      case Kind of
+        1, 6:
+          ScaleWindowExtEx(dc, 2, 1, 2, 1, nil);
+        2:
+          SetWindowExtEx(dc, 200, 200, nil);
+        3:
+          ScaleViewportExtEx(dc, 1, 2, 1, 2, nil);
+        4:
+          SetViewportExtEx(dc, 50, 50, nil);
+        7:
+          ScaleWindowExtEx(dc, 2, 3, 2, 3, nil);
+        8:
+          SetWindowExtEx(dc, 66, 66, nil);
+      end;
+      if Kind in [5, 6] then
+        Rectangle(dc, 0, 0, 500, -500) // 50 mm
+      else
+        Rectangle(dc, 0, 0, 50, 50);
+      MoveToEx(dc, 50, 0, nil);
+      LineTo(dc, 0, 50);
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    Records := length(EmfRecords(bytes, R_SCALEWINDOWEXTEX)) +
+      length(EmfRecords(bytes, R_SCALEVIEWPORTEXTEX));
+    result := RenderedEmf(mf);
+    Played := PlayedBox(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileScaleExtents;
+var
+  plain, scaled, direct: RawUtf8;
+  pplain, pscaled, pdirect: TRect;
+  n: integer;
+
+  procedure Compare(const What: RawUtf8);
+  begin
+    // GDI plays both back alike: so does the renderer
+    Check((pscaled.Left = pdirect.Left) and (pscaled.Top = pdirect.Top) and
+      (pscaled.Right = pdirect.Right) and (pscaled.Bottom = pdirect.Bottom),
+      'GDI: ' + What);
+    CheckEqual(scaled, direct, What);
+  end;
+
+begin
+  plain := ScaleExtentEmf(0, n, pplain);
+  CheckEqual(n, 0, 'no scale record');
+  Check(PosEx(#10'37.5 842 m'#10, plain) > 0, 'unscaled: the line from 50');
+  // a window twice as wide maps 50 to 25 device units
+  scaled := ScaleExtentEmf(1, n, pscaled);
+  CheckEqual(n, 1, 'ScaleWindowExtEx recorded');
+  direct := ScaleExtentEmf(2, n, pdirect);
+  Check(PosEx(#10'18.75 842 m'#10, scaled) > 0, 'the line from 25 device units');
+  Check(pscaled.Right < pplain.Right, 'GDI: the window scale applied');
+  Compare('as SetWindowExtEx(200, 200)');
+  // a viewport half as wide: the same drawing
+  scaled := ScaleExtentEmf(3, n, pscaled);
+  CheckEqual(n, 1, 'ScaleViewportExtEx recorded');
+  direct := ScaleExtentEmf(4, n, pdirect);
+  Check(PosEx(#10'18.75 842 m'#10, scaled) > 0, 'the line from 25 device units');
+  Compare('as SetViewportExtEx(50, 50)');
+  // 100 * 2 / 3 truncated
+  scaled := ScaleExtentEmf(7, n, pscaled);
+  direct := ScaleExtentEmf(8, n, pdirect);
+  Compare('as SetWindowExtEx(66, 66)');
+  // a fixed map mode keeps its mapping
+  plain := ScaleExtentEmf(5, n, pdirect);
+  scaled := ScaleExtentEmf(6, n, pscaled);
+  CheckEqual(n, 1, 'ScaleWindowExtEx recorded under MM_LOMETRIC');
+  direct := plain;
+  Compare('MM_LOMETRIC not scaled');
+end;
+
+// an 8x8 bitmap of four colours at 10,10: SetDIBitsToDevice, or
+// StretchDIBits at the same size - rendered, and as GDI plays it back;
+// Transform 1 scales the world twice, 2 flips it (eM22 -1, eDy 60), 3
+// mirrors the viewport (MM_ANISOTROPIC, extent 2,-2, origin 0,100)
+function DibToDeviceEmf(Stretch: boolean; out Records: integer;
+  out Played: TRect; Transform: integer = 0): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bi: TBitmapInfo;
+  bits: array[0..63] of cardinal;
+  i: integer;
+  bytes: RawByteString;
+  x: XForm;
+begin
+  FillChar(bi, SizeOf(bi), 0);
+  bi.bmiHeader.biSize := SizeOf(bi.bmiHeader);
+  bi.bmiHeader.biWidth := 8;
+  bi.bmiHeader.biHeight := 8;
+  bi.bmiHeader.biPlanes := 1;
+  bi.bmiHeader.biBitCount := 32;
+  bi.bmiHeader.biCompression := BI_RGB;
+  for i := 0 to 63 do
+    case (i div 8 >= 4) and (i mod 8 >= 4) of
+      true:
+        bits[i] := $0000FF;
+    else
+      bits[i] := $FF0000 shr (8 * ((i div 8 + i mod 8) mod 3));
+    end;
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      if Transform = 3 then
+      begin
+        SetMapMode(mc.Handle, MM_ANISOTROPIC);
+        SetWindowExtEx(mc.Handle, 1, 1, nil);
+        SetViewportExtEx(mc.Handle, 2, -2, nil);
+        SetViewportOrgEx(mc.Handle, 0, 100, nil);
+      end
+      else if Transform <> 0 then
+      begin
+        SetGraphicsMode(mc.Handle, GM_ADVANCED);
+        FillChar(x, SizeOf(x), 0);
+        x.eM11 := 1;
+        x.eM22 := 1;
+        if Transform = 1 then
+        begin
+          x.eM11 := 2;
+          x.eM22 := 2;
+        end
+        else
+        begin
+          x.eM22 := -1;
+          x.eDy := 60;
+        end;
+        SetWorldTransform(mc.Handle, x);
+      end;
+      if Stretch then
+        StretchDIBits(mc.Handle, 10, 10, 8, 8, 0, 0, 8, 8, @bits, bi,
+          DIB_RGB_COLORS, SRCCOPY)
+      else
+        SetDIBitsToDevice(mc.Handle, 10, 10, 8, 8, 0, 0, 0, 8, @bits, bi,
+          DIB_RGB_COLORS);
+    finally
+      mc.Free;
+    end;
+    bytes := EmfBytes(mf);
+    if Stretch then
+      Records := length(EmfRecords(bytes, R_STRETCHDIBITS))
+    else
+      Records := length(EmfRecords(bytes, R_SETDIBITSTODEVICE));
+    result := RenderedEmf(mf);
+    Played := PlayedBox(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+// the image placed by the cm before its Do: width, height, left and bottom
+// as numbers, whatever digits the compiler writes
+function ImageAt(const Txt: RawUtf8; W, H, X, Y: double): boolean;
+var
+  ops: RawUtf8;
+  p: PUtf8Char;
+  v: array[0..5] of double;
+  i: integer;
+begin
+  ops := OperandsBefore(Txt, ' Do'#10, ' cm');
+  p := pointer(ops);
+  for i := 0 to 5 do
+    v[i] := GetNextItemDouble(p, ' ');
+  result := (abs(v[0] - W) < 0.01) and (abs(v[3] - H) < 0.01) and
+    (abs(v[4] - X) < 0.01) and (abs(v[5] - Y) < 0.01);
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetDIBitsToDevice;
+var
+  dev, stretch: RawUtf8;
+  pdev, pstretch: TRect;
+  n: integer;
+begin
+  dev := DibToDeviceEmf(false, n, pdev);
+  CheckEqual(n, 1, 'SetDIBitsToDevice recorded');
+  stretch := DibToDeviceEmf(true, n, pstretch);
+  CheckEqual(n, 1, 'StretchDIBits recorded');
+  Check(pdev.Right > pdev.Left, 'GDI: an image played back');
+  Check((pdev.Left = pstretch.Left) and (pdev.Top = pstretch.Top) and
+    (pdev.Right = pstretch.Right) and (pdev.Bottom = pstretch.Bottom),
+    'GDI: the same box for both');
+  Check(PosEx('/Subtype/Image', dev) > 0, 'an image drawn');
+  CheckEqual(dev, stretch, 'drawn as StretchDIBits');
+  // a world twice as large: the point at 20,20, still 8 device pixels -
+  // GDI's playback against the untransformed one (pstretch), within the
+  // rounding of its frame scale
+  pstretch := pdev;
+  dev := DibToDeviceEmf(false, n, pdev, 1);
+  Check(abs(pdev.Left - 2 * pstretch.Left) <= 1, 'GDI: scaled, the point');
+  Check(abs((pdev.Right - pdev.Left) - (pstretch.Right - pstretch.Left)) <= 1,
+    'GDI: scaled, the size');
+  Check(ImageAt(dev, 6, 6, 15, 821), 'scaled: 6 pt at 15,821');
+  // flipped: the point at 10,50, the image upright below it
+  dev := DibToDeviceEmf(false, n, pdev, 2);
+  Check(abs(pdev.Top - 5 * pstretch.Top) <= 2, 'GDI: flipped, the point');
+  Check(abs((pdev.Bottom - pdev.Top) - (pstretch.Bottom - pstretch.Top)) <= 1,
+    'GDI: flipped, the size');
+  Check(ImageAt(dev, 6, 6, 7.5, 798.5), 'flipped: 6 pt at 7.5,798.5');
+  // a mirrored viewport: the point at 20,80, the image upright below it
+  dev := DibToDeviceEmf(false, n, pdev, 3);
+  Check(abs(pdev.Left - 2 * pstretch.Left) <= 1, 'GDI: mirrored, the point x');
+  Check(abs(pdev.Top - 8 * pstretch.Top) <= 3, 'GDI: mirrored, the point y');
+  Check(abs((pdev.Bottom - pdev.Top) - (pstretch.Bottom - pstretch.Top)) <= 1,
+    'GDI: mirrored, the size');
+  Check(ImageAt(dev, 6, 6, 15, 776), 'mirrored: 6 pt at 15,776');
+end;
+
+// a sharp corner drawn with an 8 px pen: Kind 0 CreatePen, 1-3
+// ExtCreatePen with PS_JOIN_ROUND, PS_JOIN_BEVEL, PS_JOIN_MITER (round
+// ends), then a line with BLACK_PEN - Kind 4 as 2 with CreatePen(PS_SOLID,
+// 0) for that line; rendered, and as GDI plays it back
+function PenJoinEmf(Kind: integer; out Played: TRect): RawUtf8;
+const
+  JOIN: array[1..4] of cardinal = (PS_JOIN_ROUND, PS_JOIN_BEVEL, PS_JOIN_MITER,
+    PS_JOIN_BEVEL);
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  lb: TLogBrush;
+  pen, thin: HPEN;
+  pts: array[0..2] of Windows.TPoint;
+begin
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      if Kind = 0 then
+        pen := CreatePen(PS_SOLID, 8, 0)
+      else
+      begin
+        lb.lbStyle := BS_SOLID;
+        lb.lbColor := 0;
+        lb.lbHatch := 0;
+        pen := ExtCreatePen(PS_GEOMETRIC or PS_SOLID or PS_ENDCAP_ROUND or
+          JOIN[Kind], 8, lb, 0, nil);
+      end;
+      SelectObject(mc.Handle, pen);
+      pts[0].X := 20;
+      pts[0].Y := 80;
+      pts[1].X := 40;
+      pts[1].Y := 20;
+      pts[2].X := 60;
+      pts[2].Y := 80;
+      Polyline(mc.Handle, pts, 3);
+      thin := 0;
+      if Kind = 4 then
+      begin
+        thin := CreatePen(PS_SOLID, 0, 0);
+        SelectObject(mc.Handle, thin);
+      end
+      else
+        SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+      DeleteObject(pen);
+      // the stock pen after it: solid, one pixel
+      MoveToEx(mc.Handle, 10, 90, nil);
+      LineTo(mc.Handle, 30, 90);
+      LineTo(mc.Handle, 30, 70);
+      if thin <> 0 then
+      begin
+        SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+        DeleteObject(thin);
+      end;
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf);
+    Played := PlayedBox(mf);
+  finally
+    mf.Free;
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePenJoin;
+var
+  txt: RawUtf8;
+  created, round, bevel, thin, miter: TRect;
+begin
+  txt := PenJoinEmf(0, created);
+  Check(PosEx(#10'1 j'#10, txt) > 0, 'CreatePen: round');
+  txt := PenJoinEmf(1, round);
+  Check(PosEx(#10'1 j'#10, txt) > 0, 'PS_JOIN_ROUND');
+  txt := PenJoinEmf(2, bevel);
+  Check(PosEx(#10'2 j'#10, txt) > 0, 'PS_JOIN_BEVEL');
+  CheckEqual(OperandsBefore(txt + '#end', '#end', ' j'), '1',
+    'BLACK_PEN after it: its own join');
+  CheckEqual(OperandsBefore(txt + '#end', '#end', ' w'), '0.75',
+    'BLACK_PEN after it: one pixel');
+  txt := PenJoinEmf(3, miter);
+  Check(PosEx(#10'0 j'#10, txt) > 0, 'PS_JOIN_MITER');
+  // GDI: the wide CreatePen pen corners as the round join, not the mitre
+  // one, whose tip reaches higher
+  CheckEqual(created.Top, round.Top, 'GDI: CreatePen as PS_JOIN_ROUND');
+  Check(miter.Top < round.Top, 'GDI: the mitre tip above the round corner');
+  // GDI: BLACK_PEN after the wide pen draws as a solid pen of width 0
+  PenJoinEmf(4, thin);
+  Check((bevel.Left = thin.Left) and (bevel.Top = thin.Top) and
+    (bevel.Right = thin.Right) and (bevel.Bottom = thin.Bottom),
+    'GDI: BLACK_PEN as CreatePen(PS_SOLID, 0)');
+end;
+
+// a red line with a pen of Width px, then a pen of blue and 1 px selected,
+// SetPixelV in blue and the red line again: the content from the first
+// line's stroke on
+function SetPixelEmf(Width: integer): RawUtf8;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  red, blue: HPEN;
+  p: PtrInt;
+begin
+  red := CreatePen(PS_SOLID, Width, $0000FF);
+  blue := CreatePen(PS_SOLID, 1, $FF0000);
+  mf := TMetaFile.Create;
+  try
+    mf.Width := 100;
+    mf.Height := 100;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      SelectObject(mc.Handle, red);
+      MoveToEx(mc.Handle, 10, 10, nil);
+      LineTo(mc.Handle, 90, 10);
+      SelectObject(mc.Handle, blue);
+      SetPixelV(mc.Handle, 50, 50, $FF0000);
+      SelectObject(mc.Handle, red);
+      LineTo(mc.Handle, 90, 90);
+      SelectObject(mc.Handle, GetStockObject(BLACK_PEN));
+    finally
+      mc.Free;
+    end;
+    result := RenderedEmf(mf);
+  finally
+    mf.Free;
+    DeleteObject(red);
+    DeleteObject(blue);
+  end;
+  p := PosEx(#10'S'#10, result);
+  if p > 0 then
+    result := copy(result, p + 2, maxInt)
+  else
+    result := '';
+end;
+
+// the line width set by the last 'w' of Txt, -1 if there is none
+function LastLineWidth(const Txt: RawUtf8): double;
+var
+  p, b: PtrInt;
+begin
+  result := -1;
+  p := length(Txt);
+  while (p > 2) and
+        not ((Txt[p] = 'w') and (Txt[p - 1] = ' ')) do
+    dec(p);
+  if p <= 2 then
+    exit;
+  b := p - 1;
+  while (b > 1) and (Txt[b - 1] in ['0'..'9', '.']) do
+    dec(b);
+  result := GetExtended(pointer(copy(Txt, b, p - 1 - b)));
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetPixel;
+var
+  txt, dot: RawUtf8;
+  p: PtrInt;
+  dotw: double;
+begin
+  txt := SetPixelEmf(1);
+  p := PosEx(#10'S'#10, txt);
+  dot := copy(txt, 1, p);
+  Check(p > 0, 'the dot stroked');
+  Check(PosEx('0 0 1 RG', dot) > 0, 'the dot in its colour, the pen of it unwritten');
+  txt := SetPixelEmf(5);
+  p := PosEx(#10'S'#10, txt);
+  dot := copy(txt, 1, p);
+  dotw := LastLineWidth(dot);
+  Check(dotw > 0, 'one pixel wide after a 5 px line');
+  // the red pen after the dot: its colour and its five times wider width
+  // written again
+  txt := copy(txt, p + 2, maxInt);
+  Check(PosEx('1 0 0 RG', txt) > 0, 'the colour after the dot written again');
+  CheckSame(LastLineWidth(copy(txt, 1, PosEx(#10'S'#10, txt))), dotw * 5, 1E-3,
+    'the width after the dot written again');
+end;
+
+// the box the renderer paints for Iso and for Ani: the same, one path each
+function SameRenderedBox(Iso, Ani: TMetaFile): boolean;
+var
+  pi, pa: TRawUtf8DynArray;
+begin
+  pi := PaintedPaths(RenderedEmf(Iso));
+  pa := PaintedPaths(RenderedEmf(Ani));
+  result := (length(pi) = 1) and
+            (length(pa) = 1) and
+            SameBox(PathBox(pi[0]), PathBox(pa[0]));
+end;
+
+procedure TPdfImageGoldenTests.MetaFileIsotropic;
+const
+  // the reference device of the reported screen: 1512 x 949 px on 300 x 180 mm
+  WIDE: array[0..3] of integer = (1512, 949, 300, 180);
+var
+  i: integer;
+  mf: array[boolean] of TMetaFile;
+  b, square: boolean;
+  played: array[boolean] of TRect;
+  msg: string;
+begin
+  // ISO_EXPECTED is GDI's playback where it keeps case 0, a square window on
+  // a square viewport, square; where it does not, the oracle is skipped
+  mf[false] := IsoEmf(0);
+  mf[true] := nil;
+  try
+    mf[true] := IsoEmf(0, mf[false]);
+    for b := false to true do
+      played[b] := PlayedBox(mf[b]);
+  finally
+    for b := false to true do
+      mf[b].Free;
+  end;
+  square := (played[false].Right - played[false].Left =
+             played[false].Bottom - played[false].Top) and
+            (played[false].Right - played[false].Left =
+             played[true].Right - played[true].Left);
+  if not square then
+    AddConsole('GDI playback skipped: it does not keep a square square here');
+  for i := 0 to high(ISO_STEPS) do
+  begin
+    msg := Utf8ToString(FormatUtf8('case %', [i]));
+    mf[false] := IsoEmf(i);
+    mf[true] := IsoEmf(i, mf[false]);
+    try
+      if square then
+      begin
+        for b := false to true do
+          played[b] := PlayedBox(mf[b]);
+        // the oracle: GDI plays the steps with the extents of ISO_EXPECTED
+        Check((played[false].Right >= 0) and
+              (played[false].Left = played[true].Left) and
+              (played[false].Top = played[true].Top) and
+              (played[false].Right = played[true].Right) and
+              (played[false].Bottom = played[true].Bottom),
+              msg + ', GDI playback');
+      end
+      else
+        Check(true, 'SKIP: GDI playback does not keep a square square');
+      // the renderer on a reference device of square pixels, whatever the
+      // screen: the start of MM_LOMETRIC is isotropic then
+      SetIsoDevice(mf[false], 1000, 1000, 250, 250);
+      mf[true].Free;
+      mf[true] := nil;
+      mf[true] := IsoEmf(i, mf[false]);
+      SetIsoDevice(mf[true], 1000, 1000, 250, 250);
+      Check(SameRenderedBox(mf[false], mf[true]), msg);
+    finally
+      for b := false to true do
+        mf[b].Free;
+    end;
+  end;
+  // a reference device of pixels wider than high: explicit extents ignore
+  // it, the start of MM_LOMETRIC (3000 x 1800 on 1512 x -949) is shrunk to
+  // square pixels, as the renderer draws them
+  mf[false] := IsoEmf(0);
+  mf[true] := IsoEmfWith(0, true, 1000, 1000, 300, 300);
+  try
+    for b := false to true do
+      SetIsoDevice(mf[b], WIDE[0], WIDE[1], WIDE[2], WIDE[3]);
+    Check(SameRenderedBox(mf[false], mf[true]), 'explicit extents, wide pixels');
+  finally
+    for b := false to true do
+      mf[b].Free;
+  end;
+  mf[false] := IsoEmf(9);
+  mf[true] := IsoEmfWith(9, true, 3000, 1800, 1512, -907);
+  try
+    for b := false to true do
+      SetIsoDevice(mf[b], WIDE[0], WIDE[1], WIDE[2], WIDE[3]);
+    Check(SameRenderedBox(mf[false], mf[true]), 'MM_LOMETRIC start, wide pixels');
+  finally
+    for b := false to true do
+      mf[b].Free;
+  end;
 end;
 
 // a polygon on 10..50 and four shapes on the same box under a world scale
@@ -3854,6 +6277,64 @@ begin
   finally
     mf.Free;
   end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileFontCharset;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  lf: TLogFontW;
+  fnt, old: HFONT;
+  face, txt: SynUnicode;
+  i, cs: integer;
+  doc: TPdfDocument;
+  s: RawByteString;
+begin
+  { the font cache of the metafile path compared weight, italic and face
+    name: the second font reused the first one, registered for the other
+    charset }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  face := SynUnicode(TEST_SYMBOL);
+  txt := 'AB';
+  mf := TMetaFile.Create;
+  doc := TPdfDocument.Create;
+  try
+    mf.Width := 400;
+    mf.Height := 200;
+    mc := TMetaFileCanvas.Create(mf, 0);
+    try
+      for cs := 0 to 1 do
+      begin
+        FillChar(lf, SizeOf(lf), 0);
+        lf.lfHeight := -20;
+        lf.lfWeight := FW_NORMAL;
+        if cs = 0 then
+          lf.lfCharSet := ANSI_CHARSET
+        else
+          lf.lfCharSet := SYMBOL_CHARSET;
+        for i := 1 to length(face) do
+          lf.lfFaceName[i - 1] := face[i];
+        fnt := CreateFontIndirectW(lf);
+        old := SelectObject(mc.Handle, fnt);
+        ExtTextOutW(mc.Handle, 20, 20 + cs * 50, 0, nil, pointer(txt),
+          length(txt), nil);
+        SelectObject(mc.Handle, old);
+        DeleteObject(fnt);
+      end;
+    finally
+      mc.Free;
+    end;
+    doc.CompressionMethod := cmNone;
+    doc.EmbeddedTTF := true;
+    doc.AddPage;
+    RenderMetaFile(doc.Canvas, mf);
+    s := SaveToString(doc);
+  finally
+    doc.Free;
+    mf.Free;
+  end;
+  CheckEqual(CountOccurrences('/Type/FontDescriptor', s), 2,
+    'one font for each charset');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileWorldBoxes;
@@ -4582,6 +7063,158 @@ begin
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
+procedure TPdfImageGoldenTests.MetaFileSetPixelWidth0Pen;
+var
+  i: integer;
+begin
+  for i := 1 to 4 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileNegativeScalePen;
+var
+  i: integer;
+begin
+  for i := 1 to 4 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileTextPdy;
+var
+  i: integer;
+begin
+  for i := 1 to 7 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileOpaqueBackground;
+var
+  i: integer;
+begin
+  for i := 1 to 7 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileStretchDIBitsPatCopy;
+var
+  i: integer;
+begin
+  for i := 1 to 5 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedPolyCounts;
+var
+  i: integer;
+begin
+  for i := 1 to 8 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapOutsideRecord;
+var
+  i: integer;
+begin
+  for i := 1 to 12 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedRegion;
+var
+  i: integer;
+begin
+  for i := 1 to 6 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMalformedText;
+var
+  i: integer;
+begin
+  for i := 1 to 9 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileForeignComments;
+var
+  i: integer;
+begin
+  for i := 1 to 12 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePatternBrush;
+var
+  i: integer;
+begin
+  for i := 1 to 10 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileClipRecords;
+var
+  i: integer;
+begin
+  for i := 1 to 8 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileScaleExtents;
+var
+  i: integer;
+begin
+  for i := 1 to 16 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetDIBitsToDevice;
+var
+  i: integer;
+begin
+  for i := 1 to 16 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePenJoin;
+var
+  i: integer;
+begin
+  for i := 1 to 9 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileSetPixel;
+var
+  i: integer;
+begin
+  for i := 1 to 5 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileLineAfterPathBracket;
+var
+  i: integer;
+begin
+  for i := 1 to 8 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileCurrentPositionAfterPoly;
+var
+  i: integer;
+begin
+  for i := 1 to 36 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFilePolyDraw;
+var
+  i: integer;
+begin
+  for i := 1 to 22 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileTextInPath;
 var
   i: integer;
@@ -4630,6 +7263,14 @@ begin
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
+procedure TPdfImageGoldenTests.MetaFileBackgroundAligned;
+var
+  i: integer;
+begin
+  for i := 1 to 16 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileStockFontMetrics;
 var
   i: integer;
@@ -4670,12 +7311,34 @@ begin
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
+procedure TPdfImageGoldenTests.MetaFileNoStrayN;
+var
+  i: integer;
+begin
+  for i := 1 to 19 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
 procedure TPdfImageGoldenTests.MetaFileClipBoxes;
 var
   i: integer;
 begin
-  for i := 1 to 45 do
+  for i := 1 to 66 do
     Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileIsotropic;
+var
+  i: integer;
+begin
+  for i := 1 to 30 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileFontCharset;
+begin
+  Check(true, 'SKIP: metafiles are Windows only');
+  Check(true, 'SKIP: metafiles are Windows only');
 end;
 
 procedure TPdfImageGoldenTests.MetaFileWorldBoxes;
