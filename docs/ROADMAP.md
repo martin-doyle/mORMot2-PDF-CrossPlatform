@@ -9,9 +9,9 @@ tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
 `test_runner` is green with 2877 assertions on Windows with FPC 3.3.1
-(2873 with Delphi 7, 2878 with Delphi 13; FPC 3.2.2 Win32 and Win64 and
-Delphi 2010 are not measured on every change), 2909 on macOS and 2866 on
-Linux (2026-12-22, fork `69a60e2ae`). **Delphi:** layer
+(2873 with Delphi 7, 2878 with Delphi 13, 2877 with FPC 3.2.2 Win32 and
+Win64; Delphi 2010 is not measured on every change), 2909 on macOS and
+2866 on Linux (2026-12-23, fork `69a60e2ae`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC. Delphi 13

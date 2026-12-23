@@ -3832,15 +3832,17 @@ var
   ImgName: PdfString;
   ImgRect: TPdfRect;
 
-  // the address is compared, never followed: it may come from another process
-  function IsDocumentGroup(Group: pointer): boolean;
+  // the address is compared, never followed: it may come from another process;
+  // Doc is a parameter: reading fCanvas here broke the FPC 3.2.2 builds for
+  // Windows (an internal error on Win64, an undefined label on Win32)
+  function IsDocumentGroup(Doc: TPdfDocument; Group: pointer): boolean;
   var
     d: TPdfDictionary;
     arr: TPdfArray;
     i: PtrInt;
   begin
     result := false;
-    d := fCanvas.Doc.Root.Data.PdfDictionaryByName('OCProperties');
+    d := Doc.Root.Data.PdfDictionaryByName('OCProperties');
     if d = nil then
       exit;
     arr := d.PdfArrayByName('OCGs');
@@ -3899,7 +3901,7 @@ begin
       pgcBeginMarkContent: // pgcBeginMarkContent, @Group, SizeOf(Group)
         // an address of another bitness opens one as well: its EMC follows
         if (Len = SizeOf(pointer)) and
-           IsDocumentGroup(PPointer(P)^) then
+           IsDocumentGroup(fCanvas.Doc, PPointer(P)^) then
           fCanvas.BeginMarkedContent(PPointer(P)^)
         else
           fCanvas.BeginMarkedContent(nil); // balanced with its EMC
