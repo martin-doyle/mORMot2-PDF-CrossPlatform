@@ -8,8 +8,8 @@ it produced in `.claude/skills/` — this file repeats neither.
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 2879 assertions on Windows with FPC 3.3.1
-(2875 with Delphi 7, 2880 with Delphi 13, 2879 with FPC 3.2.2 Win32 and
+`test_runner` is green with 2880 assertions on Windows with FPC 3.3.1
+(2876 with Delphi 7, 2881 with Delphi 13, 2880 with FPC 3.2.2 Win32 and
 Win64; Delphi 2010 is not measured on every change), 2909 on macOS and
 2866 on Linux (2026-12-23, fork `69a60e2ae`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
@@ -748,13 +748,13 @@ v0.10.0 (2026-09-30).
 - **Fixed:** an EMF in `MM_ISOTROPIC` was mapped with the printer
   resolution instead of its recorded window and viewport extents: its
   shapes came out at the wrong size, always mirrored, often off the page.
-  It maps as the playback of GDI does where that keeps a square, which
-  `MetaFileIsotropic` compares with there: the recorded extents, the viewport extent of the larger
-  ratio shrunk and kept so for the extents that follow, a zero extent
-  refused, and without extents those of `MM_LOMETRIC` on the reference
-  device. The units are square in device pixels, as the renderer draws a
-  pixel; where GDI's playback does not keep a square square, the test
-  skips the comparison with GDI
+  It maps as the playback of GDI does on a reference device of square
+  pixels, which `MetaFileIsotropic` compares with: the recorded extents,
+  the viewport extent of the larger ratio shrunk and kept so for the
+  extents that follow, a zero extent refused, and without extents those of
+  `MM_LOMETRIC` on the reference device. The units are square in device
+  pixels, as the renderer draws a pixel; GDI makes them square by the
+  header's `szlMicrometers`, which the test sets with the reference device
 - **Fixed:** `PrintReport` without the LCL's printer backend - the
   `osprinters` unit of the package `Printer4Lazarus`, which neither GUI
   demo linked - ended in an access violation on a nil `Printer`. It raises
