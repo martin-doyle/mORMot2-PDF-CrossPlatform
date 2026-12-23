@@ -51,7 +51,8 @@ section.
    something updates `CLAUDE.md` and the affected skills in the same PR.
 9. **Shaping changes** are checked with a font without Arabic presentation
    forms (`.claude/skills/fonts.md` §10).
-10. **PAC and veraPDF** are run by Martin (PAC on Windows, veraPDF on macOS).
+10. **veraPDF** runs on Windows and macOS, with the same version and the same
+    calls ("A Check Session"); **PAC** on Windows.
 11. **Access to `src/` stays restricted** (`CLAUDE.md`), also for refactoring
     steps: each file is asked for with its reason. Martin follows every step
     and must not lose track; no standing permission.
@@ -115,9 +116,31 @@ state, named `<date>_<state>` (`2026-10-02_phase0-baseline`,
 `2026-10-xx_phase0-pr2`). It holds **nine PDFs per system and nothing
 else**: the eight demos and `tagged_unicode`. Their names carry demo, OS,
 CPU and compiler, so the systems sit flat side by side, `pdfcheck compare
-<old> <new>` pairs them in one run, and Martin checks the folder in one go —
-veraPDF `ua1` on the seven tagged files (six demos and `tagged_unicode`),
-`3u` on `zugferd_demo`, PAC; `chinese_demo` and `rtl_demo` are untagged.
+<old> <new>` pairs them in one run, and veraPDF and PAC check the folder in
+one go (rule 10).
+
+**veraPDF, the same calls on every system.** Version 1.30.2, as in the CI
+(`.github/workflows/linux.yml`); all move to a new version together. The
+profile is always given, never detected:
+
+```
+verapdf --version
+verapdf -f ua1 --format text <folder>
+verapdf -f 3u --format text <folder>/zugferd_demo_<system>.pdf
+```
+
+Expected per system, for its nine PDFs:
+
+- `ua1`: seven `PASS` (six demos and `tagged_unicode`), two `FAIL`, exactly
+  `chinese_demo` and `rtl_demo`, which are untagged. The exit code is 1
+  because of them: the list decides, not the code
+- `3u`: `PASS`, one call per `zugferd_demo` file
+- the warning `The Top DICT does not begin with ROS operator` is known and
+  no failure
+
+Any other `FAIL`: the file again with `--format xml`, which names the failed
+rule. Reported: the version, the folder, the `PASS` and `FAIL` counts per
+profile, every unexpected file.
 
 **The golden files never leave `golden/` beside `test_runner`:** not
 copied to the folder, not given to veraPDF or PAC. They are compared there
