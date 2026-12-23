@@ -591,11 +591,13 @@ to 66) and under `MM_LOMETRIC`.
 `SetExtents` makes `MM_ISOTROPIC` units square in device pixels, since
 `RenderMetaFile` draws a device pixel square (`ScaleY` defaults to
 `ScaleX`); the aspect of the header's reference device (`szlDevice`,
-`szlMillimeters`) only sizes the start from `MM_LOMETRIC`. Which aspect
-GDI's playback takes is not decided. `MetaFileIsotropic` compares with GDI
-only where its playback keeps the square of case 0 square (one `SKIP`
-assertion per case otherwise), and renders on fixed reference devices
-whatever the screen.
+`szlMillimeters`) only sizes the start from `MM_LOMETRIC`. GDI's playback
+takes the aspect from the header's `szlDevice` and `szlMicrometers`
+(offset 100; not in Delphi 7's `TEnhMetaHeader`), so on a device of pixels
+wider than high it shrinks 1000 x 1000 on 300 x 300 to 287 x 300, where
+the renderer keeps the square. `MetaFileIsotropic` sets both headers to a
+square reference device before comparing with GDI and the renderer, and
+checks the shrunk width against GDI on the header of such a device.
 
 The clip of `EMR_EXTSELECTCLIPRGN` is a `q ... W n` of the canvas: PDF can
 only narrow a clip, so a new one needs the `Q` of the one before. `TPdfEnum`

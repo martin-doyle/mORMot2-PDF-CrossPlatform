@@ -186,7 +186,7 @@ type
     /// an 'n' only ends a path object: none after q, Q, a painting or a
     // color, where no path is open - only after a path left unpainted
     procedure MetaFileNoStrayN;
-    /// MM_ISOTROPIC maps as GDI plays it where it keeps a square: the recorded
+    /// MM_ISOTROPIC maps as GDI plays it on square pixels: the recorded
     // extents, the larger ratio shrunk to the smaller, each sign kept - in
     // square device pixels, as the renderer draws them, whatever the header
     procedure MetaFileIsotropic;
@@ -5643,6 +5643,8 @@ begin
 end;
 
 // Mf with another reference device in its header: Px pixels on Mm millimetres
+// - szlMicrometers (offset 100, not in Delphi 7's TEnhMetaHeader) gets the
+// same size: GDI's playback takes the aspect of MM_ISOTROPIC from it
 procedure SetIsoDevice(Mf: TMetaFile; PxX, PxY, MmX, MmY: integer);
 var
   bytes: RawByteString;
@@ -5652,6 +5654,11 @@ begin
   PEnhMetaHeader(bytes)^.szlDevice.cy := PxY;
   PEnhMetaHeader(bytes)^.szlMillimeters.cx := MmX;
   PEnhMetaHeader(bytes)^.szlMillimeters.cy := MmY;
+  if PEnhMetaHeader(bytes)^.nSize >= 108 then
+  begin
+    PIntegerArray(bytes)^[25] := MmX * 1000;
+    PIntegerArray(bytes)^[26] := MmY * 1000;
+  end;
   Mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
 end;
 
@@ -6127,6 +6134,20 @@ begin
     'the width after the dot written again');
 end;
 
+// whether GDI plays A and B as the same pixels
+function SamePlayedBox(A, B: TMetaFile): boolean;
+var
+  pa, pb: TRect;
+begin
+  pa := PlayedBox(A);
+  pb := PlayedBox(B);
+  result := (pa.Right >= 0) and
+            (pa.Left = pb.Left) and
+            (pa.Top = pb.Top) and
+            (pa.Right = pb.Right) and
+            (pa.Bottom = pb.Bottom);
+end;
+
 // the box the renderer paints for Iso and for Ani: the same, one path each
 function SameRenderedBox(Iso, Ani: TMetaFile): boolean;
 var
@@ -6146,77 +6167,53 @@ const
 var
   i: integer;
   mf: array[boolean] of TMetaFile;
-  b, square: boolean;
-  played: array[boolean] of TRect;
+  b: boolean;
   msg: string;
 begin
-  // ISO_EXPECTED is GDI's playback where it keeps case 0, a square window on
-  // a square viewport, square; where it does not, the oracle is skipped
-  mf[false] := IsoEmf(0);
-  mf[true] := nil;
-  try
-    mf[true] := IsoEmf(0, mf[false]);
-    for b := false to true do
-      played[b] := PlayedBox(mf[b]);
-  finally
-    for b := false to true do
-      mf[b].Free;
-  end;
-  square := (played[false].Right - played[false].Left =
-             played[false].Bottom - played[false].Top) and
-            (played[false].Right - played[false].Left =
-             played[true].Right - played[true].Left);
-  if not square then
-    AddConsole('GDI playback skipped: it does not keep a square square here');
   for i := 0 to high(ISO_STEPS) do
   begin
     msg := Utf8ToString(FormatUtf8('case %', [i]));
+    // both on a reference device of square pixels, whatever the screen: GDI
+    // and the renderer then agree, and the start of MM_LOMETRIC is isotropic
+    mf[true] := nil;
     mf[false] := IsoEmf(i);
-    mf[true] := IsoEmf(i, mf[false]);
     try
-      if square then
-      begin
-        for b := false to true do
-          played[b] := PlayedBox(mf[b]);
-        // the oracle: GDI plays the steps with the extents of ISO_EXPECTED
-        Check((played[false].Right >= 0) and
-              (played[false].Left = played[true].Left) and
-              (played[false].Top = played[true].Top) and
-              (played[false].Right = played[true].Right) and
-              (played[false].Bottom = played[true].Bottom),
-              msg + ', GDI playback');
-      end
-      else
-        Check(true, 'SKIP: GDI playback does not keep a square square');
-      // the renderer on a reference device of square pixels, whatever the
-      // screen: the start of MM_LOMETRIC is isotropic then
       SetIsoDevice(mf[false], 1000, 1000, 250, 250);
-      mf[true].Free;
-      mf[true] := nil;
       mf[true] := IsoEmf(i, mf[false]);
       SetIsoDevice(mf[true], 1000, 1000, 250, 250);
+      // the oracle: GDI plays the steps with the extents of ISO_EXPECTED
+      Check(SamePlayedBox(mf[false], mf[true]), msg + ', GDI playback');
       Check(SameRenderedBox(mf[false], mf[true]), msg);
     finally
       for b := false to true do
         mf[b].Free;
     end;
   end;
-  // a reference device of pixels wider than high: explicit extents ignore
-  // it, the start of MM_LOMETRIC (3000 x 1800 on 1512 x -949) is shrunk to
-  // square pixels, as the renderer draws them
+  // a reference device of pixels wider than high: GDI shrinks the width of
+  // 1000 x 1000 on 300 x 300 to 287 (one unit as wide as high in
+  // micrometres), the renderer keeps the square of its square pixels
+  mf[true] := nil;
   mf[false] := IsoEmf(0);
-  mf[true] := IsoEmfWith(0, true, 1000, 1000, 300, 300);
   try
+    mf[true] := IsoEmfWith(0, true, 1000, 1000, 287, 300);
     for b := false to true do
       SetIsoDevice(mf[b], WIDE[0], WIDE[1], WIDE[2], WIDE[3]);
+    Check(SamePlayedBox(mf[false], mf[true]), 'wide pixels, GDI playback');
+    mf[true].Free;
+    mf[true] := nil;
+    mf[true] := IsoEmfWith(0, true, 1000, 1000, 300, 300);
+    SetIsoDevice(mf[true], WIDE[0], WIDE[1], WIDE[2], WIDE[3]);
     Check(SameRenderedBox(mf[false], mf[true]), 'explicit extents, wide pixels');
   finally
     for b := false to true do
       mf[b].Free;
   end;
+  // the start of MM_LOMETRIC (3000 x 1800 on 1512 x -949) is shrunk to
+  // square pixels, as the renderer draws them
+  mf[true] := nil;
   mf[false] := IsoEmf(9);
-  mf[true] := IsoEmfWith(9, true, 3000, 1800, 1512, -907);
   try
+    mf[true] := IsoEmfWith(9, true, 3000, 1800, 1512, -907);
     for b := false to true do
       SetIsoDevice(mf[b], WIDE[0], WIDE[1], WIDE[2], WIDE[3]);
     Check(SameRenderedBox(mf[false], mf[true]), 'MM_LOMETRIC start, wide pixels');
