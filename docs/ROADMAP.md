@@ -1615,7 +1615,7 @@ passed the `zugferd_demo` files of all five with R-26. `chinese_demo` and
 | Open | Why it matters |
 |---|---|
 | HarfBuzz older than 2.9 | loads, but lacks `hb_subset_or_fail`. The **missing** library is covered by `tests/no_hbsubset.sh`; an old one is still the default on Ubuntu 22.04 LTS and RHEL 9 (2.7.4) — untested here. HarfBuzz 8.3.0 (< 10.0) was tested this way: an `ubuntu:24.04` container running the Debian-built `test_runner`, with `libgtk2.0-0t64`, `xvfb` and the README fonts |
-| veraPDF in the routine runs | scripted for the Linux files in the Linux CI job (`ua1`, `3u`, and Mustang); the macOS, Windows, PAC and cross-platform checks stay by hand (veraPDF on macOS with `ua1`, `3a`, `3b`, `3u`, path in `CLAUDE.local.md`) |
+| veraPDF in the routine runs | scripted for the Linux files in the Linux CI job (`ua1`, `3u`, and Mustang). Not automated: veraPDF on the macOS and Windows files, with the fixed calls and expected result of `docs/REFACTORING.md`, "A Check Session"; PAC; the comparison across platforms |
 | Delphi GUI | the preview and the demo windows — R-20 steps 7 and 8 |
 
 **Comparing the platforms — but not pixel by pixel.** The demos resolve
