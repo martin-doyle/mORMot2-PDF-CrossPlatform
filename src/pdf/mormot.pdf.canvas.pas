@@ -2435,6 +2435,7 @@ var
   counts: PCardinalArray;
 begin
   result := true;
+  n := 0; // Delphi warns W1036 for the curve check below without it
   case R^.iType of
     EMR_POLYGON, EMR_POLYLINE, EMR_POLYBEZIER, EMR_POLYBEZIERTO,
     EMR_POLYLINETO:
