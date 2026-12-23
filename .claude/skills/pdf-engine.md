@@ -588,6 +588,14 @@ recompute the matrix (`ScaleExtents`); a fixed map mode keeps its mapping.
 `MetaFileScaleExtents` checks each against the extent set directly, both
 rendered and played back by GDI (`PlayedBox`): scaled 2/1, 1/2, 2/3 (100
 to 66) and under `MM_LOMETRIC`.
+`SetExtents` makes `MM_ISOTROPIC` units square in device pixels, since
+`RenderMetaFile` draws a device pixel square (`ScaleY` defaults to
+`ScaleX`); the aspect of the header's reference device (`szlDevice`,
+`szlMillimeters`) only sizes the start from `MM_LOMETRIC`. Which aspect
+GDI's playback takes is not decided. `MetaFileIsotropic` compares with GDI
+only where its playback keeps the square of case 0 square (one `SKIP`
+assertion per case otherwise), and renders on fixed reference devices
+whatever the screen.
 
 The clip of `EMR_EXTSELECTCLIPRGN` is a `q ... W n` of the canvas: PDF can
 only narrow a clip, so a new one needs the `Q` of the one before. `TPdfEnum`

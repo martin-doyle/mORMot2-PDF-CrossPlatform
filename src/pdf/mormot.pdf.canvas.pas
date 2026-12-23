@@ -4017,7 +4017,7 @@ var
   c: integer;
   win, view: TSize;
 begin
-  // the playback of GDI, measured by MetaFileIsotropic
+  // the playback of GDI where it keeps a square, measured by MetaFileIsotropic
   st := @fDC[fDCIndex];
   win := st^.WinSize;
   view := st^.ViewSize;

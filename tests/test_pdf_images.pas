@@ -186,8 +186,9 @@ type
     /// an 'n' only ends a path object: none after q, Q, a painting or a
     // color, where no path is open - only after a path left unpainted
     procedure MetaFileNoStrayN;
-    /// MM_ISOTROPIC maps as GDI does: the recorded extents, the larger ratio
-    // shrunk to the smaller, each sign kept
+    /// MM_ISOTROPIC maps as GDI plays it where it keeps a square: the recorded
+    // extents, the larger ratio shrunk to the smaller, each sign kept - in
+    // square device pixels, as the renderer draws them, whatever the header
     procedure MetaFileIsotropic;
     /// two fonts that differ in lfCharSet alone are two fonts
     procedure MetaFileFontCharset;
@@ -5565,18 +5566,16 @@ const
     (0, 0, 0, 0), (1000, 1000, 300, 300), (0, 0, 0, 0), (1000, 1000, 300, 300),
     (-1000, 1000, -300, 300), (1000, 1000, 300, 300));
 
-// the square 100,100,300,300 after the steps of ISO_STEPS[Index], or under
-// MM_ANISOTROPIC with the extents of ISO_EXPECTED[Index] (Ref: the steps)
-function IsoEmf(Index: integer; Ref: TMetaFile = nil): TMetaFile;
+// the square 100,100,300,300 after the steps of ISO_STEPS[Index], or
+// (Expected) under MM_ANISOTROPIC with the extents WX, WY, VX, VY
+function IsoEmfWith(Index: integer; Expected: boolean;
+  WX, WY, VX, VY: integer): TMetaFile;
 var
   mc: TMetaFileCanvas;
   dc: HDC;
   i: integer;
-  expected: boolean;
-  hdr: TEnhMetaHeader;
   pts: array[0..3] of TPoint;
 begin
-  expected := Ref <> nil;
   result := TMetaFile.Create;
   result.Width := 400;
   result.Height := 400;
@@ -5586,39 +5585,30 @@ begin
     for i := 0 to 5 do
       case ISO_STEPS[Index, i, 0] of
         ISO_MAP:
-          if expected then
+          if Expected then
             SetMapMode(dc, MM_ANISOTROPIC)
           else
             SetMapMode(dc, ISO_STEPS[Index, i, 1]);
         ISO_WIN:
-          if not expected then
+          if not Expected then
             SetWindowExtEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
         ISO_VIEW:
-          if not expected then
+          if not Expected then
             SetViewportExtEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
         ISO_ORG:
           SetViewportOrgEx(dc, ISO_STEPS[Index, i, 1], ISO_STEPS[Index, i, 2], nil);
         ISO_SAVE:
-          if not expected then
+          if not Expected then
             SaveDC(dc);
         ISO_RESTORE:
-          if not expected then
+          if not Expected then
             RestoreDC(dc, -1);
       end;
-    if expected then
-      if ISO_EXPECTED[Index, 0] = 0 then
-      begin
-        // the reference device of the header of the steps
-        FillChar(hdr, SizeOf(hdr), 0);
-        GetEnhMetaFileHeader(Ref.Handle, SizeOf(hdr), @hdr);
-        SetWindowExtEx(dc, hdr.szlMillimeters.cx * 10, hdr.szlMillimeters.cy * 10, nil);
-        SetViewportExtEx(dc, hdr.szlDevice.cx, -hdr.szlDevice.cy, nil);
-      end
-      else
-      begin
-        SetWindowExtEx(dc, ISO_EXPECTED[Index, 0], ISO_EXPECTED[Index, 1], nil);
-        SetViewportExtEx(dc, ISO_EXPECTED[Index, 2], ISO_EXPECTED[Index, 3], nil);
-      end;
+    if Expected then
+    begin
+      SetWindowExtEx(dc, WX, WY, nil);
+      SetViewportExtEx(dc, VX, VY, nil);
+    end;
     // a polygon, not Rectangle: the recording DC keeps the viewport asked for,
     // and records a rectangle one of its device pixels inside
     pts[0] := Point(100, 100);
@@ -5629,6 +5619,40 @@ begin
   finally
     mc.Free;
   end;
+end;
+
+// the square after the steps of ISO_STEPS[Index], or under MM_ANISOTROPIC
+// with the extents of ISO_EXPECTED[Index] (Ref: the steps)
+function IsoEmf(Index: integer; Ref: TMetaFile = nil): TMetaFile;
+var
+  hdr: TEnhMetaHeader;
+begin
+  if Ref = nil then
+    result := IsoEmfWith(Index, false, 0, 0, 0, 0)
+  else if ISO_EXPECTED[Index, 0] = 0 then
+  begin
+    // the reference device of the header of the steps
+    FillChar(hdr, SizeOf(hdr), 0);
+    GetEnhMetaFileHeader(Ref.Handle, SizeOf(hdr), @hdr);
+    result := IsoEmfWith(Index, true, hdr.szlMillimeters.cx * 10,
+      hdr.szlMillimeters.cy * 10, hdr.szlDevice.cx, -hdr.szlDevice.cy);
+  end
+  else
+    result := IsoEmfWith(Index, true, ISO_EXPECTED[Index, 0],
+      ISO_EXPECTED[Index, 1], ISO_EXPECTED[Index, 2], ISO_EXPECTED[Index, 3]);
+end;
+
+// Mf with another reference device in its header: Px pixels on Mm millimetres
+procedure SetIsoDevice(Mf: TMetaFile; PxX, PxY, MmX, MmY: integer);
+var
+  bytes: RawByteString;
+begin
+  bytes := EmfBytes(Mf);
+  PEnhMetaHeader(bytes)^.szlDevice.cx := PxX;
+  PEnhMetaHeader(bytes)^.szlDevice.cy := PxY;
+  PEnhMetaHeader(bytes)^.szlMillimeters.cx := MmX;
+  PEnhMetaHeader(bytes)^.szlMillimeters.cy := MmY;
+  Mf.Handle := SetEnhMetaFileBits(length(bytes), pointer(bytes));
 end;
 
 // the box of the pixels GDI itself draws, playing Mf on 400 x 400
@@ -6103,39 +6127,102 @@ begin
     'the width after the dot written again');
 end;
 
+// the box the renderer paints for Iso and for Ani: the same, one path each
+function SameRenderedBox(Iso, Ani: TMetaFile): boolean;
+var
+  pi, pa: TRawUtf8DynArray;
+begin
+  pi := PaintedPaths(RenderedEmf(Iso));
+  pa := PaintedPaths(RenderedEmf(Ani));
+  result := (length(pi) = 1) and
+            (length(pa) = 1) and
+            SameBox(PathBox(pi[0]), PathBox(pa[0]));
+end;
+
 procedure TPdfImageGoldenTests.MetaFileIsotropic;
+const
+  // the reference device of the reported screen: 1512 x 949 px on 300 x 180 mm
+  WIDE: array[0..3] of integer = (1512, 949, 300, 180);
 var
   i: integer;
   mf: array[boolean] of TMetaFile;
-  b: boolean;
+  b, square: boolean;
   played: array[boolean] of TRect;
-  iso, ani: TRawUtf8DynArray;
   msg: string;
 begin
+  // ISO_EXPECTED is GDI's playback where it keeps case 0, a square window on
+  // a square viewport, square; where it does not, the oracle is skipped
+  mf[false] := IsoEmf(0);
+  mf[true] := nil;
+  try
+    mf[true] := IsoEmf(0, mf[false]);
+    for b := false to true do
+      played[b] := PlayedBox(mf[b]);
+  finally
+    for b := false to true do
+      mf[b].Free;
+  end;
+  square := (played[false].Right - played[false].Left =
+             played[false].Bottom - played[false].Top) and
+            (played[false].Right - played[false].Left =
+             played[true].Right - played[true].Left);
+  if not square then
+    AddConsole('GDI playback skipped: it does not keep a square square here');
   for i := 0 to high(ISO_STEPS) do
   begin
+    msg := Utf8ToString(FormatUtf8('case %', [i]));
     mf[false] := IsoEmf(i);
     mf[true] := IsoEmf(i, mf[false]);
     try
-      for b := false to true do
-        played[b] := PlayedBox(mf[b]);
-      msg := Utf8ToString(FormatUtf8('case %', [i]));
-      // the oracle: GDI plays the steps with the extents of ISO_EXPECTED
-      Check((played[false].Right >= 0) and
-            (played[false].Left = played[true].Left) and
-            (played[false].Top = played[true].Top) and
-            (played[false].Right = played[true].Right) and
-            (played[false].Bottom = played[true].Bottom),
-            msg + ', GDI playback');
-      iso := PaintedPaths(RenderedEmf(mf[false]));
-      ani := PaintedPaths(RenderedEmf(mf[true]));
-      Check((length(iso) = 1) and
-            (length(ani) = 1) and
-            SameBox(PathBox(iso[0]), PathBox(ani[0])), msg);
+      if square then
+      begin
+        for b := false to true do
+          played[b] := PlayedBox(mf[b]);
+        // the oracle: GDI plays the steps with the extents of ISO_EXPECTED
+        Check((played[false].Right >= 0) and
+              (played[false].Left = played[true].Left) and
+              (played[false].Top = played[true].Top) and
+              (played[false].Right = played[true].Right) and
+              (played[false].Bottom = played[true].Bottom),
+              msg + ', GDI playback');
+      end
+      else
+        Check(true, 'SKIP: GDI playback does not keep a square square');
+      // the renderer on a reference device of square pixels, whatever the
+      // screen: the start of MM_LOMETRIC is isotropic then
+      SetIsoDevice(mf[false], 1000, 1000, 250, 250);
+      mf[true].Free;
+      mf[true] := nil;
+      mf[true] := IsoEmf(i, mf[false]);
+      SetIsoDevice(mf[true], 1000, 1000, 250, 250);
+      Check(SameRenderedBox(mf[false], mf[true]), msg);
     finally
       for b := false to true do
         mf[b].Free;
     end;
+  end;
+  // a reference device of pixels wider than high: explicit extents ignore
+  // it, the start of MM_LOMETRIC (3000 x 1800 on 1512 x -949) is shrunk to
+  // square pixels, as the renderer draws them
+  mf[false] := IsoEmf(0);
+  mf[true] := IsoEmfWith(0, true, 1000, 1000, 300, 300);
+  try
+    for b := false to true do
+      SetIsoDevice(mf[b], WIDE[0], WIDE[1], WIDE[2], WIDE[3]);
+    Check(SameRenderedBox(mf[false], mf[true]), 'explicit extents, wide pixels');
+  finally
+    for b := false to true do
+      mf[b].Free;
+  end;
+  mf[false] := IsoEmf(9);
+  mf[true] := IsoEmfWith(9, true, 3000, 1800, 1512, -907);
+  try
+    for b := false to true do
+      SetIsoDevice(mf[b], WIDE[0], WIDE[1], WIDE[2], WIDE[3]);
+    Check(SameRenderedBox(mf[false], mf[true]), 'MM_LOMETRIC start, wide pixels');
+  finally
+    for b := false to true do
+      mf[b].Free;
   end;
 end;
 
