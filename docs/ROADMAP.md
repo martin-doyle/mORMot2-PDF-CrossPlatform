@@ -10,8 +10,8 @@ tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
 `test_runner` is green with 2881 assertions on Windows with FPC 3.3.1
 (2877 with Delphi 7, 2882 with Delphi 13, 2881 with FPC 3.2.2 Win32 and
-Win64; Delphi 2010 is not measured on every change), 2867 on Linux and,
-one test earlier, 2909 on macOS (fork `69a60e2ae`). **Delphi:** layer
+Win64; Delphi 2010 is not measured on every change), 2910 on macOS and
+2867 on Linux (fork `69a60e2ae`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC (but for a
