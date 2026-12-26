@@ -35,6 +35,9 @@ tests/delphi13/android/logs/
 tests/delphi13/android/libfreetype.so*
 !tests/delphi13/android/run-emulator.ps1
 
+# local tools, e.g. veraPDF
+/tools/
+
 # local data and settings
 examples/mormot_demo/data/mormot_demo.db
 tests/temp
