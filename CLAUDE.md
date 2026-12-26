@@ -78,7 +78,7 @@ examples/
   (each demo folder carries a short README.md; the source header of its .lpr
    (`layer1_demo`: .dpr) says the same thing in two sentences)
 tests/
-  test_runner.lpr              runs every suite below (green: 2880 assertions on Windows with FPC 3.3.1, 2876 with Delphi 7, 2881 with Delphi 13, 2880 with FPC 3.2.2 Win32 and Win64 - Delphi 2010 is not measured on every change; 2909 on macOS, 2866 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
+  test_runner.lpr              runs every suite below (green: 2881 assertions on Windows with FPC 3.3.1, 2877 with Delphi 7, 2882 with Delphi 13, 2881 with FPC 3.2.2 Win32 and Win64 - Delphi 2010 is not measured on every change; 2910 on macOS, 2867 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
   test_defines.inc             PDF_HASVCLCANVAS: the TCanvas bridge suites (all compilers since R-20)
   build_delphi7.bat            dcc32 build of one project (R-19)
   build_delphi2010.bat         the same with Delphi 2010, warnings on (R-25, Unicode Delphi)
@@ -458,7 +458,7 @@ the cmap does not reach.
 
 ## Dependencies
 
-Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32 (no preview window yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2` or of a branch on top of it (now `pdf-review-round1`), the trunk plus the new `mormot.lib.*` units
+Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32 (no preview window yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
 
 Runtime Windows: none (GDI is part of the OS)
 

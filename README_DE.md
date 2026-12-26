@@ -12,8 +12,7 @@ mORMot 2.5“). Bis dahin:
   bis Delphi 13, Tagged-PDF-Ausgabe von veraPDF und PAC 2024 geprüft
 - **`main`** baut nur gegen den Zweig `pdf-font-layer` von
   `landrix/mORMot2` (der Trunk plus die `mormot.lib.*`-Units), auf dem in
-  [docs/REFACTORING.md](docs/REFACTORING.md) festgehaltenen Commit - jetzt
-  auf `pdf-review-round1`, einem Zweig darauf; es ist die
+  [docs/REFACTORING.md](docs/REFACTORING.md) festgehaltenen Commit; es ist die
   laufende Integration, unter einem Feature-Freeze, mit den künftigen
   Unit-Namen des Trunks - [docs/MIGRATION.md](docs/MIGRATION.md) ordnet
   sie zu
