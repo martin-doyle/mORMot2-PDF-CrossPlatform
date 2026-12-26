@@ -119,6 +119,9 @@ type
     function PxToPtX(AX: integer): single;
     /// convert pixel Y coordinate to PDF point (flips Y axis)
     function PxToPtY(AY: integer): single;
+    /// convert fractional pixel Y coordinate to PDF point (flips Y axis)
+    // - AY is a double, not to narrow a sum the compiler evaluates wider
+    function PxToPtYF(const AY: double): single;
     /// height of the page being drawn, in PDF points: the Y flip's reference
     function PageHeightPt: single;
     /// sync pen state to PDF if changed
@@ -611,6 +614,11 @@ end;
 
 function TPdfVclCanvas.PxToPtY(AY: integer): single;
 begin
+  result := PxToPtYF(AY);
+end;
+
+function TPdfVclCanvas.PxToPtYF(const AY: double): single;
+begin
   // PDF Y=0 is at the bottom; screen Y=0 is at the top
   result := PageHeightPt - (AY + fScale.OriginY) * fScale.ScaleY;
 end;
@@ -740,7 +748,7 @@ begin
   SyncFont;
   // TPdfCanvas.TextOutW handles the Unicode to WinAnsi/CID mapping
   fPdfCanvas.TextOutW((X + fScale.OriginX) * fScale.ScaleX,
-    PageHeightPt - (Y + abs(Font.Size) + fScale.OriginY) * fScale.ScaleY,
+    PxToPtYF(Y + abs(Font.Size)),
     pointer(AText)); // abs: SyncFont's size; negative for a positive Height
 end;
 
@@ -845,7 +853,7 @@ begin
   SyncPen;
   SyncBrush;
   x := (X1 + fScale.OriginX) * fScale.ScaleX;
-  y := PageHeightPt - (Y2 + fScale.OriginY) * fScale.ScaleY; // bottom in PDF coords
+  y := PxToPtYF(Y2); // bottom in PDF coords
   w := (X2 - X1) * fScale.ScaleX;
   h := (Y2 - Y1) * fScale.ScaleY;
   fPdfCanvas.Rectangle(x, y, w, h);
