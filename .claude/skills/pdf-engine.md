@@ -36,7 +36,9 @@ Grisu (`DOUBLETOSHORT_USEGRISU` in `mormot.defines.inc`), Delphi 7 with
 not `'0.00'`. Code that post-processes the text must not assume two
 decimals: `TPdfWrite.Add(double)` cuts trailing zeros only after a `'.'`, so
 a `'0'` stays (`TestZeroRealIsWritten`; trimming it empties every
-`TPdfReal` of 0, e.g. `/XYZ 0 802 ]`). Comparing the FPC and Delphi 7 output
+`TPdfReal` of 0, e.g. `/XYZ 0 802 ]`). `AddWithSpace(Value, Decimals)`, the
+writer of `ConcatToCTM`, writes an exact 0 as `0` on every compiler
+(`TestZeroInMatrix`; `Str` gave `57.000000 0.000000 ... cm`). Comparing the FPC and Delphi 7 output
 of one page is how such a difference shows up.
 
 ---
