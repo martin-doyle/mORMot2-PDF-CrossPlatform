@@ -131,8 +131,7 @@ packages `mormot2` and `LCL`, and the runner uses `Interfaces` and
 
 **mORMot2:** `actions/checkout` of the commit pinned in the refactoring
 baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a
-commit of the `pdf-font-layer` branch of `landrix/mORMot2` or of a branch
-on top of it (now `pdf-review-round1`) - its
+commit of the `pdf-font-layer` branch of `landrix/mORMot2` - its
 packages registered with `lazbuild --add-package-link`, plus the static
 libraries from `mormot2static.tgz`.
 
