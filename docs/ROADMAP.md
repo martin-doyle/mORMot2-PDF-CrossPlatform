@@ -4,20 +4,22 @@ Open work in detail, finished work as one line each ("Done", at the end).
 The details of finished work are in the git history, the technical knowledge
 it produced in `.claude/skills/` — this file repeats neither.
 
-**State on 2026-10-18.** The engine is cross-platform, writes PDF 1.7, and its
+**State on 2026-12-26.** The engine is cross-platform, writes PDF 1.7, and its
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 2880 assertions on Windows with FPC 3.3.1
-(2876 with Delphi 7, 2881 with Delphi 13, 2880 with FPC 3.2.2 Win32 and
-Win64; Delphi 2010 is not measured on every change), 2909 on macOS and
-2866 on Linux (2026-12-23, fork `69a60e2ae`). **Delphi:** layer
+`test_runner` is green with 2881 assertions on Windows with FPC 3.3.1
+(2877 with Delphi 7, 2882 with Delphi 13, 2881 with FPC 3.2.2 Win32 and
+Win64; Delphi 2010 is not measured on every change), 2867 on Linux and,
+one test earlier, 2909 on macOS (fork `69a60e2ae`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
-and the `--export` of the two GUI demos give the same PDF as FPC. Delphi 13
+and the `--export` of the two GUI demos give the same PDF as FPC (but for a
+language field in the subset `cmap` of `chinese_demo`, see
+`docs/REFACTORING.md`). Delphi 13
 (R-27) runs `test_runner` green on Win32 and Win64 and, with layer 1 and the
 backends only (no VCL), on Linux64 and Android64 (those two last run before
-the golden files). The files of
+the golden files). The tagged files of
 macOS, Debian, FPC/Win64, Delphi 7 and Delphi 2010 all pass PAC 2024
 and veraPDF (V); the new `zugferd_demo` (R-26, on `TGDIPages`, its text from
 the invoice XML) also veraPDF `3u` and Mustang. **Next:** R-28, the
