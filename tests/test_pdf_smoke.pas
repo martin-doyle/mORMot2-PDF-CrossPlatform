@@ -138,6 +138,8 @@ type
     procedure TestShapedFallback;
     procedure TestShapedRunOutcomeUnset;
     procedure TestZeroRealIsWritten;
+    /// ConcatToCTM writes an exact 0 as '0', whatever the compiler
+    procedure TestZeroInMatrix;
     /// SetTextRise writes a negative rise, as a subscript needs
     procedure TestTextRiseNegative;
     /// SetFillAlpha and SetStrokeAlpha raise the header to PDF 1.4
@@ -3032,6 +3034,33 @@ begin
     s := StreamToRaw(Stream);
     Check(Pos(RawByteString('/XYZ 0 700 0]'), s) > 0, 'outline zoom 0 written');
     Check(Pos(RawByteString('/ca 0'), s) > 0, 'fill alpha 0 written');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestZeroInMatrix;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create;
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.GSave;
+      PDF.Canvas.ConcatToCTM(57, 0, 0, -57, 0.5, 0);
+      PDF.Canvas.GRestore;
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    s := StreamToRaw(Stream);
+    Check(PosEx('57.000000 0 0 -57.000000 0.500000 0 cm', s) > 0,
+      'a 0 of the matrix is written as 0');
   finally
     Stream.Free;
   end;

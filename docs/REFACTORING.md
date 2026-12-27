@@ -239,8 +239,7 @@ checked against that record:
    from `287ef426f` that of 2026-10-18,
    before it `d60cc6e80` - plus the new
    `mormot.lib.*` units (see Phase 1, "Where the code lives"), now
-   `69a60e2ae` of `pdf-review-round1`, a branch on top of `5dd86a7ca`. The
-   pins in turn:
+   `69a60e2ae`, on top of `5dd86a7ca`. The pins in turn:
    `89d652a77` (2026-10-04, `mormot.lib.core` added, no other change), then
    `5a1fb60fc` (2026-10-04, `mormot.lib.freetype` and `mormot.lib.harfbuzz`
    added, unused here until the old POSIX backends are replaced; in
@@ -339,7 +338,7 @@ checked against that record:
    none; `test_runner` 1912 on Windows, 1919 on Linux, 1960 on macOS, all
    passed but those golden cases against the baselines of `d99e0e186`;
    FPC 3.2.2 Win32: also the 11 known failures), then
-   `69a60e2ae` (2026-12-22, branch `pdf-review-round1`: the backend fixes of
+   `69a60e2ae` (2026-12-22, the backend fixes of
    review round 1 on top of `5dd86a7ca`, no trunk merge; `test_runner` 2877
    on Windows (FPC 3.3.1), 2873 with Delphi 7, 2878 with Delphi 13, 2866 on
    Linux, 2909 on macOS, all passed; the golden files of Linux and macOS
@@ -809,7 +808,7 @@ Codex and Fable; Fable's probes built with Delphi 7 and FPC/LCL):
 - **Formatting:** the bridge to the trunk's style in place before it moves
   (column alignment only, `git diff -w` empty); `mormot.pdf` and
   `mormot.pdf.canvas` in one formatting PR before the 2.5 merge, with
-  Arnaud's list
+  Arnaud's list - done since, on `pr/format`
 - **Tests first,** on the unchanged bridge: golden cases for `Polyline`,
   `Polygon`, `FillRect`, fractional text and rectangles, two pages with a
   DPI set before the first, `Draw`/`StretchDraw` with reuse, the tagging
@@ -871,9 +870,8 @@ Codex and Fable; Fable's trial merges in a scratch worktree):
   references, the code verbatim; Martin's `feature/invoice-demo`, which
   adds ~390 lines to the report, merges cleanly over the move (git follows
   the rename; trial merge). Formatting conflicts with it (a stand-in pass:
-  9 conflict hunks), and Martin starts Markdown on the same file, so it comes
-  right after his branch has landed, at the latest before the 2.5 merge,
-  like `mormot.pdf` and `mormot.pdf.canvas`
+  9 conflict hunks), so it was put off here; done since, on `pr/format`
+  ("Outside the Phases", formatting)
 - **Scope as it is:** `mormot.pdf.report` keeps `Graphics` (`TColor`,
   `TFontStyles`, `RenderPageToCanvas`); the gist's boundary for the first
   merge is no `Forms` and no `Printers` (§12, §23). The preview stays
@@ -1041,12 +1039,10 @@ Process, agreed in the forum:
   - **formatting** to the trunk's style (`result`/`exit`/`integer`, no
     column alignment, `begin`/`else` layout): `mormot.pdf.types` and the
     backends got it as they became `mormot.lib.core` and the library units
-    in Phase 1; Phase 2 moved `mormot.ui.pdf` verbatim. Now: the bridge in place
-    before Phase 3 moves it, `mormot.pdf` and `mormot.pdf.canvas` in one PR
-    before the 2.5 merge (Arnaud expects more formatting), the report
-    (`mormot.pdf.report` since Phase 4) after `feature/invoice-demo` has
-    landed, at the latest before the 2.5 merge (decided for Phase 4).
-    These PRs also bring the existing code to the source form of
+    in Phase 1; Phase 2 moved `mormot.ui.pdf` verbatim. All units of `src/pdf`,
+    the report included, are done since 2026-10-16 (below); only the tests
+    and the demos are left, at their move.
+    These PRs also brought the existing code to the source form of
     `CLAUDE.md` (binding since 2026-10-14), measured that day: banners
     missing in `mormot.pdf.fpimage`, `.report`, `.report.preview`,
     `.types` (`.fpimage` and `.types` gone in Phase 5), and written

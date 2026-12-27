@@ -859,6 +859,7 @@ type
     /// add a floating point numerical value to the buffer
     // - this version handles a variable number of decimals, together with
     // a trailing space - this is used by ConcatToCTM e.g. or enhanced precision
+    // - an exact 0 is written as '0', without decimals, by every compiler
     function AddWithSpace(Value: double; Decimals: cardinal): TPdfWrite; overload;
     /// direct raw write of some data
     // - no conversion is made
@@ -5644,6 +5645,11 @@ var
   L: integer;
 begin
   Value := PdfReal(Value);
+  if Value = 0 then // as Grisu writes it: Str() gives '0.000000'
+  begin
+    result := Add('0 ');
+    exit;
+  end;
   if Decimals > PDF_MAX_DECIMALS then
     Decimals := PDF_MAX_DECIMALS;
   {$ifdef DOUBLETOSHORT_USEGRISU}
