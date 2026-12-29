@@ -130,6 +130,9 @@ type
     /// StretchDIBits with PATCOPY, which needs no source, fills the
     // destination with the brush instead of drawing an image
     procedure MetaFileStretchDIBitsPatCopy;
+    /// the pixels of a StretchDIBits and a BitBlt record reach the image of
+    // the PDF: a golden file alone accepts a black image it was recorded with
+    procedure MetaFileBitmapPixels;
     /// poly records whose point counts do not fit their size are skipped,
     // never read past the record
     procedure MetaFileMalformedPolyCounts;
@@ -3337,6 +3340,79 @@ begin
   end;
   Check(PosEx(#10'37.5 744.5 60 22.5 re'#10'f'#10, txt) > 0,
     'the background of the clipped text');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapPixels;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bmp: TBitmap;
+  bmi: TBitmapInfo;
+  pix: array[0..15] of cardinal;
+  row, expected: RawByteString;
+  txt: RawUtf8;
+  kind, i: integer;
+  p: PtrInt;
+begin
+  // each row: two red, two blue pixels, as RGB
+  row := BinaryOf([$FF, 0, 0, $FF, 0, 0, 0, 0, $FF, 0, 0, $FF]);
+  expected := '';
+  for i := 1 to 4 do
+    Append(expected, row);
+  for i := 0 to high(pix) do
+    if i and 3 < 2 then
+      pix[i] := $00FF0000 // BGRX
+    else
+      pix[i] := $000000FF;
+  for kind := 0 to 1 do
+  begin
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 100;
+      mf.Height := 100;
+      bmp := TBitmap.Create;
+      try
+        bmp.PixelFormat := pf24bit;
+        bmp.Width := 4;
+        bmp.Height := 4;
+        for i := 0 to 15 do
+          if i and 3 < 2 then
+            bmp.Canvas.Pixels[i and 3, i shr 2] := clRed
+          else
+            bmp.Canvas.Pixels[i and 3, i shr 2] := clBlue;
+        mc := TMetaFileCanvas.Create(mf, 0);
+        try
+          if kind = 0 then
+          begin
+            FillChar(bmi, SizeOf(bmi), 0);
+            bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+            bmi.bmiHeader.biWidth := 4;
+            bmi.bmiHeader.biHeight := 4;
+            bmi.bmiHeader.biPlanes := 1;
+            bmi.bmiHeader.biBitCount := 32;
+            StretchDIBits(mc.Handle, 10, 10, 40, 40, 0, 0, 4, 4, @pix, bmi,
+              DIB_RGB_COLORS, SRCCOPY);
+          end
+          else
+            BitBlt(mc.Handle, 10, 10, 4, 4, bmp.Canvas.Handle, 0, 0, SRCCOPY);
+        finally
+          mc.Free;
+        end;
+      finally
+        bmp.Free;
+      end;
+      txt := RenderedEmf(mf);
+    finally
+      mf.Free;
+    end;
+    p := PosEx('/Subtype/Image', txt);
+    if p > 0 then
+      p := PosEx('stream'#10, txt, p);
+    if CheckFailed(p > 0, 'an image') then
+      continue;
+    Check(copy(txt, p + 7, length(expected)) = expected,
+      'red and blue, not black');
+  end;
 end;
 
 procedure TPdfImageGoldenTests.MetaFileStretchDIBitsPatCopy;
@@ -7089,6 +7165,14 @@ var
   i: integer;
 begin
   for i := 1 to 7 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapPixels;
+var
+  i: integer;
+begin
+  for i := 1 to 4 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

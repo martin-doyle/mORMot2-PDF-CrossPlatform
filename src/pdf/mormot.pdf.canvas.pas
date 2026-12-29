@@ -3502,9 +3502,18 @@ begin
       bmp.PixelFormat := pf24bit;
     bmp.Width := ws;
     bmp.Height := hs;
+    {$ifdef FPC}
+    // lclintf's StretchDIBits draws nothing; Changed drops the raw image the
+    // LCL cached before GDI drew
+    windows.StretchDIBits(bmp.Canvas.Handle, 0, 0, ws, hs, trunc(xs + ox),
+      trunc(ys + oy), trunc(ws * fx), trunc(hs * fy),
+      bits, windows.PBitmapInfo(Bmi)^, usage, dwRop);
+    bmp.Canvas.Changed;
+    {$else}
     StretchDIBits(bmp.Canvas.Handle, 0, 0, ws, hs, trunc(xs + ox),
       trunc(ys + oy), trunc(ws * fx), trunc(hs * fy),
       bits, Bmi^, usage, dwRop);
+    {$endif FPC}
     if transparent <> $FFFFFFFF then
     begin
       if integer(transparent) < 0 then

@@ -448,6 +448,9 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
   `EMR_TRANSPARENTBLT` comes this way: `TPdfEnum.DrawBitmap` sets the key
   The same pixels give the same image, across pages too. An empty bitmap (no
   width or no height) gives no image: it returns ''
+- On FPC `TPdfEnum.DrawBitmap` calls `windows.StretchDIBits`, then
+  `Canvas.Changed`: the one of `lclintf` draws nothing, and every metafile
+  bitmap came out black (`MetaFileBitmapPixels`; the trunk's `ee0f499d3`)
 - `EMR_SETDIBITSTODEVICE`: drawn when the record holds the whole bitmap
   from its first scan line (`iStartScan` 0, `cScans` its height); a band of
   scan lines is not drawn. Only its destination point goes through the
