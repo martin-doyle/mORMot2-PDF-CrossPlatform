@@ -232,14 +232,15 @@ checked against that record:
 
    **Pinned:** `d60cc6e80` (2026-10-02); from Phase 1 on a commit of the
    `pdf-font-layer` branch of `landrix/mORMot2`, which is the trunk - since
-   `5dd86a7ca` the trunk of 2026-12-01 up to `cf414cfaa` with the hmtx
+   `db4df62e9` the trunk of 2026-12-28 up to `890aad0b9`,
+   from `5dd86a7ca` that of 2026-12-01 up to `cf414cfaa` with the hmtx
    advances (#109),
    from `d99e0e186` that trunk alone, from `6fab7e59f` that of 2026-11-09,
    from `964874b88` that of 2026-10-26,
    from `287ef426f` that of 2026-10-18,
    before it `d60cc6e80` - plus the new
    `mormot.lib.*` units (see Phase 1, "Where the code lives"), now
-   `69a60e2ae`, on top of `5dd86a7ca`. The pins in turn:
+   `db4df62e9`. The pins in turn:
    `89d652a77` (2026-10-04, `mormot.lib.core` added, no other change), then
    `5a1fb60fc` (2026-10-04, `mormot.lib.freetype` and `mormot.lib.harfbuzz`
    added, unused here until the old POSIX backends are replaced; in
@@ -342,7 +343,15 @@ checked against that record:
    review round 1 on top of `5dd86a7ca`, no trunk merge; `test_runner` 2877
    on Windows (FPC 3.3.1), 2873 with Delphi 7, 2878 with Delphi 13, 2866 on
    Linux, 2909 on macOS, all passed; the golden files of Linux and macOS
-   recorded anew after their differences were checked).
+   recorded anew after their differences were checked), then
+   `db4df62e9` (2026-12-29, merged with the trunk up to `890aad0b9`, 833
+   commits, among them `ee0f499d3`: the bitmaps of a metafile black with FPC
+   in `mormot.ui.pdf`, fixed in the engine as well, `MetaFileBitmapPixels`;
+   the `mormot.lib.*` font units unchanged; conflicts only in the Lazarus
+   package, where the trunk added `mormot.lib.bzip2`; `test_runner` with the
+   engine unchanged: 2881 on Windows with FPC 3.3.1 and FPC 3.2.2 Win32 and
+   Win64, 2877 with Delphi 7, 2882 with Delphi 13, 2867 on Linux, all
+   passed, the golden files equal).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
    298/298 on Linux, 317/317 on macOS (fpcupdeluxe, FPC 3.2.3). Against
