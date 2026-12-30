@@ -8,10 +8,10 @@ it produced in `.claude/skills/` — this file repeats neither.
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 2897 assertions on Windows with FPC 3.3.1
-(2893 with Delphi 7, 2898 with Delphi 13, 2897 with FPC 3.2.2 Win32 and
-Win64; Delphi 2010 is not measured on every change), 2926 on macOS and
-2883 on Linux (fork `db4df62e9`). **Delphi:** layer
+`test_runner` is green with 2901 assertions on Windows with FPC 3.3.1
+(2897 with Delphi 7, 2902 with Delphi 13, 2901 with FPC 3.2.2 Win32 and
+Win64; Delphi 2010 is not measured on every change), 2930 on macOS and
+2887 on Linux (fork `db4df62e9`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC (but for a
@@ -182,6 +182,9 @@ v0.10.0 (2026-09-30).
   clip, it is now drawn as on a white page; over a coloured background it
   keeps a white box. With FPC a single `SRCAND`, `SRCPAINT` or `SRCINVERT`
   was computed on black instead of white
+- **Fixed (EMF):** a bitmap drawn with `MaskBlt` was missing. The VCL draws
+  a transparent `TBitmap` this way at its own size (`Canvas.Draw`). The
+  pixels the mask leaves out are transparent, over a coloured background too
 - **Fixed (EMF):** a part of a bitmap drawn with `BitBlt`, `StretchBlt`,
   `TransparentBlt` or `AlphaBlend` was shifted by a row or two of the bitmap,
   and taken from the wrong place when the source had a scaled map mode
@@ -936,7 +939,7 @@ v0.10.0 (2026-09-30).
   and style of the pen selected before them
 - **Fixed (EMF):** a bitmap drawn with `SetDIBitsToDevice` was missing
   from the page; it is drawn now when the record holds the whole bitmap.
-  `MaskBlt` and `PlgBlt` are still not drawn
+  `PlgBlt` is still not drawn
 - **Fixed (EMF):** `ScaleWindowExtEx` and `ScaleViewportExtEx` were
   ignored, so what followed them was drawn at the extent before; they
   scale the extent now under `MM_ISOTROPIC` and `MM_ANISOTROPIC`, as the

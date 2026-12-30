@@ -136,6 +136,9 @@ type
     /// raster operations that read the destination, masked images and icons
     // among them, and a part of a bitmap give the pixels GDI draws on white
     procedure MetaFileBitmapRasterOps;
+    /// MaskBlt, by which the VCL draws a transparent bitmap: over a coloured
+    // page the image gives the pixels GDI draws
+    procedure MetaFileMaskBlt;
     /// poly records whose point counts do not fit their size are skipped,
     // never read past the record
     procedure MetaFileMalformedPolyCounts;
@@ -3580,6 +3583,150 @@ begin
     Check((last > 0) and
           (copy(txt, last + 7, length(expected)) = expected),
       FormatString('raster operation case %', [kind]));
+  end;
+end;
+
+procedure MaskBltCase(DC: HDC; Kind: integer);
+const
+  KEEP = $00AA0029; // the destination
+var
+  bits: array[0..19] of cardinal;
+  screen, mem: HDC;
+  old: HGDIOBJ;
+  bmp, mask: HBITMAP;
+  x, y: integer;
+begin
+  for y := 0 to high(bits) do
+    if y < 6 then
+      bits[y] := $000000FF // 8 pixels set
+    else
+      bits[y] := $0000F00F shl (y and 3);
+  screen := GetDC(0);
+  mem := CreateCompatibleDC(screen);
+  bmp := CreateCompatibleBitmap(screen, 40, 40);
+  mask := CreateBitmap(32, 20, 1, 1, @bits);
+  old := SelectObject(mem, bmp);
+  for y := 0 to 39 do
+    for x := 0 to 39 do
+      // $FEFEFE among them: no colour key may hide a pixel of the image
+      if x = y then
+        SetPixel(mem, x, y, $FEFEFE)
+      else
+        SetPixel(mem, x, y, RGB(x * 6, y * 6, 128));
+  case Kind of
+    0:
+      MaskBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 5, 7, mask, 3, 2,
+        MakeRop4(SRCCOPY, KEEP));
+    1: // the order of the VCL
+      MaskBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 0, 0, mask, 0, 0,
+        MakeRop4(KEEP, SRCCOPY));
+    2:
+      MaskBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 5, 7, mask, 0, 0,
+        MakeRop4(SRCCOPY, NOTSRCCOPY));
+    3:
+      MaskBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 5, 7, 0, 0, 0, SRCCOPY);
+  end;
+  SelectObject(mem, old);
+  DeleteObject(bmp);
+  DeleteObject(mask);
+  DeleteDC(mem);
+  ReleaseDC(0, screen);
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMaskBlt;
+const
+  PAGE = $00408020;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bmp: TBitmap;
+  brush: HBRUSH;
+  txt: RawUtf8;
+  wanted: array[0..ROP_SIZE - 1, 0..ROP_SIZE - 1] of cardinal;
+  kind, x, y, i: integer;
+  c, key: cardinal;
+  p, data, keyed, wrong: PtrInt;
+  r: windows.TRect;
+begin
+  for kind := 0 to 3 do
+  begin
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf24bit;
+      bmp.Width := 100;
+      bmp.Height := 100;
+      brush := CreateSolidBrush(PAGE);
+      windows.SetRect(r, 0, 0, 100, 100);
+      windows.FillRect(bmp.Canvas.Handle, r, brush);
+      DeleteObject(brush);
+      MaskBltCase(bmp.Canvas.Handle, kind);
+      for y := 0 to ROP_SIZE - 1 do
+        for x := 0 to ROP_SIZE - 1 do
+          wanted[y, x] := GetPixel(bmp.Canvas.Handle, 10 + x, 10 + y);
+    finally
+      bmp.Free;
+    end;
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 100;
+      mf.Height := 100;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        MaskBltCase(mc.Handle, kind);
+      finally
+        mc.Free;
+      end;
+      txt := RenderedEmf(mf);
+    finally
+      mf.Free;
+    end;
+    p := PosEx('/Subtype/Image', txt);
+    data := 0;
+    if p > 0 then
+      data := PosEx('stream'#10, txt, p) + 7;
+    // /Mask [r r g g b b]
+    key := $FFFFFFFF;
+    p := PosEx('/Mask', txt);
+    if (p > 0) and
+       (p < data) then
+    begin
+      key := 0;
+      for i := 0 to 5 do
+      begin
+        while not (txt[p] in ['0'..'9']) do
+          inc(p);
+        c := 0;
+        while txt[p] in ['0'..'9'] do
+        begin
+          c := c * 10 + cardinal(ord(txt[p]) - ord('0'));
+          inc(p);
+        end;
+        if not odd(i) then
+          key := key or (c shl (i * 4));
+      end;
+    end;
+    // the image over the page
+    keyed := 0;
+    wrong := 0;
+    if data > 0 then
+      for y := 0 to ROP_SIZE - 1 do
+        for x := 0 to ROP_SIZE - 1 do
+        begin
+          c := ord(txt[data]) or (ord(txt[data + 1]) shl 8) or
+            (ord(txt[data + 2]) shl 16);
+          inc(data, 3);
+          if c = key then
+          begin
+            inc(keyed);
+            c := PAGE;
+          end;
+          if c <> wanted[y, x] then
+            inc(wrong);
+        end;
+    Check((data > 0) and
+          (wrong = 0) and
+          ((keyed > 0) = (kind < 2)),
+      FormatString('MaskBlt %: % wrong, % transparent', [kind, wrong, keyed]));
   end;
 end;
 
@@ -7414,6 +7561,14 @@ var
   i: integer;
 begin
   for i := 1 to 12 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileMaskBlt;
+var
+  i: integer;
+begin
+  for i := 1 to 4 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
