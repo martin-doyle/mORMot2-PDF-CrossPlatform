@@ -451,6 +451,21 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
 - On FPC `TPdfEnum.DrawBitmap` calls `windows.StretchDIBits`, then
   `Canvas.Changed`: the one of `lclintf` draws nothing, and every metafile
   bitmap came out black (`MetaFileBitmapPixels`; the trunk's `ee0f499d3`)
+- A raster operation of a record with a bitmap that reads the destination
+  (`RopReadsDestination`) runs on a white bitmap: what the PDF page holds
+  there is not known. When the next record is such an operation too, with
+  the same box, clip and source size, it goes on with the pixels of the one before (`fRopBitmap`): so a
+  masked image (`SRCAND` + `SRCPAINT`) and an icon with a mask (`DrawIconEx`
+  records two `EMR_STRETCHBLT`, `SRCAND` + `SRCINVERT`) come out as on
+  white (`MetaFileBitmapRasterOps`). Each record writes its image, the last one covers the others. Not
+  covered: another record between the two, a coloured background, where
+  the white box stays, or an operation without a bitmap, such as `PatBlt` of
+  `DSTINVERT`, which is not drawn
+- The blit records count `ySrc` from the top, `StretchDIBits` from the bottom
+  row, and GDI records a part of a bitmap with a margin of other rows, not
+  the same above and below: `DrawBitmap` turns the row over by `biHeight`
+  when there is a source transform (the blits), not for `EMR_STRETCHDIBITS`,
+  after the origin went through that transform (its scale, then its offset)
 - `EMR_SETDIBITSTODEVICE`: drawn when the record holds the whole bitmap
   from its first scan line (`iStartScan` 0, `cScans` its height); a band of
   scan lines is not drawn. Only its destination point goes through the
@@ -459,7 +474,17 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
   `MetaFileSetDIBitsToDevice` against `EMR_STRETCHDIBITS`, and under a
   scaled and a flipped world and a mirrored viewport against GDI's
   playback).
-  `EMR_MASKBLT` and `EMR_PLGBLT` are not drawn at all
+  `EMR_PLGBLT` is not drawn at all
+- `EMR_MASKBLT` (`TBitmap.Transparent` drawn by the VCL at its own size; a
+  stretched one is the pair `SRCAND` + `SRCINVERT`): `MaskBitmap` runs both
+  raster operations on white; where one of them is the destination
+  (`$00AA0029`) the pixels get a colour the image does not have, written as
+  the colour key `/Mask`. GDI records the mask without a colour table, and
+  a set bit takes the foreground operation, the low one of `MakeRop4`
+  (`MetaFileMaskBlt`). Not covered: a mirrored one, of a negative width or
+  height, and a record without a source bitmap (neither is drawn), an
+  operation with the brush (taken as white), and a source DC with a scaled
+  map mode (the mask is not scaled with the source)
 - `BitmapHash` (public) is that reuse key: CRC32C lanes over the rows - the
   DIB row on the VCL (pf15bit at its 16 bits per pixel), `RawImage.Description.BytesPerLine` on the LCL, which
   may align rows less than a DIB (a pf1bit row of 10 pixels: 2 bytes on LCL
