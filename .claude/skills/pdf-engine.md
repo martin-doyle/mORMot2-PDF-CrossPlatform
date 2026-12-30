@@ -451,6 +451,21 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
 - On FPC `TPdfEnum.DrawBitmap` calls `windows.StretchDIBits`, then
   `Canvas.Changed`: the one of `lclintf` draws nothing, and every metafile
   bitmap came out black (`MetaFileBitmapPixels`; the trunk's `ee0f499d3`)
+- A raster operation of a record with a bitmap that reads the destination
+  (`RopReadsDestination`) runs on a white bitmap: what the PDF page holds
+  there is not known. When the next record is such an operation too, with
+  the same box, clip and source size, it goes on with the pixels of the one before (`fRopBitmap`): so a
+  masked image (`SRCAND` + `SRCPAINT`) and an icon with a mask (`DrawIconEx`
+  records two `EMR_STRETCHBLT`, `SRCAND` + `SRCINVERT`) come out as on
+  white (`MetaFileBitmapRasterOps`). Each record writes its image, the last one covers the others. Not
+  covered: another record between the two, a coloured background, where
+  the white box stays, or an operation without a bitmap, such as `PatBlt` of
+  `DSTINVERT`, which is not drawn
+- The blit records count `ySrc` from the top, `StretchDIBits` from the bottom
+  row, and GDI records a part of a bitmap with a margin of other rows, not
+  the same above and below: `DrawBitmap` turns the row over by `biHeight`
+  when there is a source transform (the blits), not for `EMR_STRETCHDIBITS`,
+  after the origin went through that transform (its scale, then its offset)
 - `EMR_SETDIBITSTODEVICE`: drawn when the record holds the whole bitmap
   from its first scan line (`iStartScan` 0, `cScans` its height); a band of
   scan lines is not drawn. Only its destination point goes through the

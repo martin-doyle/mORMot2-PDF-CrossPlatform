@@ -2271,8 +2271,16 @@ type
     fPathTextBuf: RawByteString;
     // the reference device of the header: MM_ISOTROPIC starts from it
     fDevicePx, fDeviceMm: TSize;
+    // the pixels the last raster operation that reads the destination left,
+    // with the record and the place: the next record there starts from them
+    fRopBitmap: TBitmap;
+    fRopRecord: integer;
+    fRopBox, fRopClip: TPdfBox;
+    // the number of the current record
+    fRecord: integer;
   public
     constructor Create(ACanvas: TPdfCanvas);
+    destructor Destroy; override;
     procedure SaveDC;
     procedure RestoreDC(Relative: integer);
     // make Meta and Region (0 = none) the clip of the canvas: Q of the q
@@ -2539,6 +2547,7 @@ var
   polytypes: PByteArray;
 begin
   result := true;
+  inc(E.fRecord);
   if not EmfPolyFits(R) then
     exit; // a malformed record is skipped, as a whole
   st := @E.fDC[E.fDCIndex];
@@ -3445,6 +3454,12 @@ begin
   fDC[0].StretchBltMode := STRETCH_DELETESCANS;
 end;
 
+destructor TPdfEnum.Destroy;
+begin
+  fRopBitmap.Free;
+  inherited Destroy;
+end;
+
 procedure TPdfEnum.MeasureFont(const Source: TLogFontW;
   var LogFont: TLogFontW; var Spec: TFontSpec);
 var
@@ -3483,6 +3498,14 @@ begin
   end;
 end;
 
+// true if the ternary raster operation depends on the destination: bit 0 of
+// the index of its truth table is D
+function RopReadsDestination(Rop: DWord): boolean;
+begin
+  Rop := Rop shr 16;
+  result := ((Rop xor (Rop shr 1)) and $55) <> 0;
+end;
+
 procedure TPdfEnum.DrawBitmap(xs, ys, ws, hs, xd, yd, wd, hd, usage: integer;
   Bmi: PBitmapInfo; bits: pointer; clipRect: PRect; xSrcTransform: PXForm;
   dwRop: DWord; transparent: TPdfColorRGB; DeviceSize: boolean);
@@ -3491,27 +3514,73 @@ var
   R: TRect;
   box, clp: TPdfBox;
   fx, fy, ox, oy: single;
+  xdib, ydib, wdib, hdib: integer;
+  readsdest: boolean;
 begin
-  bmp := TBitmap.Create;
+  if DeviceSize then
+  begin
+    // only the origin is mapped: wd and hd are device pixels, right and down
+    box.Left := fCanvas.I2X(xd);
+    box.Width := wd * fCanvas.fDevScaleX;
+    box.Height := hd * fCanvas.fDevScaleY;
+    box.Top := fCanvas.I2Y(yd) - box.Height;
+  end
+  else
+  begin
+    R := TRect(Rect(xd, yd, wd + xd, hd + yd));
+    NormalizeRect(R);
+    inc(R.Bottom);
+    inc(R.Right);
+    box := fCanvas.BoxI(R, true);
+  end;
+  clp := GetClipRect;
+  readsdest := RopReadsDestination(dwRop);
+  bmp := nil;
   try
     InitTransformation(xSrcTransform, fx, fy, ox, oy);
-    // create a TBitmap with (0,0,ws,hs) bounds from DIB bits and info
-    if Bmi^.bmiHeader.biBitCount = 1 then
-      bmp.Monochrome := true
+    xdib := trunc(xs * fx + ox);
+    ydib := trunc(ys * fy + oy);
+    wdib := trunc(ws * fx);
+    hdib := trunc(hs * fy);
+    if (xSrcTransform <> nil) and
+       (Bmi^.bmiHeader.biHeight > 0) then
+      // a blit counts the rows of its source from the top, StretchDIBits
+      // from the bottom - and the recorded bitmap has rows beyond the source
+      ydib := Bmi^.bmiHeader.biHeight - ydib - hdib;
+    if readsdest and
+       (fRopBitmap <> nil) and
+       (fRopRecord = fRecord - 1) and
+       (fRopBitmap.Width = ws) and
+       (fRopBitmap.Height = hs) and
+       CompareMem(@box, @fRopBox, SizeOf(box)) and
+       CompareMem(@clp, @fRopClip, SizeOf(clp)) then
+    begin
+      // the second part of a masked image or icon
+      bmp := fRopBitmap;
+      fRopBitmap := nil;
+    end
     else
-      bmp.PixelFormat := pf24bit;
-    bmp.Width := ws;
-    bmp.Height := hs;
+    begin
+      // create a TBitmap with (0,0,ws,hs) bounds from DIB bits and info
+      bmp := TBitmap.Create;
+      if (Bmi^.bmiHeader.biBitCount = 1) and
+         not readsdest then // a mask is followed by the colours
+        bmp.Monochrome := true
+      else
+        bmp.PixelFormat := pf24bit;
+      bmp.Width := ws;
+      bmp.Height := hs;
+      if readsdest then // what lies on the page is not known: taken as white
+        windows.PatBlt(bmp.Canvas.Handle, 0, 0, ws, hs, WHITENESS);
+    end;
     {$ifdef FPC}
     // lclintf's StretchDIBits draws nothing; Changed drops the raw image the
     // LCL cached before GDI drew
-    windows.StretchDIBits(bmp.Canvas.Handle, 0, 0, ws, hs, trunc(xs + ox),
-      trunc(ys + oy), trunc(ws * fx), trunc(hs * fy),
+    windows.StretchDIBits(bmp.Canvas.Handle, 0, 0, ws, hs, xdib, ydib, wdib, hdib,
       bits, windows.PBitmapInfo(Bmi)^, usage, dwRop);
     bmp.Canvas.Changed;
     {$else}
-    StretchDIBits(bmp.Canvas.Handle, 0, 0, ws, hs, trunc(xs + ox),
-      trunc(ys + oy), trunc(ws * fx), trunc(hs * fy),
+    StretchDIBits(bmp.Canvas.Handle, 0, 0, ws, hs, xdib, ydib, wdib, hdib,
       bits, Bmi^, usage, dwRop);
     {$endif FPC}
     if transparent <> $FFFFFFFF then
@@ -3521,23 +3590,6 @@ begin
       bmp.TransparentColor := transparent;
     end;
     // draw the bitmap on the PDF canvas
-    if DeviceSize then
-    begin
-      // only the origin is mapped: wd and hd are device pixels, right and down
-      box.Left := fCanvas.I2X(xd);
-      box.Width := wd * fCanvas.fDevScaleX;
-      box.Height := hd * fCanvas.fDevScaleY;
-      box.Top := fCanvas.I2Y(yd) - box.Height;
-    end
-    else
-    begin
-      R := TRect(Rect(xd, yd, wd + xd, hd + yd));
-      NormalizeRect(R);
-      inc(R.Bottom);
-      inc(R.Right);
-      box := fCanvas.BoxI(R, true);
-    end;
-    clp := GetClipRect;
     if (clp.Width > 0) and
        (clp.Height > 0) then
       CreateOrGetBitmapImage(fCanvas.Doc, bmp, @box, @clp) // use cliping
@@ -3545,6 +3597,15 @@ begin
       CreateOrGetBitmapImage(fCanvas.Doc, bmp, @box, nil);
     // CreateOrGetBitmapImage() will reuse any matching TPdfImage
     // don't send bmi and bits parameters here, because of StretchDIBits above
+    if readsdest then
+    begin
+      fRopBitmap.Free;
+      fRopBitmap := bmp;
+      bmp := nil;
+      fRopRecord := fRecord;
+      fRopBox := box;
+      fRopClip := clp;
+    end;
   finally
     bmp.Free;
   end;

@@ -133,6 +133,9 @@ type
     /// the pixels of a StretchDIBits and a BitBlt record reach the image of
     // the PDF: a golden file alone accepts a black image it was recorded with
     procedure MetaFileBitmapPixels;
+    /// raster operations that read the destination, masked images and icons
+    // among them, and a part of a bitmap give the pixels GDI draws on white
+    procedure MetaFileBitmapRasterOps;
     /// poly records whose point counts do not fit their size are skipped,
     // never read past the record
     procedure MetaFileMalformedPolyCounts;
@@ -3340,6 +3343,244 @@ begin
   end;
   Check(PosEx(#10'37.5 744.5 60 22.5 re'#10'f'#10, txt) > 0,
     'the background of the clipped text');
+end;
+
+const
+  ROP_CASES = 12;
+  ROP_SIZE = 16; // of the image each case draws at 10, 10
+
+// ROP_SIZE x ROP_SIZE: vertical bands of the four colours, as BGRX
+procedure RopDib(DC: HDC; X: integer; C0, C1, C2, C3: cardinal; Rop: cardinal);
+var
+  bmi: TBitmapInfo;
+  pix: array[0..ROP_SIZE * ROP_SIZE - 1] of cardinal;
+  i: integer;
+begin
+  FillChar(bmi, SizeOf(bmi), 0);
+  bmi.bmiHeader.biSize := SizeOf(bmi.bmiHeader);
+  bmi.bmiHeader.biWidth := ROP_SIZE;
+  bmi.bmiHeader.biHeight := ROP_SIZE;
+  bmi.bmiHeader.biPlanes := 1;
+  bmi.bmiHeader.biBitCount := 32;
+  for i := 0 to high(pix) do
+    case (i and (ROP_SIZE - 1)) shr 2 of
+      0:
+        pix[i] := C0;
+      1:
+        pix[i] := C1;
+      2:
+        pix[i] := C2;
+    else
+      pix[i] := C3;
+    end;
+  StretchDIBits(DC, X, 10, ROP_SIZE, ROP_SIZE, 0, 0, ROP_SIZE, ROP_SIZE,
+    @pix, bmi, DIB_RGB_COLORS, Rop);
+end;
+
+// an icon with a colour bitmap and a 1-bit mask: GDI records it as two
+// EMR_STRETCHBLT, SRCAND and SRCINVERT
+procedure RopIcon(DC: HDC);
+var
+  info: TIconInfo;
+  mask: array[0..ROP_SIZE - 1] of word;
+  screen, mem: HDC;
+  old: HGDIOBJ;
+  icon: HICON;
+  x, y: integer;
+begin
+  for y := 0 to high(mask) do
+    mask[y] := $FF00; // the left byte 0: opaque, the right one clear
+  FillChar(info, SizeOf(info), 0);
+  info.fIcon := true;
+  screen := GetDC(0);
+  mem := CreateCompatibleDC(screen);
+  info.hbmMask := CreateBitmap(ROP_SIZE, ROP_SIZE, 1, 1, @mask);
+  info.hbmColor := CreateCompatibleBitmap(screen, ROP_SIZE, ROP_SIZE);
+  old := SelectObject(mem, info.hbmColor);
+  PatBlt(mem, 0, 0, ROP_SIZE, ROP_SIZE, BLACKNESS);
+  for y := 0 to ROP_SIZE - 1 do
+    for x := 0 to ROP_SIZE div 2 - 1 do
+      if y < 4 then
+        SetPixel(mem, x, y, clRed)
+      else
+        SetPixel(mem, x, y, clBlue);
+  SelectObject(mem, old);
+  icon := CreateIconIndirect(info);
+  DrawIconEx(DC, 10, 10, icon, ROP_SIZE, ROP_SIZE, 0, 0, DI_NORMAL);
+  DestroyIcon(icon);
+  DeleteObject(info.hbmMask);
+  DeleteObject(info.hbmColor);
+  DeleteDC(mem);
+  ReleaseDC(0, screen);
+end;
+
+// a 1-bit mask, then the colours, as a program draws a masked image
+procedure RopMasked(DC: HDC);
+var
+  mask: array[0..ROP_SIZE - 1] of word;
+  screen, mem: HDC;
+  old: HGDIOBJ;
+  bmp, color: HBITMAP;
+  y: integer;
+begin
+  for y := 0 to high(mask) do
+    mask[y] := $FF00; // the left byte 0: opaque, the right one clear
+  screen := GetDC(0);
+  mem := CreateCompatibleDC(screen);
+  bmp := CreateBitmap(ROP_SIZE, ROP_SIZE, 1, 1, @mask);
+  color := CreateCompatibleBitmap(screen, ROP_SIZE, ROP_SIZE);
+  old := SelectObject(mem, bmp);
+  BitBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 0, 0, SRCAND);
+  SelectObject(mem, color);
+  PatBlt(mem, 0, 0, ROP_SIZE, ROP_SIZE, BLACKNESS);
+  for y := 0 to ROP_SIZE - 1 do
+    SetPixel(mem, y shr 1, y, clRed);
+  BitBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 0, 0, SRCPAINT);
+  SelectObject(mem, old);
+  DeleteObject(bmp);
+  DeleteObject(color);
+  DeleteDC(mem);
+  ReleaseDC(0, screen);
+end;
+
+// not in the Windows unit of FPC
+function GdiTransparentBlt(Dst: HDC; x, y, w, h: integer; Src: HDC;
+  xs, ys, ws, hs: integer; Color: cardinal): LongBool; stdcall;
+  external 'gdi32.dll' name 'GdiTransparentBlt';
+
+// a part of a larger bitmap: GDI records it with a margin of other rows
+procedure RopPart(DC: HDC; Kind: integer);
+var
+  screen, mem: HDC;
+  old: HGDIOBJ;
+  bmp: HBITMAP;
+  x, y: integer;
+begin
+  screen := GetDC(0);
+  mem := CreateCompatibleDC(screen);
+  bmp := CreateCompatibleBitmap(screen, 40, 40);
+  old := SelectObject(mem, bmp);
+  for y := 0 to 39 do
+    for x := 0 to 39 do
+      SetPixel(mem, x, y, RGB(x * 6, y * 6, 128));
+  case Kind of
+    8:
+      BitBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 5, 7, SRCCOPY);
+    9:
+      GdiTransparentBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem,
+        5, 7, ROP_SIZE, ROP_SIZE, RGB(1, 2, 3));
+    10:
+      // a BLENDFUNCTION: AC_SRC_OVER with a constant alpha of 255
+      GdiAlphaBlend(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem,
+        5, 7, ROP_SIZE, ROP_SIZE, $00FF0000);
+    11: // two logical units a pixel in the source
+      begin
+        SetMapMode(mem, MM_ANISOTROPIC);
+        SetWindowExtEx(mem, 2, 2, nil);
+        SetViewportExtEx(mem, 1, 1, nil);
+        BitBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 6, 10, SRCCOPY);
+      end;
+  end;
+  SelectObject(mem, old);
+  DeleteObject(bmp);
+  DeleteDC(mem);
+  ReleaseDC(0, screen);
+end;
+
+procedure RopCase(DC: HDC; Kind: integer);
+begin
+  case Kind of
+    0:
+      RopDib(DC, 10, $FF0000, $0000FF, 0, $FFFFFF, SRCAND);
+    1:
+      RopDib(DC, 10, $FF0000, $0000FF, 0, $FFFFFF, SRCPAINT);
+    2:
+      RopDib(DC, 10, $FF0000, $0000FF, 0, $FFFFFF, SRCINVERT);
+    3: // a masked image, bands 3 and 4 clear
+      begin
+        RopDib(DC, 10, 0, 0, $FFFFFF, $FFFFFF, SRCAND);
+        RopDib(DC, 10, $FF0000, $0000FF, 0, 0, SRCPAINT);
+      end;
+    4:
+      RopMasked(DC);
+    5: // case 3 with three operations
+      begin
+        RopDib(DC, 10, $FF0000, $0000FF, $00FF00, 0, SRCINVERT);
+        RopDib(DC, 10, 0, 0, $FFFFFF, $FFFFFF, SRCAND);
+        RopDib(DC, 10, $FF0000, $0000FF, $00FF00, 0, SRCINVERT);
+      end;
+    6:
+      RopIcon(DC);
+    7: // the mask lies elsewhere
+      begin
+        RopDib(DC, 40, 0, 0, $FFFFFF, $FFFFFF, SRCAND);
+        RopDib(DC, 10, $FF0000, $0000FF, 0, 0, SRCINVERT);
+      end;
+    8..11:
+      RopPart(DC, Kind);
+  end;
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapRasterOps;
+var
+  mf: TMetaFile;
+  mc: TMetaFileCanvas;
+  bmp: TBitmap;
+  expected: RawByteString;
+  pixels: array[0..ROP_SIZE * ROP_SIZE * 3 - 1] of byte;
+  txt: RawUtf8;
+  kind, x, y: integer;
+  c: cardinal;
+  p, last: PtrInt;
+begin
+  for kind := 0 to ROP_CASES - 1 do
+  begin
+    // what GDI draws on a white page
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf24bit;
+      bmp.Width := 100;
+      bmp.Height := 100;
+      PatBlt(bmp.Canvas.Handle, 0, 0, 100, 100, WHITENESS);
+      RopCase(bmp.Canvas.Handle, kind);
+      for y := 0 to ROP_SIZE - 1 do
+        for x := 0 to ROP_SIZE - 1 do
+        begin
+          c := GetPixel(bmp.Canvas.Handle, 10 + x, 10 + y);
+          pixels[(y * ROP_SIZE + x) * 3] := byte(c);
+          pixels[(y * ROP_SIZE + x) * 3 + 1] := byte(c shr 8);
+          pixels[(y * ROP_SIZE + x) * 3 + 2] := byte(c shr 16);
+        end;
+    finally
+      bmp.Free;
+    end;
+    expected := BinaryOf(pixels);
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 100;
+      mf.Height := 100;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        RopCase(mc.Handle, kind);
+      finally
+        mc.Free;
+      end;
+      txt := RenderedEmf(mf);
+    finally
+      mf.Free;
+    end;
+    // the last image lies on top
+    last := 0;
+    p := PosEx('/Subtype/Image', txt);
+    while p > 0 do
+    begin
+      last := PosEx('stream'#10, txt, p);
+      p := PosEx('/Subtype/Image', txt, last);
+    end;
+    Check((last > 0) and
+          (copy(txt, last + 7, length(expected)) = expected),
+      FormatString('raster operation case %', [kind]));
+  end;
 end;
 
 procedure TPdfImageGoldenTests.MetaFileBitmapPixels;
@@ -7165,6 +7406,14 @@ var
   i: integer;
 begin
   for i := 1 to 7 do
+    Check(true, 'SKIP: metafiles are Windows only');
+end;
+
+procedure TPdfImageGoldenTests.MetaFileBitmapRasterOps;
+var
+  i: integer;
+begin
+  for i := 1 to 12 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 
