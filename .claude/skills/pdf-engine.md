@@ -481,9 +481,10 @@ How the image paths behave (covered by `tests/test_pdf_images.pas`):
   (`$00AA0029`) the pixels get a colour the image does not have, written as
   the colour key `/Mask`. GDI records the mask without a colour table, and
   a set bit takes the foreground operation, the low one of `MakeRop4`
-  (`MetaFileMaskBlt`). Not covered: a record without a source bitmap (not
-  drawn), an operation with the brush (taken as white), and a source DC with
-  a scaled map mode (the mask is not scaled with the source)
+  (`MetaFileMaskBlt`). Not covered: a mirrored one, of a negative width or
+  height, and a record without a source bitmap (neither is drawn), an
+  operation with the brush (taken as white), and a source DC with a scaled
+  map mode (the mask is not scaled with the source)
 - `BitmapHash` (public) is that reuse key: CRC32C lanes over the rows - the
   DIB row on the VCL (pf15bit at its 16 bits per pixel), `RawImage.Description.BytesPerLine` on the LCL, which
   may align rows less than a DIB (a pf1bit row of 10 pixels: 2 bytes on LCL

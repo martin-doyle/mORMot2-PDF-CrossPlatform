@@ -3625,6 +3625,12 @@ begin
         MakeRop4(SRCCOPY, NOTSRCCOPY));
     3:
       MaskBlt(DC, 10, 10, ROP_SIZE, ROP_SIZE, mem, 5, 7, 0, 0, 0, SRCCOPY);
+    4: // mirrored
+      MaskBlt(DC, 25, 10, -ROP_SIZE, ROP_SIZE, mem, 20, 7, mask, 18, 2,
+        MakeRop4(SRCCOPY, KEEP));
+    5:
+      MaskBlt(DC, 10, 25, ROP_SIZE, -ROP_SIZE, mem, 5, 22, mask, 3, 17,
+        MakeRop4(SRCCOPY, KEEP));
   end;
   SelectObject(mem, old);
   DeleteObject(bmp);
@@ -3727,6 +3733,33 @@ begin
           (wrong = 0) and
           ((keyed > 0) = (kind < 2)),
       FormatString('MaskBlt %: % wrong, % transparent', [kind, wrong, keyed]));
+  end;
+  // a mirrored one is not drawn, and does not stop the export
+  for kind := 4 to 5 do
+  begin
+    mf := TMetaFile.Create;
+    try
+      mf.Width := 100;
+      mf.Height := 100;
+      mc := TMetaFileCanvas.Create(mf, 0);
+      try
+        MaskBltCase(mc.Handle, kind);
+        windows.Rectangle(mc.Handle, 50, 50, 60, 60);
+      finally
+        mc.Free;
+      end;
+      try
+        txt := RenderedEmf(mf);
+      except
+        on E: Exception do
+          txt := '';
+      end;
+    finally
+      mf.Free;
+    end;
+    Check((PosEx(' re'#10, txt) > 0) and
+          (PosEx('/Subtype/Image', txt) = 0),
+      FormatString('MaskBlt %: mirrored', [kind]));
   end;
 end;
 
@@ -7568,7 +7601,7 @@ procedure TPdfImageGoldenTests.MetaFileMaskBlt;
 var
   i: integer;
 begin
-  for i := 1 to 4 do
+  for i := 1 to 6 do
     Check(true, 'SKIP: metafiles are Windows only');
 end;
 

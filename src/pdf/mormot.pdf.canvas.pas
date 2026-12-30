@@ -3152,7 +3152,10 @@ begin
         mb := PEMRMaskBlt(R);
         bmi := EmfRecordDib(R, mb^.offBmiSrc, mb^.cbBmiSrc, mb^.offBitsSrc,
           mb^.cbBitsSrc);
-        if bmi <> nil then
+        // a mirrored one is not drawn: a TBitmap takes no negative size
+        if (bmi <> nil) and
+           (mb^.cxDest > 0) and
+           (mb^.cyDest > 0) then
           if mb^.offBmiMask = 0 then // as EMR_BITBLT
             E.DrawBitmap(mb^.xSrc, mb^.ySrc, mb^.cxDest, mb^.cyDest, mb^.xDest,
               mb^.yDest, mb^.cxDest, mb^.cyDest, mb^.iUsageSrc,
