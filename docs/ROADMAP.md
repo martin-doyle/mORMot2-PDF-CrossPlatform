@@ -1473,7 +1473,7 @@ generation 255, the largest value of its one-byte field; ISO 32000-1
 stream. Object 0 is never reused, so the field has no effect.
 ### Underline and Strike-Out Are Not Drawn — bug, fix after R-28
 
-Found on 2026-10-10 in `invoice_demo` (branch `feature/invoice-demo`), whose
+Found on 2026-10-10 in `invoice_demo`, whose
 mail link shows two font objects of one face in `pdffonts`. **No layer draws
 underline or strike-out into the PDF**: after the text the content stream
 has no line, only `BT … Tj ET`. Measured on Linux with small test programs,
@@ -1547,8 +1547,8 @@ is done.
 
 **Why.** `zugferd_demo` passes veraPDF and PAC, yet its structure tree is an
 `H1`, a `Table` and a run of `P`: a screen reader user gets two jump targets.
-`examples/invoice_demo` (2026-10-04, for review, not in the learning path
-yet) lays out the same invoice with one `H2` per section, so the headings
+`examples/invoice_demo` (2026-10-04, demo 9 of the learning path)
+lays out the same invoice with one `H2` per section, so the headings
 list and the bookmarks lead to invoice data, parties, items and payment.
 Label/value data is in tables, the accounts are an `L`, and letterhead and
 footer are artifacts. PAC 2024 shows it well structured. It uses the API as it
@@ -1744,9 +1744,9 @@ PAC 2024 passes the demo but keeps one quality hint: "Link in text does not
 have a Link element". It points at `seller@email.de` and `buyer@info.de`,
 which the invoice data carries and the page draws as plain text. Not a
 PDF/UA failure — veraPDF `ua1` passes 106/106 and PAC is green. The engine
-can write tagged links since R-29 item 7 (branch `feature/invoice-demo`,
-where `invoice_demo` uses them); `zugferd_demo` gets them when the branch
-is merged and the demo is touched again.
+can write tagged links since R-29 item 7, and
+`invoice_demo` uses them; `zugferd_demo` gets them when the demo is touched
+again.
 
 ### CFF Faces the Reader Refuses — unprioritised
 

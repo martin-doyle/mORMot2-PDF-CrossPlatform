@@ -1,8 +1,9 @@
-# Learning Path — The 8 Demos
+# Learning Path — The 9 Demos
 
-The eight demos show the framework from bottom to top: from the direct PDF API up to database-driven report generation, and then into specialised scripts. Each of the first four demos builds on the previous one. Demo 8 goes one layer below Demo 1, to the API that also builds with Delphi 7.
+The nine demos show the framework from bottom to top: from the direct PDF API up to database-driven report generation, and then into specialised scripts. Each of the first four demos builds on the previous one. Demo 8 goes one layer below Demo 1, to the API that also builds with Delphi 7. Demo 9 takes the invoice of Demo 7 further, for screen reader users.
 
 ```
+Demo 9 — invoice_demo     Accessible invoice as a business letter (DIN 5008)
 Demo 8 — layer1_demo      TPdfDocument / TPdfCanvas alone, FPC and Delphi 7
 Demo 7 — zugferd_demo     PDF/A-3U + PDF/UA-1 hybrid e-invoice (ZUGFeRD / Factur-X)
 Demo 6 — rtl_demo         Arabic RTL text + HarfBuzz / Uniscribe shaping
@@ -23,8 +24,8 @@ e.g. `pdf_demo_windows_x64_free-pascal-3.2.2.pdf` or
 can so share one folder for checking. The GUI demos write it with `--export`
 and no file name.
 
-**One unit per layer.** Each demo uses the units of its layer only: Demos 2–4
-and 7 `mormot.pdf.report` (the GUI forms add `mormot.pdf.report.preview`), Demos
+**One unit per layer.** Each demo uses the units of its layer only: Demos 2–4,
+7 and 9 `mormot.pdf.report` (the GUI forms add `mormot.pdf.report.preview`), Demos
 1, 5 and 6 `mormot.pdf.canvas` with `mormot.pdf`, Demo 8 `mormot.pdf`. A
 layer re-exports what its API takes from below, so a report never needs
 `mormot.pdf` — and must not have it: both units declare `psA4`, and the
@@ -767,7 +768,7 @@ examples/zugferd_demo/bin/<target>/zugferd_demo
 
 Draws two tagged pages with `TPdfDocument` and `TPdfCanvas`, without the
 TCanvas bridge and without `TGDIPages`: text and a figure, then a table. It
-builds with Delphi 7 (Win32), and so do the other five console demos and the
+builds with Delphi 7 (Win32), and so do the other six console demos and the
 batch export of the two GUI demos; their windows and the preview are FPC-only
 until roadmap R-20 is done.
 
@@ -860,6 +861,81 @@ bin\d7\layer1_demo\layer1_demo.exe
 
 ---
 
+## Demo 9 — invoice_demo
+
+**Specialised: an invoice laid out for a screen reader user**
+
+Draws the invoice of Demo 7, from the same `factur-x.xml` and with the same
+file embedded, as a business letter after DIN 5008 form B. It conforms to
+PDF/A-3U and PDF/UA-1 like Demo 7; what differs is the structure: a heading
+per section, one logical reading order, and decoration that stays silent.
+
+**What you learn:**
+- The structure tree follows the order of the calls, not the position on the
+  page: the subject is drawn first and read first, though it stands below the
+  address
+- `BeginFrame`/`EndFrame` place a block anywhere, with its own width: the
+  information block, and customer and seller side by side. A frame does not
+  break the page
+- `PaperX`/`PaperY` turn a position measured from the paper edge into the
+  coordinates of the `Draw*` methods, as a letter standard gives them
+- `BeginArtifact`/`EndArtifact` keep letterhead, logo, address field and fold
+  marks out of the structure tree; their facts are tagged once, under a heading
+- `SetHeaderColumns`/`SetFooterColumns`: running texts in columns, the header
+  of page 1 apart
+- `DrawLink` with a `mailto:` target writes a tagged, clickable link, and
+  `DrawBitmap` places an image, here a logo painted in code
+- `DrawListItem` for the bank accounts: a screen reader announces a list of
+  two, so the choice is clear at once
+
+**Core pattern:**
+
+```pascal
+uses
+  mormot.pdf.report;
+
+// after the same setup as in Demo 7, before the first NewPage:
+Report.SetHeaderColumns([], true);       // page 1: no header, the letterhead
+Report.SetHeaderColumns([Invoice.SellerName, 'Rechnung ' + Invoice.Number,
+  'Seite {#} von {total}']);
+Report.NewPage;
+// the subject: first in the structure tree, 98.46 mm below the paper edge
+Report.BeginFrame(0, Report.PaperY(9846), Report.PageWidth);
+Report.DrawHeading(1, 'Rechnung ' + Invoice.Number);
+Report.EndFrame;
+// decoration: not read
+Report.BeginArtifact;
+Report.DrawLine(Report.PaperX(300), Report.PaperY(10500),
+  Report.PaperX(800), Report.PaperY(10500), 1, clGray); // fold mark
+Report.EndArtifact;
+// two blocks side by side, the left one read first
+Y := Report.CurrentY;
+Report.BeginFrame(0, Y, Report.PageWidth div 2 - 500);
+Report.DrawHeading(2, 'Kunde');
+Report.DrawParagraph(Invoice.BuyerName);
+Report.EndFrame;
+Report.BeginFrame(Report.PageWidth div 2 + 500, Y, Report.PageWidth div 2 - 500);
+Report.DrawHeading(2, 'Rechnungssteller');
+Report.DrawParagraph(Invoice.SellerName);
+Report.EndFrame;                         // CurrentY: below the longer one
+```
+
+The structure tree, the reasons behind it and the result of an accessibility
+review are in the [README of the demo](../examples/invoice_demo/README.md).
+
+**Switches:** `--no-attachment` and `--untagged`, as in Demo 7.
+
+**Output:** `invoice_demo_<os>_<cpu>_<compiler>.pdf` (1 page).
+
+**Build & run** — `factur-x.xml` is looked up as in Demo 7:
+```bash
+lazbuild examples/invoice_demo/invoice_demo.lpi -B
+examples/invoice_demo/bin/<target>/invoice_demo
+# -> produces invoice_demo_<os>_<cpu>_<compiler>.pdf
+```
+
+---
+
 ## Summary: API Layers
 
 | Demo | Class | Coordinates | Dependency |
@@ -872,3 +948,4 @@ bin\d7\layer1_demo\layer1_demo.exe
 | 6 rtl_demo | `TPdfDocumentVcl` | pixels, Y=0 top | mORMot2 + LCL + Arabic font + HarfBuzz (Linux/macOS) |
 | 7 zugferd_demo | `TGDIPages` | 1/100mm, Y=0 top | mORMot2 + LCL |
 | 8 layer1_demo | `TPdfDocument` | PDF points, Y=0 bottom | mORMot2 only (no LCL or VCL; FreeType at run time on Linux/macOS) |
+| 9 invoice_demo | `TGDIPages` | 1/100mm, Y=0 top; `PaperX`/`PaperY` from the paper edge | mORMot2 + LCL |

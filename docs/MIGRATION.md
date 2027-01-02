@@ -243,8 +243,8 @@ captions, `Columns2`.
   `DrawLine`
 - groups (`BeginGroup`/`EndGroup`), tab stops, hanging indents, `HasSpaceFor*`,
   currency columns
-- bookmarks and links: headings make outlines; `DrawLink` draws the text as a
-  link but writes no link annotation (ROADMAP R-29)
+- bookmarks and links: headings make outlines; `DrawLink(Text, Target)` writes a
+  clickable link, tagged in a tagged export
 - `TextWidth`: the report has no public text measuring
 - the report unit's printer functions `CurrentPrinterName`,
   `CurrentPrinterPaperSize` (a string, not the `TPdfPaperSize` one of

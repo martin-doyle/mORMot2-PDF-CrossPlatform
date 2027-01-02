@@ -75,7 +75,7 @@ examples/
   rtl_demo/           Demo 6 — Arabic RTL, HarfBuzz/Uniscribe shaping (console)
   zugferd_demo/       Demo 7 — PDF/A-3U + PDF/UA-1, ZUGFeRD/Factur-X invoice with embedded XML (console)
   layer1_demo/        Demo 8 — TPdfDocument/TPdfCanvas alone, tagged; FPC, Delphi 7 and Delphi 2010 (console)
-  invoice_demo/       proposal (R-29, this branch) — accessible invoice, DIN 5008 letter, PDF/A-3U + PDF/UA-1, tagged links (console)
+  invoice_demo/       Demo 9 — accessible invoice, DIN 5008 letter, PDF/A-3U + PDF/UA-1, tagged links (console)
   (each demo folder carries a short README.md; the source header of its .lpr
    (`layer1_demo`: .dpr) says the same thing in two sentences)
 tests/
@@ -102,7 +102,7 @@ tests/
   test_coordinates.pas         page geometry
   test_report_coordinates.pas  report geometry
 docs/
-  DEMOS.md            Learning path: the 8 demos step by step
+  DEMOS.md            Learning path: the 9 demos step by step
   API_REFERENCE.md    TCanvas methods, TReportFormat, TTableLayout
   ROADMAP.md          Open work in detail, completed work as one line each
   REFACTORING.md      mORMot Refactoring: integration into the trunk as src/pdf (R-28)
@@ -134,7 +134,7 @@ GDI (Windows)  /  FreeType2 (Linux/macOS)
 For all execution paths through this architecture: `.claude/skills/call-graph.md`
 For interface and backend details: `.claude/skills/platform-backends.md`
 
-## The 8 Demos
+## The 9 Demos
 
 | Demo | API | Type | Highlights |
 |---|---|---|---|
@@ -146,7 +146,7 @@ For interface and backend details: `.claude/skills/platform-backends.md`
 | rtl_demo | `TPdfDocumentVcl` | Console | Arabic RTL, HarfBuzz/Uniscribe shaping |
 | zugferd_demo | `TGDIPages` | Console | PDF/A-3U + PDF/UA-1, page read from the embedded XML, `AddExportPdfAttachment`, `PdfMetadataFacturX`, sample invoice XML of XRechnung for Delphi |
 | layer1_demo | `TPdfDocument` | Console | Layer 1 only, PDF points (Y=0 bottom), tagged H1/H2/P/Figure and a Table with THead/TBody/TFoot, UTF-8 via `TextOutW`; `uses mormot.pdf` alone, no VCL/LCL; builds with Delphi 7, as do all console demos |
-| invoice_demo | `TGDIPages` | Console | Proposal for review (R-29, this branch): the invoice of zugferd_demo as a DIN 5008 letter for screen readers - frames, artifacts, paper coordinates, running texts in columns, tagged links, `CellPadding` |
+| invoice_demo | `TGDIPages` | Console | The invoice of zugferd_demo as a DIN 5008 letter for screen readers - frames, artifacts, paper coordinates, running texts in columns, tagged links, `CellPadding` |
 
 Detailed description with code examples: `docs/DEMOS.md`
 
@@ -363,8 +363,8 @@ bin\d7\test_runner\test_runner.exe --noenter
 tests\build_delphi7.bat examples\layer1_demo\layer1_demo.dpr
 tests\build_delphi7.bat examples\markdown_demo\markdown_demo.lpr
 rem the other demos the same way, from their .lpr; the GUI demos as the
-rem batch export only (--export), zugferd_demo and mormot_demo run from their
-rem demo folder, where they find factur-x.xml and data\
+rem batch export only (--export), zugferd_demo, invoice_demo and mormot_demo
+rem run from their demo folder, where they find factur-x.xml and data\
 
 rem Delphi 2010 (Win32, R-25: Unicode Delphi) - the same projects the same way:
 tests\build_delphi2010.bat tests\test_runner.lpr
@@ -441,7 +441,7 @@ knowledge in the skills.
 - **TTC collections:** FreeType's lookup by name reaches only face 0 of a
   system `.ttc` (R-11); a registered collection takes a face index, and
   Windows resolves every face
-- **Links in tagged output** (R-29 item 7, branch `feature/invoice-demo`):
+- **Links in tagged output** (R-29 item 7):
   `psrLink`; a `CreateHyperLink` inside a `Link` element becomes its `OBJR`
   kid, with `/StructParent`, `/Contents` and `/Tabs /S`, and
   `TGDIPages.DrawLink` writes a real link. A link annotation outside a `Link`

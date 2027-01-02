@@ -6,7 +6,7 @@
 // decoration - letterhead, logo, address field, marks, running texts - is an
 // artifact, its facts tagged once under "Kunde" and "Rechnungssteller".
 // Only what the paper needs is shown; the rest is in the embedded XML.
-// A proposal for review - zugferd_demo stays the reference demo.
+// zugferd_demo is the shorter example of the same file format.
 //
 // Worth noting:
 // - factur-x.xml is the sample invoice of zugferd_demo (XRechnung for
@@ -952,8 +952,11 @@ begin
     Report.MarginBottom := 2500;            // room for the footer columns
     Report.Title := 'Rechnung ' + Inv.Number;
     Report.Author := Inv.SellerName;
-    Report.Subject := 'Rechnung mit eingebetteten ZUGFeRD / Factur-X-Daten (' +
-      PROFILE + ')';
+    if WithAttachment then
+      Report.Subject := 'Rechnung mit eingebetteten ZUGFeRD / Factur-X-Daten (' +
+        PROFILE + ')'
+    else
+      Report.Subject := 'Rechnung ohne eingebettete ZUGFeRD / Factur-X-Daten';
     // running texts are artifacts: their facts are tagged in the body.
     // Page 1 has the letterhead instead of a header; the footer carries the
     // company details in three columns, as a business letter does

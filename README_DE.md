@@ -291,7 +291,7 @@ Report.ExportPdfStream(Stream);
 
 ---
 
-## Die 8 Demos (Lernpfad)
+## Die 9 Demos (Lernpfad)
 
 | Demo | API | Was wird gezeigt |
 |---|---|---|
@@ -303,6 +303,7 @@ Report.ExportPdfStream(Stream);
 | [rtl_demo](examples/rtl_demo/) | `TPdfDocumentVcl` | Arabisch RTL, HarfBuzz / Uniscribe Shaping |
 | [zugferd_demo](examples/zugferd_demo/) | `TGDIPages` | PDF/A-3U + PDF/UA-1, ZUGFeRD-/Factur-X-Rechnung, aus ihrer XML gelesen und mit ihr eingebettet |
 | [layer1_demo](examples/layer1_demo/) | `TPdfDocument` | Die Low-Level-API allein: getaggte Überschriften, Text, eine Grafik und eine Tabelle mit THead/TBody/TFoot, in PDF-Points; baut mit FPC, Delphi 7 und Delphi 2010 |
+| [invoice_demo](examples/invoice_demo/) | `TGDIPages` | Dieselbe Rechnung als barrierefreier Geschäftsbrief (DIN 5008): eine Überschrift je Abschnitt, Frames, Artefakte, Fußzeile in Spalten, getaggte Links |
 
 Vollständige Anleitung: [docs/DEMOS.md](docs/DEMOS.md)
 
@@ -325,6 +326,7 @@ für Win32, oder Delphi 13 — siehe unten.
 "C:\lazarus\lazbuild.exe" examples/chinese_demo/chinese_demo.lpi -B
 "C:\lazarus\lazbuild.exe" examples/rtl_demo/rtl_demo.lpi -B
 "C:\lazarus\lazbuild.exe" examples/zugferd_demo/zugferd_demo.lpi -B
+"C:\lazarus\lazbuild.exe" examples/invoice_demo/invoice_demo.lpi -B
 "C:\lazarus\lazbuild.exe" examples/layer1_demo/layer1_demo.lpi -B
 
 # Linux/macOS
@@ -335,6 +337,7 @@ lazbuild examples/rtl_demo/rtl_demo.lpi -B
 lazbuild examples/report_demo/report_demo.lpi -B
 lazbuild examples/mormot_demo/mormot_demo.lpi -B
 lazbuild examples/zugferd_demo/zugferd_demo.lpi -B
+lazbuild examples/invoice_demo/invoice_demo.lpi -B
 lazbuild examples/layer1_demo/layer1_demo.lpi -B
 
 # Testsuite
@@ -427,8 +430,8 @@ Sans Mono). HarfBuzz ist nicht paketiert: kein Shaping, kein Subsetting.
 - **EMF/MetaFile:** Windows-only (`TPdfDocumentGdi`), nicht portierbar
 - **GDI+/Gradient Fills:** nur via EMF auf Windows verfügbar
 - **Tabellen-Pagination:** kein Zeilenumbruch innerhalb einer Zelle
-- **Delphi:** Delphi 7 und Delphi 2010 (Win32) bauen Ebene 1, die TCanvas-Brücke und den Kern von `TGDIPages`, alle sechs Konsolen-Demos und den Batch-Export der beiden GUI-Demos, noch nicht die Vorschau und die Demo-Fenster (Roadmap R-20). Die Zeichenmethoden von `TCanvas` sind unter Delphi 7 statisch: über eine `TPdfVclCanvas`-Referenz zeichnen (`Doc.VclCanvas` hat diesen Typ), nie über ein einfaches `TCanvas`, sonst kommt nichts im PDF an. Delphi 13 baut Ebene 1, die TCanvas-Brücke und den Kern von `TGDIPages` unter Win32 und Win64 (geprüft über `test_runner`, die Demos noch nicht; beides hängt an der Community, die Maintainer haben kein Delphi 13); unter Linux64 und Android64 nur Ebene 1 und die Backends — keine VCL, also keine TCanvas-Brücke, kein `TGDIPages` und keine `TBitmap`-Bilder (JPEG über `CreateJpegDirect`) (Roadmap R-27)
-- **Links in getaggter Ausgabe:** `CreateHyperLink` in einem getaggten Dokument verletzt PDF/UA — es gibt kein `Link`-Strukturelement für Annotationen. `TGDIPages.DrawLink` bleibt konform, weil es nur formatierten Text zeichnet; seine URL ist nicht anklickbar (Roadmap R-29)
+- **Delphi:** Delphi 7 und Delphi 2010 (Win32) bauen Ebene 1, die TCanvas-Brücke und den Kern von `TGDIPages`, alle sieben Konsolen-Demos und den Batch-Export der beiden GUI-Demos, noch nicht die Vorschau und die Demo-Fenster (Roadmap R-20). Die Zeichenmethoden von `TCanvas` sind unter Delphi 7 statisch: über eine `TPdfVclCanvas`-Referenz zeichnen (`Doc.VclCanvas` hat diesen Typ), nie über ein einfaches `TCanvas`, sonst kommt nichts im PDF an. Delphi 13 baut Ebene 1, die TCanvas-Brücke und den Kern von `TGDIPages` unter Win32 und Win64 (geprüft über `test_runner`, die Demos noch nicht; beides hängt an der Community, die Maintainer haben kein Delphi 13); unter Linux64 und Android64 nur Ebene 1 und die Backends — keine VCL, also keine TCanvas-Brücke, kein `TGDIPages` und keine `TBitmap`-Bilder (JPEG über `CreateJpegDirect`) (Roadmap R-27)
+- **Links in getaggter Ausgabe:** `TGDIPages.DrawLink` schreibt einen anklickbaren, getaggten Link. Bei `CreateHyperLink` öffnet der Aufrufer das `Link`-Strukturelement (`psrLink`) selbst: eine Link-Annotation außerhalb davon verletzt PDF/UA
 
 Details und aktueller Prüfstand: [docs/ROADMAP.md](docs/ROADMAP.md)
 

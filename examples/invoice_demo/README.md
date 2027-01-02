@@ -1,12 +1,12 @@
-# invoice_demo — Accessible invoice, PDF/A-3U + PDF/UA-1 (proposal)
+# invoice_demo — Accessible invoice, PDF/A-3U + PDF/UA-1
 
-**Status: for review, not part of the learning path yet.** The invoice of
-[zugferd_demo](../zugferd_demo/README.md), with the same data and the same
-embedded `factur-x.xml`, laid out for a screen reader user.
-`zugferd_demo` stays the reference demo until this one is accepted.
+Demo 9 of the learning path ([docs/DEMOS.md](../../docs/DEMOS.md)). The
+invoice of [zugferd_demo](../zugferd_demo/README.md), with the same data and
+the same embedded `factur-x.xml`, laid out for a screen reader user.
+`zugferd_demo` is the shorter example of the same file format.
 
-**Layer 3.** `uses mormot.pdf.report`. Besides the existing API it uses what
-R-29 added on this branch: frames, artifacts, paper coordinates, images,
+**Layer 3.** `uses mormot.pdf.report`. It shows the layout calls
+`zugferd_demo` does without: frames, artifacts, paper coordinates, images,
 running texts in columns and tagged links.
 
 ## Why
@@ -101,6 +101,7 @@ lazbuild invoice_demo.lpi -B      # Windows: "C:\lazarus\lazbuild.exe" …
 bin/<target>/invoice_demo         # -> invoice_demo_<os>_<cpu>_<compiler>.pdf
 ```
 
-The switches `--no-attachment` and `--untagged` work as in `zugferd_demo`.
+The switches `--no-attachment` and `--untagged` work as in `zugferd_demo`;
+without the attachment the document's subject and the "Hinweise" say so.
 Check the output with veraPDF (`3u`, `ua1`), Mustang and PAC 2024, as for
 `zugferd_demo`.

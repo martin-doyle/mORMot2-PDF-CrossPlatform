@@ -277,7 +277,7 @@ Report.ExportPdfStream(Stream);
 
 ---
 
-## The 8 demos (learning path)
+## The 9 demos (learning path)
 
 | Demo | API | What it shows |
 |---|---|---|
@@ -289,6 +289,7 @@ Report.ExportPdfStream(Stream);
 | [rtl_demo](examples/rtl_demo/) | `TPdfDocumentVcl` | Arabic RTL, HarfBuzz / Uniscribe shaping |
 | [zugferd_demo](examples/zugferd_demo/) | `TGDIPages` | PDF/A-3U + PDF/UA-1, ZUGFeRD / Factur-X invoice read from and embedded with its XML |
 | [layer1_demo](examples/layer1_demo/) | `TPdfDocument` | The low-level API alone: tagged headings, text, a figure and a table with THead/TBody/TFoot, in PDF points; builds with FPC, Delphi 7 and Delphi 2010 |
+| [invoice_demo](examples/invoice_demo/) | `TGDIPages` | The same invoice as an accessible business letter (DIN 5008): a heading per section, frames, artifacts, footer columns, tagged links |
 
 Full guide: [docs/DEMOS.md](docs/DEMOS.md)
 
@@ -311,6 +312,7 @@ Win32, or Delphi 13 — see below.
 "C:\lazarus\lazbuild.exe" examples/chinese_demo/chinese_demo.lpi -B
 "C:\lazarus\lazbuild.exe" examples/rtl_demo/rtl_demo.lpi -B
 "C:\lazarus\lazbuild.exe" examples/zugferd_demo/zugferd_demo.lpi -B
+"C:\lazarus\lazbuild.exe" examples/invoice_demo/invoice_demo.lpi -B
 "C:\lazarus\lazbuild.exe" examples/layer1_demo/layer1_demo.lpi -B
 
 # Linux/macOS
@@ -321,6 +323,7 @@ lazbuild examples/rtl_demo/rtl_demo.lpi -B
 lazbuild examples/report_demo/report_demo.lpi -B
 lazbuild examples/mormot_demo/mormot_demo.lpi -B
 lazbuild examples/zugferd_demo/zugferd_demo.lpi -B
+lazbuild examples/invoice_demo/invoice_demo.lpi -B
 lazbuild examples/layer1_demo/layer1_demo.lpi -B
 
 # Test suite
@@ -410,8 +413,8 @@ Serif, Droid Sans Mono). HarfBuzz is not packaged: no shaping, no subsetting.
 - **EMF/MetaFile:** Windows-only (`TPdfDocumentGdi`), not portable
 - **GDI+/Gradient fills:** available only via EMF on Windows
 - **Table pagination:** no row wrap within a cell
-- **Delphi:** Delphi 7 and Delphi 2010 (Win32) build layer 1, the TCanvas bridge and the `TGDIPages` core, all six console demos and the batch export of the two GUI demos, not yet the preview or the demo windows (roadmap R-20). Delphi 7's `TCanvas` drawing methods are static: draw through a `TPdfVclCanvas` reference (`Doc.VclCanvas` has that type), never through a plain `TCanvas`, or nothing reaches the PDF. Delphi 13 builds layer 1, the TCanvas bridge and the `TGDIPages` core on Win32 and Win64 (tested through `test_runner`, the demos not yet; both depend on the community, the maintainers have no Delphi 13); on Linux64 and Android64 only layer 1 and the backends — no VCL, so no TCanvas bridge, no `TGDIPages` and no `TBitmap` images (JPEG through `CreateJpegDirect`) (roadmap R-27)
-- **Links in tagged output:** `CreateHyperLink` in a tagged document fails PDF/UA — there is no `Link` structure element for annotations. `TGDIPages.DrawLink` stays conformant by drawing styled text only; its URL is not clickable (roadmap R-29)
+- **Delphi:** Delphi 7 and Delphi 2010 (Win32) build layer 1, the TCanvas bridge and the `TGDIPages` core, all seven console demos and the batch export of the two GUI demos, not yet the preview or the demo windows (roadmap R-20). Delphi 7's `TCanvas` drawing methods are static: draw through a `TPdfVclCanvas` reference (`Doc.VclCanvas` has that type), never through a plain `TCanvas`, or nothing reaches the PDF. Delphi 13 builds layer 1, the TCanvas bridge and the `TGDIPages` core on Win32 and Win64 (tested through `test_runner`, the demos not yet; both depend on the community, the maintainers have no Delphi 13); on Linux64 and Android64 only layer 1 and the backends — no VCL, so no TCanvas bridge, no `TGDIPages` and no `TBitmap` images (JPEG through `CreateJpegDirect`) (roadmap R-27)
+- **Links in tagged output:** `TGDIPages.DrawLink` writes a clickable, tagged link. With `CreateHyperLink` the caller opens the `Link` structure element (`psrLink`) around it: a link annotation outside one fails PDF/UA
 
 Details and the current verification status: [docs/ROADMAP.md](docs/ROADMAP.md)
 
