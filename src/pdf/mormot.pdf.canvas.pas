@@ -1108,11 +1108,12 @@ end;
 procedure TPdfVclCanvas.CreateHyperLinkFrac(X1, Y1, X2, Y2: single;
   const Url, Description: RawUtf8);
 begin
+  // /Rect as lower left, upper right (ISO 32000-1 7.9.5): Y2 is the bottom
   fPdfDoc.CreateHyperLink(PdfRect(
     (X1 + fScale.OriginX) * fScale.ScaleX,
-    PxToPtYF(Y1),
+    PxToPtYF(Y2),
     (X2 + fScale.OriginX) * fScale.ScaleX,
-    PxToPtYF(Y2)),
+    PxToPtYF(Y1)),
     Url, abSolid, 0, Description);
 end;
 

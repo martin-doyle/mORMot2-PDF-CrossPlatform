@@ -1556,6 +1556,9 @@ procedure TReportTests.TestDrawLink;
 
 var
   s: RawUtf8;
+  i: PtrInt;
+  p: PUtf8Char;
+  x1, y1, x2, y2: double;
 begin
   s := MakePdf(true);
   CheckEqual(PdfStructRoles(s), 'Document 1'#10'Link 2'#10'P 3'#10,
@@ -1565,6 +1568,16 @@ begin
   Check(PosEx('/URI(mailto:info@example.com)', s) > 0, 'the mailto target');
   Check(PosEx('/URI(https://example.com)', s) > 0, 'the http target');
   CheckEqual(2, CountOccurrences('/Subtype/Link', s), 'no annotation without a target');
+  i := PosEx('/Rect[', s);
+  if CheckFailed(i > 0, 'the annotation has a rectangle') then
+    exit;
+  p := @s[i + 6];
+  x1 := GetNextItemDouble(p, ' ');
+  y1 := GetNextItemDouble(p, ' ');
+  x2 := GetNextItemDouble(p, ' ');
+  y2 := GetNextItemDouble(p, ']');
+  Check((x1 > 0) and (x1 < x2), 'left before right');
+  Check((y1 > 0) and (y1 < y2), 'bottom before top');
   { untagged: still clickable }
   s := InflatePdf(MakePdf(false));
   CheckEqual(2, CountOccurrences('/Subtype/Link', s), 'untagged export keeps the links');
