@@ -688,8 +688,11 @@ begin
     Report.MarginBottom := 1500;
     Report.Title := 'Rechnung ' + Inv.Number;
     Report.Author := Inv.SellerName;
-    Report.Subject := 'Rechnung mit eingebetteten ZUGFeRD / Factur-X-Daten (' +
-      PROFILE + ')';
+    if WithAttachment then
+      Report.Subject := 'Rechnung mit eingebetteten ZUGFeRD / Factur-X-Daten (' +
+        PROFILE + ')'
+    else
+      Report.Subject := 'Rechnung ohne eingebettete ZUGFeRD / Factur-X-Daten';
     Report.NewPage;
     DrawInvoice(Report, Inv, SansFont);
     Report.EndDoc;
