@@ -1,6 +1,7 @@
 /// Report Engine Demo - mORMot2 PDF Cross-Platform
-// A Lazarus GUI around TGDIPages: WYSIWYG preview, print and tagged PDF export
-// from the form in uMainForm.pas; the report itself is built in uReport.pas.
+// A Lazarus and Delphi GUI around TGDIPages: WYSIWYG preview, print and tagged
+// PDF export from the form in uMainForm.pas; the report itself is built in
+// uReport.pas.
 //
 // Worth noting:
 // - the report is built once and rendered twice, to the preview and to the PDF,
@@ -10,40 +11,34 @@
 // - SetHeader/SetFooter repeat on continuation pages and are tagged as artifacts
 // - report_demo --export [<file.pdf>] builds and exports without showing the
 //   window; on Linux the LCL still needs a display for it
-// - Delphi 7 builds the batch export only, until the VCL form follows
-//   (roadmap R-20 step 8)
+// - Lazarus and Delphi share the form file, a .dfm
 program report_demo;
 
 {$I mormot.defines.inc}
-
-// the form is LCL-only for now, see above
-{$ifdef FPC}
-  {$define REPORTDEMO_FORM}
-{$endif FPC}
 
 uses
   {$IFDEF UNIX}
   cthreads,
   {$ENDIF}
-  {$ifdef REPORTDEMO_FORM}
+  {$ifdef FPC}
   Interfaces, // LCL
+  {$endif FPC}
   Forms,
-  uMainForm,
-  {$endif REPORTDEMO_FORM}
+  uMainForm in 'uMainForm.pas' {MainForm},
   SysUtils,
-  uReport;
+  uReport in 'uReport.pas';
 
 {$R *.res}
 
 var
   PdfFile: TFileName;
 begin
-  {$ifdef REPORTDEMO_FORM}
+  {$ifdef FPC}
   RequireDerivedFormResource := True;
-  Application.Title:=REPORT_CREATOR;
-  Application.Scaled:=True;
+  Application.Scaled := True;
+  {$endif FPC}
+  Application.Title := REPORT_CREATOR;
   Application.Initialize;
-  {$endif REPORTDEMO_FORM}
   // report_demo --export [<file.pdf>]: build and export, then quit
   if BatchExportFile(PdfFile) then
   begin
@@ -65,11 +60,6 @@ begin
       WriteLn('PDF exported: ', PdfFile);
     exit;
   end;
-  {$ifdef REPORTDEMO_FORM}
   Application.CreateForm(TMainForm, MainForm);
   Application.Run;
-  {$else}
-  if IsConsole then
-    WriteLn('usage: report_demo --export [<file.pdf>]');
-  {$endif REPORTDEMO_FORM}
 end.

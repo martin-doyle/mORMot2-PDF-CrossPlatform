@@ -1,7 +1,7 @@
 unit uMainForm;
 
 { ============================================================
-  mORMot2 - TGDIPages Report Demo (Lazarus / FPC)
+  mORMot2 - TGDIPages Report Demo (Lazarus, Delphi)
   Demonstrates typical usage of mormot.pdf.report.pas:
     - Running page headers and footers (SetHeader/SetFooter)
     - Multi-column text
@@ -11,7 +11,8 @@ unit uMainForm;
     - Print preview (Windows: native; Linux/macOS: PDF viewer)
     - Batch export without the GUI:  report_demo --export out.pdf
   The report itself is built in uReport.pas; this form only collects the
-  options from its controls.
+  options from its controls. Lazarus and Delphi share uMainForm.dfm: keep to
+  properties Delphi 7 knows, it reports another one only when the form loads.
   ============================================================ }
 
 interface
@@ -24,7 +25,9 @@ uses
   // mORMot2 UI
   mormot.pdf.report,         // TGDIPages
   mormot.pdf.report.preview, // ShowReportPreview, PrintReport
-  osprinters,                // the LCL's Printer (package Printer4Lazarus)
+  {$ifdef FPC}
+  osprinters,                // the LCL printer (package Printer4Lazarus)
+  {$endif FPC}
   uReport;
 
 type
@@ -76,7 +79,7 @@ var
 
 implementation
 
-{$R *.lfm}
+{$R *.dfm}
 
 uses
   mormot.core.base,

@@ -37,7 +37,7 @@
     </RequiredPackages>
     <Units>
       <Unit>
-        <Filename Value="mormot_demo.lpr"/>
+        <Filename Value="mormot_demo.dpr"/>
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>

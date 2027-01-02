@@ -1187,7 +1187,8 @@ v0.10.0 (2026-09-30).
 - **New:** `mormot.pdf.report.preview` builds with Delphi on Windows:
   `ShowReportPreview` and `PrintReport` on the VCL
 - **New:** Esc closes the preview, and its buttons have access keys
-- **Coming with R-20** (announce when done): the GUI demos on Delphi
+- **New:** `report_demo` and `mormot_demo` open their windows with Delphi 7
+  and 2010 too; Lazarus and Delphi share one `.dfm` each
 
 ---
 
@@ -1297,7 +1298,7 @@ ASCII labels, non-ASCII data from a UTF-8 file or a literal straight into a
 `RawUtf8`. Then the literal rule in `CLAUDE.md` (Coding Conventions) applies
 to `src/` and `tests/` only.
 
-### R-20 — Delphi: the TCanvas Bridge and `TGDIPages` — step 8 after R-28
+### R-20 — Delphi: the TCanvas Bridge and `TGDIPages` — leftovers
 
 **The obstacle.** `TPdfVclCanvas = class(TCanvas)` overrides drawing methods
 that are virtual in the LCL but static in Delphi 7's `Graphics.pas`. A call
@@ -1323,15 +1324,17 @@ carries no structure, so there is no tagged output, and the original in
 under Delphi has to give the same text and structure as the same page through
 layer 1.
 
-Steps 1-6 are done ("Done"), and step 7, `mormot.pdf.report.preview` on
-the VCL, on the branch `feature/delphi-preview`: built and driven by a probe
-program with Delphi 7 and 2010, printed to a PDF printer with both. Not
-checked: the preview with Delphi 13 and on a high-DPI screen, and since the
-split of the preview the FPC printing and export dialog by hand.
+Steps 1-6 are done ("Done"), steps 7 and 8 on the branch
+`feature/delphi-preview`, to be merged after R-28:
+7. `mormot.pdf.report.preview` on the VCL, its window built in code as the
+   trunk's `mormot.ui.report` does: a unit of the library needs no form file
+8. the GUI demos with their windows: one `.dpr` and one `.dfm` each for Lazarus
+   and Delphi, as the trunk's `ex/ThirdPartyDemos/martin-doyle`
 
-**Remaining:**
-8. **The GUI demos with their forms on Delphi** — built in code or a `.dfm`
-   beside the `.lfm`, to be decided.
+**Open:** project and form opened and saved in the IDEs of Delphi 7, Delphi
+2010 and Lazarus; the preview and the demo windows with Delphi 13 and on a high-DPI
+screen; the shared `.dfm` with Lazarus on Linux and macOS; since the split of
+the preview, the FPC printing and export dialog by hand.
 
 Optional, for consistency down to layer 1: a `TPdfCanvas.TextOutUtf8`, so
 callers need not go through `Utf8ToSynUnicode` + `TextOutW` as `layer1_demo`
@@ -1652,7 +1655,7 @@ passed the `zugferd_demo` files of all five with R-26. `chinese_demo` and
 |---|---|
 | HarfBuzz older than 2.9 | loads, but lacks `hb_subset_or_fail`. The **missing** library is covered by `tests/no_hbsubset.sh`; an old one is still the default on Ubuntu 22.04 LTS and RHEL 9 (2.7.4) — untested here. HarfBuzz 8.3.0 (< 10.0) was tested this way: an `ubuntu:24.04` container running the Debian-built `test_runner`, with `libgtk2.0-0t64`, `xvfb` and the README fonts |
 | veraPDF in the routine runs | scripted for the Linux files in the Linux CI job (`ua1`, `3u`, and Mustang). Not automated: veraPDF on the macOS and Windows files, with the fixed calls and expected result of `docs/REFACTORING.md`, "A Check Session"; PAC; the comparison across platforms |
-| Delphi GUI | the demo windows — R-20 step 8; the preview with Delphi 13 and on a high-DPI screen |
+| Delphi GUI | the preview and the demo windows with Delphi 13 and on a high-DPI screen — R-20 |
 
 **Comparing the platforms — but not pixel by pixel.** The demos resolve
 different families (Calibri/Cambria/Consolas, Liberation, Trebuchet MS/Georgia/
@@ -1961,7 +1964,7 @@ in git, the knowledge in the skills.
 - **R-17** - PDF/A-3A verified, level U added, `zugferd_demo` (821aae3, 5003394); its leftovers are "PDF/A - What R-17 Left Open"
 - **R-18** - tagged link annotations; moved to R-29, item 7
 - **R-19** - Delphi 7: the core engine builds and `test_runner` passes (787e6e1 to 53aad0b)
-- **R-20, steps 1-6** - the bridge reads `string` per compiler, `TGDIPages` on `RawUtf8` and a non-visual `TComponent` with the preview apart, the bridge, the report core and every demo (GUI demos as `--export`) build on Delphi 7 (e06c736, c644e17, e9d63fb, cb39c6c, 3d0ab39, 049a9b2); step 8 stays open
+- **R-20, steps 1-6** - the bridge reads `string` per compiler, `TGDIPages` on `RawUtf8` and a non-visual `TComponent` with the preview apart, the bridge, the report core and every demo (GUI demos as `--export`) build on Delphi 7 (e06c736, c644e17, e9d63fb, cb39c6c, 3d0ab39, 049a9b2); steps 7-8 on `feature/delphi-preview`
 - **R-21** - compiler switches from `mormot.defines.inc`, not a bare `{$mode delphi}` (6e503a9 to 92dcadf)
 - **R-23** - `layer1_demo`, a layer 1 demo for Delphi (613ccf9)
 - **R-25** - Unicode Delphi checked with Delphi 2010 (9f6633b); its leftovers stay open

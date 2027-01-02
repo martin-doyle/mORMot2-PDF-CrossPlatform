@@ -1,7 +1,8 @@
 /// mORMot ORM Report Demo - mORMot2 PDF Cross-Platform
-// A Lazarus GUI report whose data comes from a live SQLite database through
-// the mORMot ORM: data.pas holds the TOrm classes, server.pas the service that
-// returns the rows, uReport.pas the TGDIPages rendering, uMainForm.pas the form.
+// A Lazarus and Delphi GUI report whose data comes from a live SQLite database
+// through the mORMot ORM: data.pas holds the TOrm classes, server.pas the
+// service that returns the rows, uReport.pas the TGDIPages rendering,
+// uMainForm.pas the form.
 //
 // Worth noting:
 // - a service method returns a DTO array, so data retrieval and rendering stay
@@ -11,16 +12,10 @@
 // - tagged PDF/UA export, switched on before the first drawing command
 // - mormot_demo --export [<file.pdf>] builds and exports without showing the
 //   window; on Linux the LCL still needs a display for it
-// - Delphi 7 builds the batch export only, until the VCL form follows
-//   (roadmap R-20 step 8)
+// - Lazarus and Delphi share the form file, a .dfm
 program mormot_demo;
 
 {$I mormot.defines.inc}
-
-// the form is LCL-only for now, see above
-{$ifdef FPC}
-  {$define MORMOTDEMO_FORM}
-{$endif FPC}
 
 uses
   // memory manager and cthreads for FPC; on Delphi 7 the file would only add
@@ -28,24 +23,26 @@ uses
   {$ifdef FPC}
   {$I mormot.uses.inc}
   {$endif FPC}
-  {$ifdef MORMOTDEMO_FORM}
+  {$ifdef FPC}
   Interfaces,
+  {$endif FPC}
   Forms,
-  uMainForm,
-  {$endif MORMOTDEMO_FORM}
+  uMainForm in 'umainform.pas' {MainForm},
   SysUtils,
-  uReport;
+  data in 'data.pas',
+  server in 'server.pas',
+  uReport in 'uReport.pas';
 
 {$R *.res}
 
 var
   PdfFile: TFileName;
 begin
-  {$ifdef MORMOTDEMO_FORM}
+  {$ifdef FPC}
   RequireDerivedFormResource := True;
-  Application.Scaled:=True;
+  Application.Scaled := True;
+  {$endif FPC}
   Application.Initialize;
-  {$endif MORMOTDEMO_FORM}
   // mormot_demo --export [<file.pdf>]: build and export, then quit
   if BatchExportFile(PdfFile) then
   begin
@@ -67,11 +64,6 @@ begin
       WriteLn('PDF exported: ', PdfFile);
     exit;
   end;
-  {$ifdef MORMOTDEMO_FORM}
   Application.CreateForm(TMainForm, MainForm);
   Application.Run;
-  {$else}
-  if IsConsole then
-    WriteLn('usage: mormot_demo --export [<file.pdf>]');
-  {$endif MORMOTDEMO_FORM}
 end.

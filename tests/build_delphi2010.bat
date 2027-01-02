@@ -8,8 +8,8 @@ rem   MORMOT2     mORMot2 checkout (the folder holding src\), required
 rem   DELPHI2010  Delphi 2010 root,
 rem               default "C:\Program Files (x86)\Embarcadero\RAD Studio\7.0"
 rem
-rem Output: bin\d2010\<project>\ below the repository root. A .lpr is copied
-rem to a .dpr there, because dcc32 wants one - the .lpr stays the only source.
+rem Output: bin\d2010\<project>\ below the repository root. The project is copied
+rem to a .dpr there, because dcc32 takes no .lpr - the original stays the source.
 rem
 rem Warnings stay on, unlike build_delphi7.bat: the implicit string casts
 rem (W1057/W1058) are what R-25 looks for.
@@ -66,7 +66,11 @@ if exist "%~f1\" (
   exit /b 2
 )
 if not exist "%OUT%\dcu" mkdir "%OUT%\dcu"
-copy /y "%~f1" "%OUT%\%PRJ%.dpr" >nul
+rem the IDE wants "unit in 'file.pas' {Form}" in a .dpr; from this copy the
+rem path would be wrong, so it is left out: PRJDIR is on the search path
+set "PRJSRC=%~f1"
+set "PRJDST=%OUT%\%PRJ%.dpr"
+powershell -NoProfile -Command "$e = [Text.Encoding]::GetEncoding(28591); $t = [IO.File]::ReadAllText($env:PRJSRC, $e); $t = $t -replace '(?m)^(\s*[\w.]+) in ''[^'']+''( \{\w+\})?', '$1'; [IO.File]::WriteAllText($env:PRJDST, $t, $e)"
 if errorlevel 1 (
   echo cannot copy "%~f1" to "%OUT%"
   exit /b 2

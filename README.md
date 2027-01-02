@@ -21,7 +21,7 @@ mORMot 2.5"). Until then:
 | Platform | Compiler | Backend | Status |
 |---|---|---|---|
 | Windows | FreePascal/Lazarus | GDI via interfaces | Production |
-| Windows (Win32) | Delphi 7, Delphi 2010 | GDI via interfaces | Layer 1, the TCanvas bridge and the `TGDIPages` core; all tests green on both, the six console demos and the `--export` of the two GUI demos give the same PDF as FPC. The preview works on both; the demo windows need FPC for now (roadmap R-20) |
+| Windows (Win32) | Delphi 7, Delphi 2010 | GDI via interfaces | Layer 1, the TCanvas bridge and the `TGDIPages` core; all tests green on both, the six console demos and the `--export` of the two GUI demos give the same PDF as FPC. The preview and the windows of the GUI demos work on both |
 | Windows (Win32, Win64) | Delphi 13 | GDI via interfaces | Layer 1, the TCanvas bridge and the `TGDIPages` core; all tests green (roadmap R-27) |
 | Linux | FreePascal/Lazarus | FreeType2 | Production |
 | Linux64, Android64 | Delphi 13 | FreeType2 | Layer 1 and the backends; all tests green. No TCanvas bridge and no `TGDIPages`: Delphi has no VCL there (roadmap R-27) |
@@ -410,7 +410,7 @@ Serif, Droid Sans Mono). HarfBuzz is not packaged: no shaping, no subsetting.
 - **EMF/MetaFile:** Windows-only (`TPdfDocumentGdi`), not portable
 - **GDI+/Gradient fills:** available only via EMF on Windows
 - **Table pagination:** no row wrap within a cell
-- **Delphi:** Delphi 7 and Delphi 2010 (Win32) build layer 1, the TCanvas bridge and the `TGDIPages` core, all six console demos and the batch export of the two GUI demos, and the preview (`mormot.pdf.report.preview`), not yet the demo windows (roadmap R-20). Delphi 7's `TCanvas` drawing methods are static: draw through a `TPdfVclCanvas` reference (`Doc.VclCanvas` has that type), never through a plain `TCanvas`, or nothing reaches the PDF. Delphi 13 builds layer 1, the TCanvas bridge and the `TGDIPages` core on Win32 and Win64 (tested through `test_runner`, the demos not yet; both depend on the community, the maintainers have no Delphi 13); on Linux64 and Android64 only layer 1 and the backends — no VCL, so no TCanvas bridge, no `TGDIPages` and no `TBitmap` images (JPEG through `CreateJpegDirect`) (roadmap R-27)
+- **Delphi:** Delphi 7 and Delphi 2010 (Win32) build layer 1, the TCanvas bridge and the `TGDIPages` core, the preview (`mormot.pdf.report.preview`) and all eight demos, the two GUI demos with their windows. Delphi 7's `TCanvas` drawing methods are static: draw through a `TPdfVclCanvas` reference (`Doc.VclCanvas` has that type), never through a plain `TCanvas`, or nothing reaches the PDF. Delphi 13 builds layer 1, the TCanvas bridge and the `TGDIPages` core on Win32 and Win64 (tested through `test_runner`, the demos not yet; both depend on the community, the maintainers have no Delphi 13); on Linux64 and Android64 only layer 1 and the backends — no VCL, so no TCanvas bridge, no `TGDIPages` and no `TBitmap` images (JPEG through `CreateJpegDirect`) (roadmap R-27)
 - **Links in tagged output:** `CreateHyperLink` in a tagged document fails PDF/UA — there is no `Link` structure element for annotations. `TGDIPages.DrawLink` stays conformant by drawing styled text only; its URL is not clickable (roadmap R-29)
 
 Details and the current verification status: [docs/ROADMAP.md](docs/ROADMAP.md)

@@ -76,7 +76,7 @@ examples/
   zugferd_demo/       Demo 7 — PDF/A-3U + PDF/UA-1, ZUGFeRD/Factur-X invoice with embedded XML (console)
   layer1_demo/        Demo 8 — TPdfDocument/TPdfCanvas alone, tagged; FPC, Delphi 7 and Delphi 2010 (console)
   (each demo folder carries a short README.md; the source header of its .lpr
-   (`layer1_demo`: .dpr) says the same thing in two sentences)
+   (`layer1_demo` and the two GUI demos: .dpr) says the same thing in two sentences)
 tests/
   test_runner.lpr              runs every suite below (green: 2970 assertions on Windows with FPC 3.3.1, 2966 with Delphi 7, 2971 with Delphi 13, 2970 with FPC 3.2.2 Win32 and Win64 - Delphi 2010 is not measured on every change; 2998 on macOS, 2955 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
   test_defines.inc             PDF_HASVCLCANVAS: the TCanvas bridge suites (all compilers since R-20)
@@ -358,8 +358,8 @@ tests\build_delphi7.bat tests\test_runner.lpr
 bin\d7\test_runner\test_runner.exe --noenter
 tests\build_delphi7.bat examples\layer1_demo\layer1_demo.dpr
 tests\build_delphi7.bat examples\markdown_demo\markdown_demo.lpr
-rem the other demos the same way, from their .lpr; the GUI demos as the
-rem batch export only (--export), zugferd_demo and mormot_demo run from their
+rem the other demos the same way, from their .lpr or .dpr; the GUI demos with their
+rem window or --export, zugferd_demo and mormot_demo run from their
 rem demo folder, where they find factur-x.xml and data\
 
 rem Delphi 2010 (Win32, R-25: Unicode Delphi) - the same projects the same way:
@@ -427,9 +427,11 @@ knowledge in the skills.
 
 - **mORMot Refactoring** (R-28): before any step of it, read
   `docs/REFACTORING.md` - its rules apply on top of this file
-- **Delphi demo windows** (R-20 step 8): the preview builds with Delphi 7 and
-  2010 (Delphi 13 not checked), the GUI demos have no form there yet; on
-  Linux64 and Android64 layer 1 only: no VCL
+- **Delphi GUI** (R-20): the preview and the demo windows run with Delphi 7
+  and 2010, not checked with Delphi 13 or on a high-DPI screen; on Linux64 and
+  Android64 layer 1 only: no VCL. The two demo forms are one `.dfm` each for
+  Lazarus and Delphi: only properties Delphi 7 knows, which it checks when the
+  form loads, not when it compiles - start the demo after a change
 - **Table pagination:** no row break within a cell (R-10)
 - **Symbol fonts on POSIX:** embedded whole, not subset (R-15b)
 - **Variable fonts on Windows:** a named instance (`Bahnschrift Condensed`)
@@ -458,7 +460,7 @@ the cmap does not reach.
 
 ## Dependencies
 
-Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32 (no demo windows yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
+Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32, or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
 
 Runtime Windows: none (GDI is part of the OS)
 

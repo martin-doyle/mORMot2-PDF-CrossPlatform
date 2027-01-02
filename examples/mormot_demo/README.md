@@ -32,14 +32,19 @@ bin/<target>/mormot_demo --export out.pdf   # batch to a file of your choice
 ```
 
 Delphi 7 (Win32), with `MORMOT2` set to the mORMot2 checkout: build from the
-repository root, run from this folder — the batch export only, the window
-follows with roadmap R-20:
+repository root, run from this folder (Delphi 2010: `build_delphi2010.bat`,
+output in `bin\d2010`). Lazarus and Delphi share the form, `umainform.dfm`:
+keep to properties Delphi 7 knows, see `report_demo`.
 
 ```bat
-tests\build_delphi7.bat examples\mormot_demo\mormot_demo.lpr
+tests\build_delphi7.bat examples\mormot_demo\mormot_demo.dpr
 cd examples\mormot_demo
+..\..\bin\d7\mormot_demo\mormot_demo.exe            &rem GUI
 ..\..\bin\d7\mormot_demo\mormot_demo.exe --export   &rem -> mormot_demo_windows_x86_delphi-7.pdf, next to it
 ```
+
+In the Delphi IDE open `mormot_demo.dpr`, with the search path given in the
+README of `report_demo`.
 
 **The database** is `data/mormot_demo.db` in this folder, found two levels
 above the executable, or else below the current folder (the Delphi 7 build).

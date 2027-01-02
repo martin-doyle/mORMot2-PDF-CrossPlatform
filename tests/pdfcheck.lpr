@@ -148,12 +148,10 @@ begin
   Scan(dir, '*.pas', [], true, false);
   Scan(dir, '*.lpr', [], true, false);
   Scan(dir, '*.dpr', [], true, false);
+  Scan(dir, '*.dfm', [], true, false);
+  // the Delphi builds read no Lazarus project
   if Compiler = 'fpc' then
-  begin
-    // the Delphi builds read no Lazarus project and no LCL form
-    Scan(dir, '*.lfm', [], true, false);
     Scan(dir, '*.lpi', [], true, false);
-  end;
   dir := GetEnvironmentVariable('MORMOT2');
   if dir <> '' then
   begin

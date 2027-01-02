@@ -175,7 +175,7 @@ examples/pdf_demo/bin/x86_64-win64/pdf_demo_crossplat.exe
 
 **Intermediate: Report engine with GUI preview**
 
-Shows `TGDIPages` with a Lazarus GUI: WYSIWYG preview, print and PDF export via button click.
+Shows `TGDIPages` with a Lazarus and Delphi GUI: WYSIWYG preview, print and PDF export via button click.
 
 **What you learn:**
 - Create and configure `TGDIPages`
@@ -238,8 +238,10 @@ end;
 ```
 examples/report_demo/
   report_demo.lpi    Lazarus project
+  report_demo.dpr    main source, for Lazarus and Delphi
   uReport.pas        the report: BuildReport, ExportReport, --export
   uMainForm.pas      Main form with preview + export, passes the options
+  uMainForm.dfm      its form file, shared by Lazarus and Delphi
 ```
 
 **Build & run:**
@@ -253,11 +255,11 @@ examples/report_demo/bin/aarch64-linux/report_demo --export   # -> report_demo_<
 
 On Linux the batch mode still needs a display, because the LCL measures the
 text; on a headless machine run it under `xvfb-run`. The report is built in
-`uReport.pas`, without a form, so Delphi 7 builds the batch export too (the
-window follows with roadmap R-20):
+`uReport.pas`, without a form. Delphi 7 and 2010 build the same demo, window
+included:
 
 ```bat
-tests\build_delphi7.bat examples\report_demo\report_demo.lpr
+tests\build_delphi7.bat examples\report_demo\report_demo.dpr
 bin\d7\report_demo\report_demo.exe --export
 ```
 
@@ -456,8 +458,10 @@ The SQLite database is created automatically (`CreateMissingTables`), and a fres
 ```
 examples/mormot_demo/
   mormot_demo.lpi     Lazarus project
+  mormot_demo.dpr     main source, for Lazarus and Delphi
   uReport.pas         the report: BuildReport, ExportReport, --export
   uMainForm.pas       Main form, passes the options
+  umainform.dfm       its form file, shared by Lazarus and Delphi
   data.pas            ORM models (TOrmEmployee, TOrmCustomer, TOrmCustomerOrder)
   server.pas          TDemoServer with GetInvoiceData(), ReadInvoiceData()
 ```
@@ -468,12 +472,11 @@ examples/mormot_demo/
 examples/mormot_demo/bin/x86_64-win64/mormot_demo.exe
 ```
 
-Delphi 7 builds the batch export, ORM and static SQLite included (the window
-follows with roadmap R-20); run it from the demo folder, where it finds
-`data/`:
+Delphi 7 and 2010 build the same demo, window, ORM and static SQLite included;
+run it from the demo folder, where it finds `data/`:
 
 ```bat
-tests\build_delphi7.bat examples\mormot_demo\mormot_demo.lpr
+tests\build_delphi7.bat examples\mormot_demo\mormot_demo.dpr
 cd examples\mormot_demo
 ..\..\bin\d7\mormot_demo\mormot_demo.exe --export
 ```
@@ -767,9 +770,7 @@ examples/zugferd_demo/bin/<target>/zugferd_demo
 
 Draws two tagged pages with `TPdfDocument` and `TPdfCanvas`, without the
 TCanvas bridge and without `TGDIPages`: text and a figure, then a table. It
-builds with Delphi 7 (Win32), and so do the other five console demos and the
-batch export of the two GUI demos; their windows are FPC-only until
-roadmap R-20 is done.
+builds with Delphi 7 (Win32), and so do all the other demos.
 
 **What you learn:**
 - PDF points, with Y counted from the bottom edge: a text line at Y = 780 is

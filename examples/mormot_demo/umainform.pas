@@ -1,7 +1,9 @@
 unit uMainForm;
 
 { The report is built in uReport.pas from the rows server.pas returns; this
-  form only collects the options from its controls. }
+  form only collects the options from its controls. Lazarus and Delphi share
+  umainform.dfm: keep to properties Delphi 7 knows, it reports another one only
+  when the form loads. }
 
 interface
 
@@ -12,7 +14,9 @@ uses
   // mORMot2 UI
   mormot.pdf.report,         // TGDIPages
   mormot.pdf.report.preview, // ShowReportPreview, PrintReport
-  osprinters,                // the LCL's Printer (package Printer4Lazarus)
+  {$ifdef FPC}
+  osprinters,                // the LCL printer (package Printer4Lazarus)
+  {$endif FPC}
   server,
   uReport;
 
@@ -71,7 +75,7 @@ var
 
 implementation
 
-{$R *.lfm}
+{$R *.dfm}
 
 uses
   mormot.core.base,

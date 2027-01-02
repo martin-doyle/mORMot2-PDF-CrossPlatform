@@ -7,8 +7,8 @@ rem
 rem   MORMOT2   mORMot2 checkout (the folder holding src\), required
 rem   DELPHI7   Delphi 7 root, default "C:\Program Files (x86)\Borland\Delphi7"
 rem
-rem Output: bin\d7\<project>\ below the repository root. A .lpr is copied to a
-rem .dpr there, because dcc32 wants one - the .lpr stays the only source.
+rem Output: bin\d7\<project>\ below the repository root. The project is copied to
+rem a .dpr there, because dcc32 takes no .lpr - the original stays the source.
 rem
 rem mORMot2\src\ui is on the search path for mormot.ui.core and
 rem mormot.ui.gdiplus (our copies in src\core are gone, R-28 Phase 5); it also
@@ -62,7 +62,11 @@ if exist "%~f1\" (
   exit /b 2
 )
 if not exist "%OUT%\dcu" mkdir "%OUT%\dcu"
-copy /y "%~f1" "%OUT%\%PRJ%.dpr" >nul
+rem the IDE wants "unit in 'file.pas' {Form}" in a .dpr; from this copy the
+rem path would be wrong, so it is left out: PRJDIR is on the search path
+set "PRJSRC=%~f1"
+set "PRJDST=%OUT%\%PRJ%.dpr"
+powershell -NoProfile -Command "$e = [Text.Encoding]::GetEncoding(28591); $t = [IO.File]::ReadAllText($env:PRJSRC, $e); $t = $t -replace '(?m)^(\s*[\w.]+) in ''[^'']+''( \{\w+\})?', '$1'; [IO.File]::WriteAllText($env:PRJDST, $t, $e)"
 if errorlevel 1 (
   echo cannot copy "%~f1" to "%OUT%"
   exit /b 2

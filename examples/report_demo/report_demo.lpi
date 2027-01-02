@@ -70,7 +70,7 @@
     </RequiredPackages>
     <Units Count="3">
       <Unit0>
-        <Filename Value="report_demo.lpr"/>
+        <Filename Value="report_demo.dpr"/>
         <IsPartOfProject Value="True"/>
       </Unit0>
       <Unit1>

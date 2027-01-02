@@ -1,19 +1,19 @@
 object MainForm: TMainForm
   Left = 200
-  Height = 600
   Top = 150
-  Width = 800
   Caption = 'mORMot2 Report Demo'
   ClientHeight = 600
   ClientWidth = 800
-  LCLVersion = '4.6.0.0'
+  Color = clBtnFace
+  PixelsPerInch = 96
+  TextHeight = 13
   OnCreate = FormCreate
   object ToolBar1: TToolBar
     Left = 0
     Height = 40
     Top = 0
     Width = 800
-    Caption = 'ToolBar1'
+    Flat = True
     ShowCaptions = True
     TabOrder = 0
     object btnPreview: TToolButton
@@ -33,8 +33,8 @@ object MainForm: TMainForm
     end
     object btnSep1: TToolButton
       Left = 272
-      Height = 8
       Top = 0
+      Width = 8
       Style = tbsSeparator
     end
     object btnClose: TToolButton
@@ -49,8 +49,6 @@ object MainForm: TMainForm
     Top = 40
     Width = 800
     Align = alClient
-    ClientHeight = 530
-    ClientWidth = 800
     TabOrder = 1
     object lblTitle: TLabel
       Left = 20
@@ -88,8 +86,6 @@ object MainForm: TMainForm
       Top = 110
       Width = 300
       Caption = 'Options'
-      ClientHeight = 180
-      ClientWidth = 300
       TabOrder = 2
       object chkHeader: TCheckBox
         Left = 16
@@ -139,6 +135,7 @@ object MainForm: TMainForm
     Top = 578
     Width = 800
     Panels = <>
+    SimplePanel = True
     SimpleText = 'Ready.'
   end
   object SaveDialog1: TSaveDialog

@@ -1,67 +1,65 @@
 object MainForm: TMainForm
   Left = 200
-  Height = 600
   Top = 150
-  Width = 800
   Caption = 'mORMot2 Report Demo'
   ClientHeight = 600
   ClientWidth = 800
-  LCLVersion = '4.6.0.0'
+  Color = clBtnFace
+  PixelsPerInch = 96
+  TextHeight = 13
   OnCreate = FormCreate
   object ToolBar1: TToolBar
     Left = 0
     Height = 40
     Top = 0
     Width = 800
-    Caption = 'ToolBar1'
+    Flat = True
     ShowCaptions = True
     TabOrder = 0
     object btnPreview: TToolButton
-      Left = 1
-      Top = 2
+      Left = 0
+      Top = 0
       Action = actPreview
     end
     object btnPrint: TToolButton
-      Left = 58
-      Top = 2
+      Left = 87
+      Top = 0
       Action = actPrint
     end
     object btnPDF: TToolButton
-      Left = 110
-      Top = 2
+      Left = 174
+      Top = 0
       Action = actExportPDF
     end
     object btnSep1: TToolButton
-      Left = 175
-      Height = 8
-      Top = 2
+      Left = 272
+      Top = 0
+      Width = 8
       Style = tbsSeparator
     end
     object btnClose: TToolButton
-      Left = 183
-      Top = 2
+      Left = 280
+      Top = 0
       Action = actClose
     end
   end
   object pnlData: TPanel
     Left = 0
-    Height = 537
+    Height = 530
     Top = 40
     Width = 800
     Align = alClient
-    ClientHeight = 537
-    ClientWidth = 800
     TabOrder = 1
     object lblTitle: TLabel
       Left = 20
-      Height = 15
+      Height = 18
       Top = 24
-      Width = 66
+      Width = 130
       Caption = 'Report Title:'
     end
     object edtTitle: TEdit
       Left = 160
-      Height = 23
+      Height = 26
       Top = 20
       Width = 350
       TabOrder = 0
@@ -69,14 +67,14 @@ object MainForm: TMainForm
     end
     object lblCompany: TLabel
       Left = 20
-      Height = 15
+      Height = 18
       Top = 64
-      Width = 70
+      Width = 130
       Caption = 'Company Name:'
     end
     object edtCompany: TEdit
       Left = 160
-      Height = 23
+      Height = 26
       Top = 60
       Width = 350
       TabOrder = 1
@@ -88,14 +86,12 @@ object MainForm: TMainForm
       Top = 110
       Width = 300
       Caption = 'Options'
-      ClientHeight = 160
-      ClientWidth = 296
       TabOrder = 2
       object chkHeader: TCheckBox
         Left = 16
-        Height = 19
+        Height = 24
         Top = 24
-        Width = 112
+        Width = 200
         Caption = 'Print header'
         Checked = True
         State = cbChecked
@@ -103,9 +99,9 @@ object MainForm: TMainForm
       end
       object chkFooter: TCheckBox
         Left = 16
-        Height = 19
+        Height = 24
         Top = 56
-        Width = 107
+        Width = 200
         Caption = 'Print footer'
         Checked = True
         State = cbChecked
@@ -113,9 +109,9 @@ object MainForm: TMainForm
       end
       object chkGrid: TCheckBox
         Left = 16
-        Height = 19
+        Height = 24
         Top = 88
-        Width = 186
+        Width = 200
         Caption = 'Table lines and shading'
         Checked = True
         State = cbChecked
@@ -123,9 +119,9 @@ object MainForm: TMainForm
       end
       object chkColors: TCheckBox
         Left = 16
-        Height = 19
+        Height = 24
         Top = 120
-        Width = 115
+        Width = 200
         Caption = 'Use colours'
         Checked = True
         State = cbChecked
@@ -135,10 +131,11 @@ object MainForm: TMainForm
   end
   object StatusBar1: TStatusBar
     Left = 0
-    Height = 23
-    Top = 577
+    Height = 22
+    Top = 578
     Width = 800
     Panels = <>
+    SimplePanel = True
     SimpleText = 'Ready.'
   end
   object SaveDialog1: TSaveDialog
