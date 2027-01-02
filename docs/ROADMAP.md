@@ -1430,6 +1430,18 @@ width beside `Pen.Width` (as `TextOutFrac` does for text positions), then a
 `TTableLayout.GridWidth` in 1/100 mm, 0 = today's pixel. Delphi 7 draws
 through the bridge reference too (R-20), so both paths need it.
 
+### Preview: Close and Zoom by Keyboard — after R-28
+
+`mormot.pdf.report.preview` has keys for the pages (Page Up/Down, Home, End)
+and the zoom (Ctrl with +, - and 0), but none to close the window or to fit
+the page. To add:
+
+- Esc closes: `Cancel := true` on the Close button
+- Access keys in the captions: `Fit &Page`, `Fit &Width`, `< &Back`,
+  `&Next >`, `&Close`. macOS has no access keys: only Esc is new there
+
+To check: Esc and the access keys while the zoom field has the focus.
+
 ### Review Findings Not Fixed Yet — bugs, after R-28
 
 A review of `src/pdf` and the `mormot.lib.*` units on 2026-10-20 (Sonnet
