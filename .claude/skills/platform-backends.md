@@ -132,6 +132,20 @@ IFontEnumerator = interface
 end;
 ```
 
+**`IFontNameResolver`** (optional, asked with `Supports(FontEnumerator, ...)`;
+GDI only, FreeType does not implement it): `ListedFontName(Name)` gives the
+name a font is listed with, for a name in another language - Windows lists one
+name per font, in its own language, so a Chinese Windows has no 'Microsoft
+YaHei' in the list. `CharSetFontName(CharSet)` gives the font for a Chinese,
+Japanese, Korean or Thai charset: the one GDI selects for a request without a
+face name, if its signature (`fsCsb`) states that code page alone among the
+Asian ones, else the first font that does. GDI's choice alone is not enough:
+through linked fonts it also lists fonts without any such character, and on a
+German Windows 11 selects Ebrima for Korean and Big5; 'Malgun Gothic Semilight'
+states the code pages of Chinese, Japanese and Korean and lacks U+4E2D. Both are used by
+`TPdfDocument.GetTrueTypeFontIndex` and the default fallback font
+(`TestFontNameOtherLanguage`, `TestFallbackOfCharset`).
+
 ### IFontShaper — Text Shaping (optional: Uniscribe on Windows, HarfBuzz on Linux/macOS)
 
 ```pascal

@@ -137,7 +137,7 @@ libraries from `mormot2static.tgz`.
 
 **The workflow:** `.github/workflows/linux.yml`. On Ubuntu 26.04 `lazbuild`
 is in `lcl-utils`, the GTK2 LCL in `lcl-gtk2`. The whole
-`mormot2static.tgz` is unpacked, checked against `static/dev.sha256` of the
+`mormot2static.tgz` is unpacked, checked against `static/mormot2static.tgz.sha256` of the
 pinned commit: synopse.info serves only the newest archive, so a failed
 check means the pin is stale. `no_hbsubset.sh` needs
 `kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu.

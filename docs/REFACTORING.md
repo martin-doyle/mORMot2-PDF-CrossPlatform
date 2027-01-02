@@ -223,7 +223,8 @@ checked against that record:
    `SameExt`). v0.10.0 stays the last version for 2.4-stable.
    - a checkout of its own on each machine, beside the project (paths in
      `CLAUDE.local.md`), with `static/` from the `mormot2static.7z` matching
-     it, checked against `static/dev.sha256`. Windows: the existing Lazarus
+     it, checked against `static/mormot2static.tgz.sha256` (`dev.sha256`
+     before 2026-12-30). Windows: the existing Lazarus
      points to it; Linux and macOS: a separate fpcupdeluxe installation,
      with the FPC version used so far
    - **pinned per baseline:** the trunk is updated right before a baseline
@@ -232,7 +233,8 @@ checked against that record:
 
    **Pinned:** `d60cc6e80` (2026-10-02); from Phase 1 on a commit of the
    `pdf-font-layer` branch of `landrix/mORMot2`, which is the trunk - since
-   `db4df62e9` the trunk of 2026-12-28 up to `890aad0b9`,
+   `c54648c60` the trunk of 2027-01-01 up to `c49da27c0`,
+   from `db4df62e9` that of 2026-12-28 up to `890aad0b9`,
    from `5dd86a7ca` that of 2026-12-01 up to `cf414cfaa` with the hmtx
    advances (#109),
    from `d99e0e186` that trunk alone, from `6fab7e59f` that of 2026-11-09,
@@ -240,7 +242,7 @@ checked against that record:
    from `287ef426f` that of 2026-10-18,
    before it `d60cc6e80` - plus the new
    `mormot.lib.*` units (see Phase 1, "Where the code lives"), now
-   `db4df62e9`. The pins in turn:
+   `c54648c60`. The pins in turn:
    `89d652a77` (2026-10-04, `mormot.lib.core` added, no other change), then
    `5a1fb60fc` (2026-10-04, `mormot.lib.freetype` and `mormot.lib.harfbuzz`
    added, unused here until the old POSIX backends are replaced; in
@@ -351,7 +353,14 @@ checked against that record:
    package, where the trunk added `mormot.lib.bzip2`; `test_runner` with the
    engine unchanged: 2881 on Windows with FPC 3.3.1 and FPC 3.2.2 Win32 and
    Win64, 2877 with Delphi 7, 2882 with Delphi 13, 2867 on Linux, all
-   passed, the golden files equal).
+   passed, the golden files equal), then
+   `c54648c60` (2027-01-02, merged with the trunk up to `c49da27c0`, 171
+   commits, among them the fixes of zen010101 in `mormot.ui.pdf`, #1123 to
+   #1129, ported here as far as the engine had the defects; on top of it
+   `IFontNameResolver` in `mormot.lib.core` and `mormot.lib.uniscribe`.
+   `static/x86_64-win64/libdeflatepas.a` of the matching archive does not
+   link with FPC 3.2.2, internal error 200603061: build with
+   `-dNOLIBDEFLATESTATIC` there; Win32 links).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
    298/298 on Linux, 317/317 on macOS (fpcupdeluxe, FPC 3.2.3). Against

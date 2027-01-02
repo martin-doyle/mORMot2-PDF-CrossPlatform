@@ -1156,7 +1156,8 @@ Standard constants in `mormot.pdf.pas`: `PDF_FONT_STD_SANS` = 'Helvetica', `PDF_
 
 **Calling `TPdfCanvas.SetFont` directly with a non-Latin face:** pass
 `DEFAULT_CHARSET` (1) as `ACharSet`, as `TPdfVclCanvas` does. Without it,
-Windows falls back to the document charset, and GDI's mapper may select
+Windows falls back to the document charset (not in a Chinese, Japanese, Korean
+or Thai document, where it is `DEFAULT_CHARSET`), and GDI's mapper may select
 another face than the one asked for — see `fonts.md` §10. The tests use `PDF_DEFAULT_CHARSET` from
 `test_pdf_subset`, which needs no `{$ifdef}`.
 

@@ -24,9 +24,9 @@ concurrency:
 env:
   # the pinned commit (docs/REFACTORING.md, Phase 0 step 3): during the
   # refactoring a commit of the pdf-font-layer branch of landrix/mORMot2, which
-  # is the trunk (merged in, last on 2026-12-29) plus the new mormot.lib.* units
+  # is the trunk (merged in, last on 2027-01-02) plus the new mormot.lib.* units
   MORMOT2_REPO: landrix/mORMot2
-  MORMOT2_COMMIT: db4df62e93f7392f59948c178e9bc748041667b6
+  MORMOT2_COMMIT: c54648c6040415396831361527ab7a1e56b1ee06
   TARGET: x86_64-linux
   # the official image of the veraPDF project
   VERAPDF_IMAGE: verapdf/cli:v1.30.2
@@ -61,13 +61,13 @@ jobs:
           fpc -iV
           lazbuild --version
 
-      # dev.sha256 of the pinned commit names the static archive that belongs
-      # to it; a mismatch means synopse.info moved on and the pin is stale
+      # the checksum file of the pinned commit names the static archive that
+      # belongs to it; a mismatch means synopse.info moved on and the pin is stale
       - name: Fetch mORMot2 static libraries
         working-directory: mORMot2/static
         run: |
           curl -fsSLO https://synopse.info/files/mormot2static.tgz
-          tr -d '\r' < dev.sha256 | grep ' \*mormot2static.tgz$' | sha256sum -c -
+          tr -d '\r' < mormot2static.tgz.sha256 | sha256sum -c -
           tar -xzf mormot2static.tgz
           rm mormot2static.tgz
           ls

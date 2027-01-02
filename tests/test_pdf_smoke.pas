@@ -24,6 +24,7 @@ uses
   {$endif PDF_HASVCLCANVAS}
   mormot.core.os,       // FileFromString
   mormot.core.test,
+  mormot.core.text,     // FormatUtf8
   mormot.core.unicode,  // StringToUtf8
   {$ifndef NO_USE_PDFSECURITY}
   mormot.crypt.core,    // TAesCbc
@@ -243,6 +244,17 @@ type
     procedure TestStandardFontsNoMetricKeys;
     /// MeasureText counts the bytes of the characters that fit
     procedure TestMeasureTextCount;
+    /// a PdfString of any code page is measured as it is drawn
+    procedure TestCodePageTextWidth;
+    /// a document of a Chinese, Japanese, Korean or Thai code page draws with
+    // the font asked for
+    procedure TestCodePageFontKept;
+    /// the default fallback font of such a document has its characters
+    procedure TestFallbackOfCharset;
+    /// a font is found by its name in another language
+    procedure TestFontNameOtherLanguage;
+    /// MultilineTextRect wraps the text of each code page
+    procedure TestMultilineTextCodePage;
   private
     procedure CheckNoSimpleCmap(const aFamily, aCmap: RawUtf8);
   end;
@@ -5858,6 +5870,256 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+// the PdfString of Chars in the code page of PDF, by its own converter
+function CodePagePdfString(PDF: TPdfDocument; const Chars: array of word): PdfString;
+begin
+  PDF.Engine.UnicodeBufferToAnsiVar(@Chars[0], length(Chars),
+    RawByteString(result));
+end;
+
+// on Linux and macOS mORMot converts the code pages with ICU, or else through
+// the RTL (iconv): false, and reported, where neither knows code page 936
+function CodePagesConverted(Test: TSynTestCase): boolean;
+var
+  w: SynUnicode;
+  engine: TSynAnsiConvert;
+begin
+  SetLength(w, 1);
+  w[1] := WideChar($4e2d);
+  engine := TSynAnsiConvert.Engine(936);
+  result := engine.AnsiToUnicodeString(engine.UnicodeStringToAnsi(w)) = w;
+  {$ifdef OSWINDOWS}
+  Test.Check(result, 'code page 936');
+  {$else}
+  Test.Check(true);
+  if not result then
+    Test.AddConsole('skipped: neither ICU nor iconv converts code page 936');
+  {$endif OSWINDOWS}
+end;
+
+procedure TPdfSmokeTests.TestCodePageTextWidth;
+
+  // Last = the bytes of the last character
+  procedure SameWidth(CodePage: integer; const Font: RawUtf8;
+    const Chars: array of word; Last: integer);
+  var
+    PDF: TPdfDocument;
+    u: SynUnicode;
+    s: PdfString;
+    w: single;
+    i: integer;
+  begin
+    SetString(u, PWideChar(@Chars[0]), length(Chars));
+    PDF := TPdfDocument.Create(false, CodePage, pdfaNone);
+    try
+      PDF.AddPage;
+      PDF.Canvas.SetFont(Font, 10, [], TEST_FONT_CHARSET);
+      s := CodePagePdfString(PDF, Chars);
+      Check(PDF.Engine.AnsiToUnicodeString(s) = u, 'converted both ways');
+      for i := 1 to 2 do
+      begin
+        w := PDF.Canvas.UnicodeTextWidth(pointer(u));
+        CheckSame(PDF.Canvas.TextWidth(s), w, 1E-4, 'measured as drawn');
+        CheckEqual(PDF.Canvas.MeasureText(s, w), length(s), 'all fit');
+        CheckEqual(PDF.Canvas.MeasureText(s, w - 0.1), length(s) - Last,
+          'not the last character');
+        PDF.Canvas.TextOut(20, 700, s); // now with the Unicode font
+      end;
+    finally
+      PDF.Free;
+    end;
+  end;
+
+begin
+  { the bytes of a document of another code page than 1252 were measured as
+    WinAnsi, and counted by the lead bytes of the system's code page }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  if not CodePagesConverted(self) then
+    exit;
+  SameWidth(1252, TEST_SANS, [$e9, ord('t'), $e9], 1);
+  SameWidth(1253, TEST_SANS, [ord('i'), $3a9, $3bc], 1);
+  SameWidth(932, TEST_CJK, [ord('i'), $65e5, $672c], 2);
+  SameWidth(936, TEST_CJK, [ord('i'), $4e2d, $6587], 2);
+  SameWidth(949, TEST_CJK, [ord('i'), $4e2d, $6587], 2);
+  SameWidth(950, TEST_CJK, [ord('i'), $4e2d, $6587], 2);
+end;
+
+procedure TPdfSmokeTests.TestCodePageFontKept;
+const
+  CODEPAGES: array[0..5] of integer = (1252, 874, 932, 936, 949, 950);
+var
+  PDF: TPdfDocument;
+  expected, name: PdfString;
+  i: integer;
+begin
+  { GDI ignores the face name of a font without the charset asked for, and
+    the charset of the document was asked for }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  for i := 0 to high(CODEPAGES) do
+  begin
+    PDF := TPdfDocument.Create(false, CODEPAGES[i], pdfaNone);
+    try
+      PDF.AddPage;
+      expected := PDF.Canvas.SetFont(TEST_SANS, 10, [], TEST_FONT_CHARSET).Name;
+      name := PDF.Canvas.SetFont(TEST_SANS, 10, []).Name;
+      CheckEqual(name, expected, 'the font asked for');
+    finally
+      PDF.Free;
+    end;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestFallbackOfCharset;
+const
+  CODEPAGES: array[0..4] of integer = (874, 932, 936, 949, 950);
+  // a font with each code page, if Windows has it in its list
+  FONTS: array[0..4] of RawUtf8 = ('Leelawadee UI', 'MS PGothic', 'SimSun',
+    'Malgun Gothic', 'Microsoft JhengHei');
+  // a Thai letter, and an ideograph of the four others
+  CHARS: array[0..4] of word = ($0e01, $4e2d, $4e2d, $4e2d, $4e2d);
+var
+  PDF: TPdfDocument;
+  names: IFontNameResolver;
+  listed: TRawUtf8DynArray;
+  w: array[0..1] of WideChar;
+  name: RawUtf8;
+  ok: boolean;
+  i: integer;
+begin
+  { the default fallback font of a Chinese, Japanese or Korean document had
+    no ideograph: Lucida Sans Unicode }
+  Check(EnsureTestFonts, 'the test fonts registered');
+  listed := nil;
+  FontEnumerator.EnumTrueTypeFonts(listed);
+  for i := 0 to high(CODEPAGES) do
+  begin
+    PDF := TPdfDocument.Create(false, CODEPAGES[i], pdfaNone);
+    try
+      PDF.AddPage;
+      PDF.Canvas.SetFont(TEST_SANS, 10, [], TEST_FONT_CHARSET);
+      w[0] := WideChar(CHARS[i]);
+      w[1] := #0;
+      PDF.Canvas.TextOutW(20, 700, @w);
+      ok := true; // only Windows names a font for the charset, if it has one
+      if Supports(FontEnumerator, IFontNameResolver, names) then
+      begin
+        name := names.CharSetFontName(PDF.CharSet);
+        if name = '' then
+          ok := FindRawUtf8(listed, FONTS[i]) < 0
+        else
+          ok := PosEx('<0000> Tj', PDF.Canvas.Contents.Writer.ToPdfString) = 0;
+      end;
+      Check(ok, Utf8ToString(FormatUtf8('fallback % in %',
+        [StringToUtf8(PDF.FontFallBackName), CODEPAGES[i]])));
+    finally
+      PDF.Free;
+    end;
+  end;
+end;
+
+procedure TPdfSmokeTests.TestFontNameOtherLanguage;
+const
+  // 'MS Gothic' in Japanese
+  GOTHIC: array[0..6] of WideChar = (
+    WideChar($ff2d), WideChar($ff33), ' ', WideChar($30b4), WideChar($30b7),
+    WideChar($30c3), WideChar($30af));
+var
+  PDF: TPdfDocument;
+  fnt: TPdfFont;
+  other: RawUtf8;
+  listed: TRawUtf8DynArray;
+  same: boolean;
+begin
+  { Windows lists a font with one name, in its own language; asked for by
+    another one it was replaced by the fallback font }
+  RawUnicodeToUtf8(@GOTHIC, length(GOTHIC), other);
+  listed := nil;
+  FontEnumerator.EnumTrueTypeFonts(listed);
+  // listed as such on a Japanese Windows; FreeType knows no other name
+  if not Supports(FontEnumerator, IFontNameResolver) then
+    Check(true)
+  else if (FindRawUtf8(listed, other) >= 0) or
+          SystemFaceExtra(self, 'MS Gothic') then
+  begin
+    PDF := TPdfDocument.Create(false, 1252, pdfaNone);
+    try
+      PDF.AddPage;
+      fnt := PDF.Canvas.SetFont('MS Gothic', 10, []);
+      same := PDF.Canvas.SetFont(other, 10, []) = fnt;
+    finally
+      PDF.Free;
+    end;
+    Check(same, 'the same font by its Japanese name');
+  end
+  else
+    Check(true);
+end;
+
+procedure TPdfSmokeTests.TestMultilineTextCodePage;
+
+  // the characters drawn in each line, as literal or as glyphs
+  function Lines(CodePage: integer; const Font: RawUtf8;
+    const Chars: array of word; Fit: integer; Delta, CharSpace: single): RawUtf8;
+  var
+    PDF: TPdfDocument;
+    txt: PdfString;
+    s: RawUtf8;
+    w: single;
+    i, j: PtrInt;
+  begin
+    result := '';
+    PDF := TPdfDocument.Create(false, CodePage, pdfaNone);
+    try
+      PDF.AddPage;
+      PDF.Canvas.SetFont(Font, 10, [], TEST_FONT_CHARSET);
+      PDF.Canvas.SetLeading(12);
+      PDF.Canvas.SetCharSpace(CharSpace);
+      txt := CodePagePdfString(PDF, Chars);
+      w := PDF.Canvas.TextWidth(copy(txt, 1, Fit)) + Delta;
+      PDF.Canvas.MultilineTextRect(PdfRect(20, 700, 20 + w, 600), txt, true);
+      s := PDF.Canvas.Contents.Writer.ToPdfString;
+    finally
+      PDF.Free;
+    end;
+    i := 1;
+    while i <= length(s) do
+    begin
+      if s[i] in ['(', '<'] then
+      begin
+        j := i + 1;
+        while not (s[j] in [')', '>']) do
+          inc(j);
+        if s[i] = '(' then
+          i := j - i - 1
+        else
+          i := (j - i) shr 2;
+        result := FormatUtf8('%% ', [result, i]);
+        i := j;
+      end;
+      inc(i);
+    end;
+  end;
+
+const
+  WIDE: array[0..3] of integer = (932, 936, 949, 950);
+var
+  i: integer;
+begin
+  Check(EnsureTestFonts, 'the test fonts registered');
+  if not CodePagesConverted(self) then
+    exit;
+  // accents drawn and measured as such, whatever joins the words; the space
+  // that ends a line is cut where it does not fit
+  CheckEqual(Lines(1252, TEST_SANS, [$e9, $e9, $e9, $e9, 32, $e9, $e9, $e9,
+    $e9, 32, $e9, $e9, $e9, $e9], 4, 1, 0), '4 4 4 ', 'accents');
+  CheckEqual(Lines(1253, TEST_SANS, [$3a9, $3a9, 32, $3a9, $3a9], 2, 1, 0),
+    '2 2 ', 'Greek wraps at its space');
+  // joined by a sum of two strings, a part of the line was lost with FPC
+  for i := 0 to high(WIDE) do
+    CheckEqual(Lines(WIDE[i], TEST_CJK, [$4e2d, $6587, 32, $4e2d, $6587, 13, 10,
+      $4e2d, 32, $6587], 9, 1, 0), '5 3 ', 'words joined');
 end;
 
 {$ifdef PDF_HASVCLCANVAS}

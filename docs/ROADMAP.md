@@ -4,14 +4,14 @@ Open work in detail, finished work as one line each ("Done", at the end).
 The details of finished work are in the git history, the technical knowledge
 it produced in `.claude/skills/` — this file repeats neither.
 
-**State on 2026-12-29.** The engine is cross-platform, writes PDF 1.7, and its
+**State on 2027-01-02.** The engine is cross-platform, writes PDF 1.7, and its
 tagged output passes PAC 2024 with accepted hints only (W-1, W-2) and veraPDF
 `ua1`; PDF/A-3U with PDF/UA-1 is verified (R-17). Fonts are embedded and subset
 on all three platforms; tables carry `THead`/`TBody`/`TFoot` row groups.
-`test_runner` is green with 2903 assertions on Windows with FPC 3.3.1
-(2899 with Delphi 7, 2904 with Delphi 13, 2903 with FPC 3.2.2 Win32 and
-Win64; Delphi 2010 is not measured on every change), 2932 on macOS and
-2889 on Linux (fork `db4df62e9`). **Delphi:** layer
+`test_runner` is green with 2970 assertions on Windows with FPC 3.3.1
+(2966 with Delphi 7, 2971 with Delphi 13, 2970 with FPC 3.2.2 Win32 and
+Win64; Delphi 2010 is not measured on every change), 2998 on macOS and
+2955 on Linux (fork `c54648c60`). **Delphi:** layer
 1, the TCanvas bridge and the `TGDIPages` core build on Delphi 7 (R-19, R-20
 steps 1–6) and on Delphi 2010, a Unicode Delphi (R-25); all six console demos
 and the `--export` of the two GUI demos give the same PDF as FPC (but for a
@@ -1167,6 +1167,20 @@ v0.10.0 (2026-09-30).
   false unless `aRaiseException`; at layers 1-2, `UseFontFallBack` with a
   `FontFallBackName` that has the character avoids it, in a report only
   another font
+- **Fixed:** in a document of a Chinese, Japanese, Korean or Thai code page -
+  the default on such a Windows - `TPdfCanvas.SetFont` replaced a font without
+  that code page by the one Windows selects for it (Arial became SimSun), and
+  the default fallback font had none of its characters. Found by zen010101 in
+  the trunk's `mormot.ui.pdf`, as the next three
+- **Fixed:** text in a `PdfString` of another code page than 1252 (Greek,
+  Cyrillic, Chinese) was measured as if it were 1252, so `TextWidth`,
+  `MeasureText`, the alignment of `TextRect` and the lines of
+  `MultilineTextRect` were wrong; on a Chinese or Japanese Windows that of a
+  1252 document too
+- **Fixed (Windows):** a font is found by its name in another language: on a
+  Chinese Windows 'Microsoft YaHei' was replaced by the fallback font
+- **Fixed:** built with FPC, `MultilineTextRect` could draw wrong characters
+  where it joined the words of a line of non-ASCII text
 - **Fixed (EMF):** built with FPC, every bitmap of a metafile
   (`StretchDIBits`, `BitBlt` and the like) was drawn black in the PDF; its
   pixels are written now, as with Delphi
