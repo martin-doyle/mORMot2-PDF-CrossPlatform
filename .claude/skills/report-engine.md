@@ -403,12 +403,17 @@ only the public API (`PageCount`, `Pages[]`, margins, `Title`,
 // WYSIWYG preview (GUI, modal):
 ShowReportPreview(Report);
 
-// Print on the LCL's current printer (Printers.Printer, its settings; range
-// clipped, 0-based, defaults print all pages; no dialog). The program links
+// Print on the current printer (Printers.Printer, its settings; range
+// clipped, 0-based, defaults print all pages; no dialog). With the LCL it links
 // the unit osprinters (package Printer4Lazarus), as both GUI demos do:
 // without it Printer is nil and PrintReport raises EPdfReport
 PrintReport(Report);
 PrintReport(Report, 0, 2);
+
+// Preview on the VCL (PREVIEW_LCL off), where it differs from the LCL:
+// a control's Left/Top count from the scrolled view (ApplyZoom subtracts the
+// scroll position), and the wheel goes to the focused control and its parents,
+// so the form handles it and scrolls the page itself
 
 // Export PDF:
 Report.ExportPdfStream(AStream): boolean;   // false on error (or no page)
@@ -537,7 +542,7 @@ passes `DestHeight = fH * fZoom` with `fH` the page height at 96 dpi and no
 `SourceDPI`, so on a 96 dpi canvas `FontScale = fZoom` — fonts scale
 proportionally with zoom. For PDF export (`SourceDPI = PDF.ScreenLogPixels`),
 `FontScale = 1.0` always. `PrintReport` renders each page with one scale
-for both axes, in inches (`Printer.XDPI`, `YDPI`) - the largest that fits
+for both axes, in inches (the printer's dpi per axis) - the largest that fits
 `Printer.PageWidth` × `Printer.PageHeight`, from the top left - since
 `FontScale` follows the height alone; a `DestWidth`/`DestHeight` of
 another aspect distorts the page.

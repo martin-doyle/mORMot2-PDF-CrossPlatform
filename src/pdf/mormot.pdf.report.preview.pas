@@ -6,10 +6,10 @@ unit mormot.pdf.report.preview;
 {
   *****************************************************************************
 
-   Preview Window and Printing for TGDIPages (LCL)
+   Preview Window and Printing for TGDIPages (LCL or VCL)
    - Report Preview and Printing
    (ShowReportPreview: the preview window; PrintReport: printing through the
-   LCL printer; kept apart from mormot.pdf.report, so that a console program
+   LCL/VCL printer; kept apart from mormot.pdf.report, so that a console program
    records, lays out and exports a report without forms or printer)
 
   *****************************************************************************
@@ -19,7 +19,21 @@ interface
 
 {$I mormot.defines.inc}
 
+{$ifdef FPC}
+  {$define PREVIEW_LCL}       // else the VCL of Delphi on Windows
+  {$define PREVIEW_EDITALIGN} // TEdit.Alignment
+{$else}
+  {$ifdef UNICODE}
+    {$define PREVIEW_EDITALIGN}
+  {$endif UNICODE}
+{$endif FPC}
+
 uses
+  {$ifdef PREVIEW_LCL}
+  lcltype,
+  {$else}
+  windows, // first: the units below redefine some of its names
+  {$endif PREVIEW_LCL}
   classes,
   sysutils,
   types,
@@ -30,7 +44,6 @@ uses
   extctrls,
   stdctrls,
   dialogs,
-  lcltype,
   printers,
   mormot.core.base,
   mormot.core.unicode,
@@ -41,18 +54,19 @@ uses
 
 /// show the pages of Report in a modal preview window
 // - zoom (buttons, edit field, Ctrl+wheel, Ctrl +/-/0), page navigation
-// (buttons, PgUp/PgDn/Home/End)
+// (buttons, PgUp/PgDn/Home/End), Esc closes
 procedure ShowReportPreview(Report: TGDIPages);
 
 /// print pages [From..To_] of Report on the current printer (Printers.Printer)
 // - with its settings, and without a dialog
 // - the range is 0-based and clipped to the existing pages; the defaults print
 // them all
-// - the program links the LCL's printer backend, the osprinters unit of the
-// package Printer4Lazarus: without it, Printer is nil and this raises EPdfReport
-// - the geometry of each page keeps its aspect on paper (Printer.XDPI and
-// YDPI): one scale fits the page into the printable area, from its top left
-// corner; the orientation is the printer's
+// - with the LCL, the program links its printer backend, the osprinters unit
+// of the package Printer4Lazarus: without it, Printer is nil and this raises
+// EPdfReport
+// - the geometry of each page keeps its aspect on paper (the printer's dpi of
+// each axis): one scale fits the page into the printable area, from its top
+// left corner; the orientation is the printer's
 // - a page that raises ends the job with Printer.Abort, not EndDoc, and the
 // exception reaches the caller
 procedure PrintReport(Report: TGDIPages; From: integer = 0;
@@ -65,8 +79,12 @@ implementation
 { ************ Report Preview and Printing }
 
 const
-  /// U+2212 MINUS SIGN
-  MINUS_SIGN: RawUtf8 = {$ifdef HASCODEPAGE} #$2212 {$else} #$E2#$88#$92 {$endif};
+  /// U+2212 MINUS SIGN - a caption of Delphi 7 is ANSI, which has none
+  MINUS_SIGN: RawUtf8 = {$ifdef HASCODEPAGE} #$2212 {$else} '-' {$endif};
+  /// VK_OEM_PLUS, VK_OEM_MINUS and VK_0, which not every Delphi declares
+  KEY_PLUS = 187;
+  KEY_MINUS = 189;
+  KEY_0 = 48;
   /// the zoom range of the buttons, the field and the fit commands alike
   ZOOM_MIN = 0.25;
   ZOOM_MAX = 4.0;
@@ -111,6 +129,9 @@ type
     procedure DoMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: integer; MousePos: TPoint; var Handled: boolean);
     procedure DoZoomEdit(Sender: TObject);
+    {$ifndef PREVIEW_LCL}
+    procedure DoZoomKeyPress(Sender: TObject; var Key: char);
+    {$endif PREVIEW_LCL}
   public
     constructor Create(Report: TGDIPages);
     procedure Show;
@@ -178,6 +199,11 @@ begin
     CX := GRAY_MARGIN;
   if CY < GRAY_MARGIN then
     CY := GRAY_MARGIN;
+  {$ifndef PREVIEW_LCL}
+  // the VCL places a control relative to the scrolled view, the LCL does not
+  dec(CX, fScrollBox.HorzScrollBar.Position);
+  dec(CY, fScrollBox.VertScrollBar.Position);
+  {$endif PREVIEW_LCL}
   fPaintBox.Left := CX;
   fPaintBox.Top := CY;
   if fEdtZoom <> nil then
@@ -247,17 +273,17 @@ begin
       GoToPage(0);
     VK_END:
       GoToPage(fTotalPages - 1);
-    VK_OEM_PLUS, VK_ADD:
+    KEY_PLUS, VK_ADD:
       if ssCtrl in Shift then
         DoZoomIn(nil)
       else
         exit;
-    VK_OEM_MINUS, VK_SUBTRACT:
+    KEY_MINUS, VK_SUBTRACT:
       if ssCtrl in Shift then
         DoZoomOut(nil)
       else
         exit;
-    VK_0, VK_NUMPAD0:
+    KEY_0, VK_NUMPAD0:
       if ssCtrl in Shift then
       begin
         fZoom := 1.0;
@@ -281,7 +307,16 @@ begin
     else
       DoZoomOut(nil);
     Handled := true;
-  end;
+  end
+  {$ifndef PREVIEW_LCL}
+  else
+  begin
+    // a TScrollBox of the VCL does not scroll by the wheel itself
+    fScrollBox.VertScrollBar.Position :=
+      fScrollBox.VertScrollBar.Position - WheelDelta;
+    Handled := true;
+  end
+  {$endif PREVIEW_LCL};
 end;
 
 procedure TReportPreview.DoZoomEdit(Sender: TObject);
@@ -292,9 +327,9 @@ var
 begin
   if fEdtZoom = nil then
     exit;
-  S := Trim(fEdtZoom.Text);
+  S := SysUtils.Trim(fEdtZoom.Text);
   if (length(S) > 0) and (S[length(S)] = '%') then
-    S := Trim(Copy(S, 1, length(S) - 1));
+    S := SysUtils.Trim(Copy(S, 1, length(S) - 1));
   Val(S, ZoomVal, Code);
   if Code <> 0 then
   begin
@@ -304,6 +339,17 @@ begin
   fZoom := ClampZoom(ZoomVal / 100.0);
   ApplyZoom;
 end;
+
+{$ifndef PREVIEW_LCL}
+// Enter is part of OnEditingDone in the LCL
+procedure TReportPreview.DoZoomKeyPress(Sender: TObject; var Key: char);
+begin
+  if Key <> #13 then
+    exit;
+  Key := #0; // no beep
+  DoZoomEdit(nil);
+end;
+{$endif PREVIEW_LCL}
 
 procedure TReportPreview.Show;
 var
@@ -336,8 +382,8 @@ begin
   end
   else
   begin
-    fW := 793;  // A4 portrait fallback: 210mm @ 96 DPI
-    fH := 1175; // 297mm @ 96 DPI
+    fW := 794;  // A4 portrait fallback: 210mm @ 96 DPI
+    fH := 1123; // 297mm @ 96 DPI
   end;
   Form := TForm.Create(nil);
   try
@@ -365,8 +411,15 @@ begin
     EdtZoom := TEdit.Create(Form);
     EdtZoom.Parent := TopPanel;
     EdtZoom.SetBounds(44, 6, 60, 24);
+    {$ifdef PREVIEW_EDITALIGN}
     EdtZoom.Alignment := taCenter;
+    {$endif PREVIEW_EDITALIGN}
+    {$ifdef PREVIEW_LCL}
     EdtZoom.OnEditingDone := DoZoomEdit;
+    {$else}
+    EdtZoom.OnExit := DoZoomEdit;
+    EdtZoom.OnKeyPress := DoZoomKeyPress;
+    {$endif PREVIEW_LCL}
     fEdtZoom := EdtZoom;
     BtnZoomIn := TButton.Create(Form);
     BtnZoomIn.Parent := TopPanel;
@@ -375,12 +428,12 @@ begin
     BtnZoomIn.OnClick := DoZoomIn;
     BtnFitPage := TButton.Create(Form);
     BtnFitPage.Parent := TopPanel;
-    BtnFitPage.Caption := 'Fit Page';
+    BtnFitPage.Caption := 'Fit &Page';
     BtnFitPage.SetBounds(152, 4, 90, 28);
     BtnFitPage.OnClick := DoFitPage;
     BtnFitWidth := TButton.Create(Form);
     BtnFitWidth.Parent := TopPanel;
-    BtnFitWidth.Caption := 'Fit Width';
+    BtnFitWidth.Caption := 'Fit &Width';
     BtnFitWidth.SetBounds(248, 4, 90, 28);
     BtnFitWidth.OnClick := DoFitWidth;
     // --- bottom panel (page navigation) ---
@@ -391,7 +444,7 @@ begin
     BtnPanel.BevelOuter := bvNone;
     BtnPrev := TButton.Create(Form);
     BtnPrev.Parent := BtnPanel;
-    BtnPrev.Caption := '< Back';
+    BtnPrev.Caption := '< &Back';
     BtnPrev.SetBounds(8, 6, 84, 28);
     BtnPrev.OnClick := DoPrev;
     LblPage := TLabel.Create(Form);
@@ -405,13 +458,14 @@ begin
     UpdateLabel;
     BtnClose := TButton.Create(Form);
     BtnClose.Parent := BtnPanel;
-    BtnClose.Caption := 'Close';
+    BtnClose.Caption := '&Close';
+    BtnClose.Cancel := true; // Esc
     BtnClose.ModalResult := mrOk;
     BtnClose.Anchors := [akTop, akRight];
     BtnClose.SetBounds(BtnPanel.Width - 112, 6, 96, 28);
     BtnNext := TButton.Create(Form);
     BtnNext.Parent := BtnPanel;
-    BtnNext.Caption := 'Next >';
+    BtnNext.Caption := '&Next >';
     BtnNext.Anchors := [akTop, akRight];
     BtnNext.SetBounds(BtnPanel.Width - 208, 6, 84, 28);
     BtnNext.OnClick := DoNext;
@@ -422,7 +476,13 @@ begin
     ScrollBox.Color := clSilver;
     ScrollBox.AutoScroll := true;
     ScrollBox.BorderStyle := bsNone;
+    {$ifdef PREVIEW_LCL}
     ScrollBox.OnMouseWheel := DoMouseWheel;
+    {$else}
+    // the VCL sends the wheel to the focused control and its parents: a button
+    Form.OnMouseWheel := DoMouseWheel;
+    ScrollBox.DoubleBuffered := true; // DoPaint erases the page first
+    {$endif PREVIEW_LCL}
     fScrollBox := ScrollBox;
     // --- paint box (inside scroll box, explicit size set by ApplyZoom) ---
     PaintBox := TPaintBox.Create(Form);
@@ -459,7 +519,8 @@ var
   w, h, dw, dh, xdpi, ydpi: Int64;
   page: TPageData;
 begin
-  // the LCL creates no printer itself: the program links the OS backend
+  // the LCL creates no printer itself: the program links the OS backend (the
+  // VCL always has one)
   if Printer = nil then
     EPdfReport.RaiseUtf8('PrintReport: no printer - add the osprinters unit ' +
       '(package Printer4Lazarus) to the program', []);
@@ -482,8 +543,13 @@ begin
       h := page.PageHeight + page.MarginTop + page.MarginBottom;
       dw := Printer.PageWidth;
       dh := Printer.PageHeight;
+      {$ifdef PREVIEW_LCL}
       xdpi := Printer.XDPI;
       ydpi := Printer.YDPI;
+      {$else}
+      xdpi := GetDeviceCaps(Printer.Handle, LOGPIXELSX);
+      ydpi := GetDeviceCaps(Printer.Handle, LOGPIXELSY);
+      {$endif PREVIEW_LCL}
       if (xdpi <= 0) or
          (ydpi <= 0) then
       begin

@@ -240,7 +240,7 @@ Application
 
 ```
 ShowReportPreview(Report)                       (mormot.pdf.report.preview)
-  │  TReportPreview.Show: modal LCL form, scroll box, paint box
+  │  TReportPreview.Show: modal LCL/VCL form, scroll box, paint box
   │  page size fW × fH: the first page at 96 DPI
   │
   TReportPreview.DoPaint (on each repaint, the current page)

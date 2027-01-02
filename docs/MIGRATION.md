@@ -30,7 +30,7 @@ needs, which are not in the trunk yet.
 | `mormot.ui.pdf` | `mormot.pdf.canvas` | `TBitmap`/`TGraphic` images; on Windows `TPdfDocumentGdi` (its `VclCanvas` draws through a metafile, as in the trunk), `TPdfPageGdi`, `TPdfForm`, `RenderMetaFile`, the `GdiComment*` functions, `CurrentPrinterPaperSize`, `CurrentPrinterRes` |
 | - | `mormot.pdf.canvas` | new: `TPdfDocumentVcl` and `TPdfVclCanvas`, a `TCanvas` that draws straight into the PDF, on every platform |
 | `mormot.ui.report` | `mormot.pdf.report` | `TGDIPages`: recording and PDF export, no `Forms`, no `Printers` |
-| `mormot.ui.report` | `mormot.pdf.report.preview` | `ShowReportPreview`, `PrintReport` (LCL only) |
+| `mormot.ui.report` | `mormot.pdf.report.preview` | `ShowReportPreview`, `PrintReport` (LCL, VCL) |
 
 A report program uses `mormot.pdf.report` alone: it re-exports the PDF/A
 levels, `TPdfFileFormat`, `afr*`, the page modes and `PdfMetadataFacturX`.
@@ -58,7 +58,7 @@ comes with the merge.
 | `TCanvas` drawing | `TPdfDocumentGdi.VclCanvas`, a metafile, Windows | the same, and `TPdfDocumentVcl`: FPC with the LCL everywhere, Delphi on Windows |
 | bitmaps | Windows | FPC with the LCL everywhere; Delphi on Windows |
 | report | Delphi on Windows (an empty unit on FPC) | FPC/LCL everywhere, Delphi on Windows |
-| report preview | Delphi on Windows | LCL only - none for Delphi yet (ROADMAP R-20) |
+| report preview | Delphi on Windows | LCL, and the VCL of Delphi on Windows |
 
 On POSIX the engine needs `libfreetype`; HarfBuzz is optional (shaping,
 subsetting). See the README, "Runtime dependencies".
@@ -220,7 +220,7 @@ millimetres.
 | - (the trunk never replaced fonts) | `ExportPdfStandardFonts`, default **true**: Arial, Times New Roman and Courier New become the unembedded Helvetica, Times and Courier, with their metrics and WinAnsi only. Set it to false before the first `NewPage` to keep the TrueType faces (`ExportPdfTagged` and `ExportPdfLevel` do that themselves) |
 | `ExportPdfGeneratePdf15File` (false: PDF 1.4) | `ExportPdfFileFormat`, default `pdf13`: `pdf14` or `pdf15` for the trunk's output; raised to what `ExportPdfLevel` and `ExportPdfTagged` need |
 | `ExportPdfApplication` (`/Creator`, the application title when empty) | `ExportPdfCreator` (the executable's name when empty) |
-| `ShowPreviewForm(Buttons)` | `ShowReportPreview(Report)`: modal, navigation and zoom, LCL only |
+| `ShowPreviewForm(Buttons)` | `ShowReportPreview(Report)`: modal, navigation and zoom |
 | `PrintPages(From, To)` - 1-based, (0, 0) all, negative a dialog | `PrintReport(Report, From, To)` - 0-based, all by default, the current printer settings, no dialog; the program needs the unit `osprinters` (package `Printer4Lazarus`), or it raises `EPdfReport` |
 | `Pages`, `PageCount` | `Pages[Index]` holds commands, not metafiles; `PageCount`; `CurrentPageIndex` is 1-based |
 | `EReport` | `EPdfReport` (an `ESynException`) |

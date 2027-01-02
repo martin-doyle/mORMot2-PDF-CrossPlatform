@@ -45,7 +45,7 @@ All files under `src/` require justification and user approval before reading.
 |---|---|---|
 | `src/pdf/mormot.pdf.pas` | PDF engine (cross-platform) | Production |
 | `src/pdf/mormot.pdf.report.pas` | Report engine (`TGDIPages`) | Production |
-| `src/pdf/mormot.pdf.report.preview.pas` | Preview window and printing for `TGDIPages` (LCL) | Production |
+| `src/pdf/mormot.pdf.report.preview.pas` | Preview window and printing for `TGDIPages` (LCL, VCL) | Production |
 | `src/pdf/mormot.pdf.canvas.pas` | VCL/LCL adapter: the TCanvas bridge (`TPdfDocumentVcl`, `TPdfVclCanvas`), `TBitmap`/`TGraphic` images; `TPdfDocumentGdi`, `RenderMetaFile`, printer helpers (Windows) | Production |
 | mORMot2 `src/lib/mormot.lib.uniscribe.pas` | GDI backend (Windows), Uniscribe shaper and FontSub subsetter, beside their bindings | Production |
 | mORMot2 `src/lib/mormot.lib.freetype.pas` | FreeType2 backend (POSIX) | Production |
@@ -60,7 +60,7 @@ src/
     mormot.pdf.canvas.pas       TCanvas bridge (TPdfDocumentVcl), TBitmap/TGraphic images, TPdfDocumentGdi and EMF (Windows)
     mormot.pdf.defines.inc      the USE_* switches of mormot.pdf and mormot.pdf.canvas
     mormot.pdf.report.pas       TGDIPages — layout engine, no forms or printer
-    mormot.pdf.report.preview.pas ShowReportPreview, PrintReport (LCL)
+    mormot.pdf.report.preview.pas ShowReportPreview, PrintReport (LCL, VCL)
   (mormot.ui.core and mormot.ui.gdiplus come from mORMot2's src/ui, on the
    search path of every project with the TCanvas bridge)
   (the backends are mORMot2 units in src/lib: mormot.lib.uniscribe on Windows
@@ -427,9 +427,9 @@ knowledge in the skills.
 
 - **mORMot Refactoring** (R-28): before any step of it, read
   `docs/REFACTORING.md` - its rules apply on top of this file
-- **Delphi preview and demo windows** (R-20 steps 7-8): Delphi 7, 2010 and 13
-  build layer 1, the TCanvas bridge and the `TGDIPages` core (on Linux64 and
-  Android64 layer 1 only: no VCL), not the preview
+- **Delphi demo windows** (R-20 step 8): the preview builds with Delphi 7 and
+  2010 (Delphi 13 not checked), the GUI demos have no form there yet; on
+  Linux64 and Android64 layer 1 only: no VCL
 - **Table pagination:** no row break within a cell (R-10)
 - **Symbol fonts on POSIX:** embedded whole, not subset (R-15b)
 - **Variable fonts on Windows:** a named instance (`Bahnschrift Condensed`)
@@ -458,7 +458,7 @@ the cmap does not reach.
 
 ## Dependencies
 
-Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32 (no preview window yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
+Build: FreePascal 3.2+ with Lazarus (what mORMot2 requires; used here: FPC 3.3.1 and 3.2.2 on Windows, 3.2.2 and 3.2.4 on Linux, 3.2.4 on macOS), or Delphi 7 / Delphi 2010 for Win32 (no demo windows yet, R-20), or Delphi 13 for Win32, Win64, Linux64 and Android64 (R-27; on Linux/Android layer 1 only); mORMot2 sources of the trunk, not 2.4-stable (v0.10.0 is the last version for it), pinned per refactoring baseline (`docs/REFACTORING.md`, Phase 0 step 3) - during the refactoring a commit of the `pdf-font-layer` branch of `landrix/mORMot2`, the trunk plus the new `mormot.lib.*` units
 
 Runtime Windows: none (GDI is part of the OS)
 
