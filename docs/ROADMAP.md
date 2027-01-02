@@ -1275,8 +1275,8 @@ repository land (the `mormot.lib.*` units of Phase 1 are written in the
 `pdf-font-layer` branch of `landrix/mORMot2`): R-24, the checks in V, the
 documentation, and preparing the open decisions in REFACTORING.md. The
 feature freeze holds back R-26 (the other demos), R-22, R-20 steps 7-8,
-the Windows font subsets, thinner table borders and R-29; R-30 builds on
-R-29.
+the Windows font subsets, thinner table borders, R-29 and R-33; R-30
+builds on R-29.
 
 ### R-26 — The Other Demos in Plain ASCII — after R-28
 
@@ -1912,7 +1912,7 @@ be generated." Answered as a good fit: headings, lists and tables map onto
 the structure tags. `markdown_demo` builds its document from method calls,
 not from Markdown.
 
-**Groundwork:** [MARKDOWN_EXTENSION.md](MARKDOWN_EXTENSION.md) (2026-10-13) —
+**Groundwork:** [MARKDOWN_EXTENSION.md](MARKDOWN_EXTENSION.md) (2027-01-02) —
 what mORMot2 has (`HtmlEscapeMarkdown`: HTML in one pass, no headings, no
 tables, no element tree), the reference documents (CommonMark 0.31.2, GFM
 tables), the extensions, the variants and the parser choice.
@@ -1926,7 +1926,7 @@ tables), the extensions, the variants and the parser choice.
    step 4), `Link` (R-29), drawn strike-out, a recording method for images,
    a code block
 3. Parser with the CommonMark examples of the chosen sections as tests,
-   then the renderer against the UI-free report engine of Phase 4
+   then the renderer against `mormot.pdf.report`
 4. `markdown_demo` reads real Markdown; golden files, veraPDF `ua1` and PAC
 
 ### Charts — out of scope; an example only on explicit request

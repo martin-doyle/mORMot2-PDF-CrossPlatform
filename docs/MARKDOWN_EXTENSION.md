@@ -7,11 +7,11 @@ individual methods calls. Even simple tables could be generated." Answered
 "a good fit … we'll look into it" ([6420868](https://gist.github.com/synopse/9e31d8808ed2575ad5ad23da6fe41e4f?permalink_comment_id=6420868#gistcomment-6420868)).
 The work is ROADMAP R-33; this file collects what is known before a plan.
 
-**State:** 2026-10-13. mORMot2 read at `681bbe2a1` (the trunk clone of
-`CLAUDE.local.md`); the engine side from the skills and
+**State:** 2027-01-02. mORMot2 read at `db4df62e9` (the `pdf-font-layer`
+branch, trunk merged 2026-12-29); the engine side from the skills and
 `docs/ACCESSIBILITY_REFERENCES.md`, not measured anew. Libraries and
-specifications from their published pages; what was not checked is marked
-**Check**.
+specifications from their published pages as of 2026-10-13, not read again
+since; what was not checked is marked **Check**.
 
 ## Questions
 
@@ -43,8 +43,10 @@ What is still to decide: [Open Decisions](#open-decisions).
 | `HtmlEscapeMarkdown(md, esc)` / `AddHtmlEscapeMarkdown(W, P, esc)` | `mormot.core.fmt` | Markdown → HTML in one pass into a `TTextWriter`; the parser is the private object `TTextWriterEscape` |
 | `HtmlEscapeWiki` / `AddHtmlEscapeWiki` | same | a wiki dialect: `*em*`, `+strong+`, `` `code` `` |
 | `{{{MarkdownToHtml …}}}`, `{{{SimpleToHtml …}}}` | `mormot.core.mustache` | Mustache helpers on top; `SimpleToHtml` = Markdown without HTML pass-through |
+| `VariantToMd` / `JsonToMd` with `ttfMarkdownPipe` | `mormot.core.fmt`, "Relational Markdown and CSV Tables" (since 2026-11-20) | the other direction: data → GFM pipe tables, cells escaped. One table per nested array, each with a `__rowid` column first, so an export of data rather than a table for a report. The default format is fenced CSV, not a pipe table |
+| `YamlToVariant` / `TryYamlToVariant` | `mormot.core.fmt` | reads YAML 1.2 (core-schema subset) into a `TDocVariant`: enough for front matter |
 | Emoji | `mormot.core.fmt` | `:joy:` and `:)` → UTF-8 (U+1F600–U+1F64F), `heEmojiToUtf8` |
-| Tests | `test/test.core.data.pas` (from line 4986) | 38 `CheckEqual` of `HtmlEscapeMarkdown`, 9 of `HtmlEscapeWiki`: emphasis, escapes, paragraphs |
+| Tests | `test/test.core.data.pas` (from line 6019) | 38 `CheckEqual` of `HtmlEscapeMarkdown`, 19 of `HtmlEscapeWiki`: emphasis, escapes, paragraphs |
 
 What it parses (read from `TTextWriterEscape.NewMarkdownLine` and
 `AddHtmlEscapeMarkdown`):
@@ -72,12 +74,16 @@ Markdown from data, so that Markdown is the input of the report and Mustache
 fills it in: ORM or JSON data in, a template with
 `{{#rows}}| {{Name}} | {{Total}} |{{/rows}}` out, then the renderer — the
 report itself a text file instead of code. Read so far only from the
-declarations at `681bbe2a1`; to check:
+declarations; to check:
 
 - **Escaping:** `{{value}}` escapes HTML, `{{{value}}}` nothing;
   `EscapeInvert` swaps the two. There is no Markdown escaping, so a `*`, `|`,
   `#` or `_` in the data turns into markup (a `|` breaks a table row). Is
-  a helper (e.g. `{{MdEscape Name}}`) needed, or a third escaping mode?
+  a helper (e.g. `{{MdEscape Name}}`) needed, or a third escaping mode? The
+  rules exist since 2026-11-20, for the cells of `ttfMarkdownPipe`
+  (punctuation with a backslash, line breaks as `<br>`, `&<>"` as entities),
+  but inside the private `TTableTextWriter.AddText`; `<br>` and the entities
+  then have to be read back by the renderer
 - **Helpers:** the standard list (`DateFmt`, `Upper`, `#if` …) and
   `HelperAdd` for own ones — enough for number and date formats in a
   report, or does the report need its own?
@@ -136,7 +142,7 @@ pass", measured with `spec.json` the way md4c and cmark do.
 | Alerts `> [!NOTE]` | github.com (5 types) | GitHub only, 2023 | `BlockQuote` or `Aside` (PDF 2.0) with a visible label | Cheap once `BlockQuote` exists; label text per language |
 | Heading IDs `{#id}`, auto anchors | pandoc, Extra; github.com auto | common | named destination for internal links | With internal links (R-30 "links to structure elements") |
 | Definition lists | pandoc, Extra | moderate | `L` with `Lbl` = term (Technique L_14) | Later |
-| Front matter (YAML) | pandoc, Jekyll, Hugo | common in docs | `/Title`, `/Lang`, author → document info / XMP | Worth it: PDF/UA needs `/Title` and `/Lang`; mORMot2 writes YAML (`WriteYamlVariant`), reading **Check** |
+| Front matter (YAML) | pandoc, Jekyll, Hugo | common in docs | `/Title`, `/Lang`, author → document info / XMP | Worth it: PDF/UA needs `/Title` and `/Lang`; mORMot2 reads it with `TryYamlToVariant`, the `---` lines cut off first |
 | Math `$…$`, `$$…$$` | github.com (2022), pandoc, md4c flag | science | `Formula` with `/Alt` (PDF/UA-1 7.7) | Out of scope: needs a TeX layout engine. At most the source as code with `/Alt` |
 | Mermaid, GeoJSON, STL | github.com fenced blocks | GitHub | `Figure` | Out of scope, as charts (`CLAUDE.md` "Charts"): Mermaid is a JavaScript renderer. Fall back to a code block, or let the caller hand in a pre-rendered image per block |
 | Emoji `:joy:` | github.com | common | text | mORMot2 has it (`heEmojiToUtf8`); needs a colour or symbol face in the PDF — **Check** |
@@ -150,7 +156,7 @@ the other two.
 
 | | What the caller writes | Fits | Cost |
 |---|---|---|---|
-| **(A) Whole document** | `Report.AppendMarkdown(Text)` (or `MarkdownToReport(Report, Text, Options)`): blocks and inlines → recorded commands, page breaks by the engine | Arnaud's "better than individual methods calls"; documents from templates, generated texts, `README`-like content; servers without UI (the new UI-free `mormot.ui.report`) | Block parser, all mappings above; images need a resolver |
+| **(A) Whole document** | `Report.AppendMarkdown(Text)` (or `MarkdownToReport(Report, Text, Options)`): blocks and inlines → recorded commands, page breaks by the engine | Arnaud's "better than individual methods calls"; documents from templates, generated texts, `README`-like content; servers without UI (`mormot.pdf.report`, which needs no forms or printer) | Block parser, all mappings above; images need a resolver |
 | **(B) Inline subset in code** | `Report.DrawParagraphMd('Total **excl.** VAT, see `note`')` — only spans inside one existing call; blocks, tables and images still by method | Mixed reports: the invoice keeps its `TTableLayout`, a remark field from the database carries `**bold**` | Inline parser only; small, but a second entry per text method |
 | **(C) Parser with events** | an interface (e.g. `IMarkdownSink`: `BlockStart(kind, info)`, `BlockEnd`, `SpanStart`, `SpanEnd`, `Text`) that `TGDIPages` implements; the caller may wrap it to override one element | One parser for every target: the report, layer 1, and HTML — `HtmlEscapeMarkdown` could become one more sink, which may interest Arnaud for `mormot.core.fmt` | The design work; md4c has exactly this shape |
 
@@ -180,8 +186,8 @@ MarkdownProcessor by their HTML-only output and an open licence question
 - **Variant:** (A) only, (A)+(B), and whether (C) is public API or internal
 - **Parser:** own (1) or md4c (2) — ask Arnaud, it is a trunk decision
 - **Unit:** the parser in `mormot.core.*` (shared with HTML) or beside the
-  report (`mormot.ui.report.markdown`?); the renderer against the UI-free
-  report engine of Phase 4, so not before its interface is settled
+  report (`mormot.pdf.report.markdown`?); the renderer against `mormot.pdf.report`,
+  in place since R-28 Phase 4, but not before the feature freeze ends
 - **Dialect name:** CommonMark subset plus GFM tables — state it with the
   RFC 7764 identifiers (`CommonMark`, `GFM`) in the documentation
 - **Images:** how `![alt](src)` finds its bytes — callback, file path

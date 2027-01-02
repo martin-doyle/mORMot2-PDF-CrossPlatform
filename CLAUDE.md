@@ -108,6 +108,7 @@ docs/
   MIGRATION.md        For users of the trunk's mormot.ui.pdf/mormot.ui.report: units, calls, what changed
   CI.md               GitHub Actions for FPC/Lazarus: rule, install options, this project's jobs (R-24)
   ACCESSIBILITY_REFERENCES.md  published accessible-PDF references the engine meets, shows or misses (R-30)
+  MARKDOWN_EXTENSION.md  Markdown as input of the report engine: groundwork and open decisions (R-33)
 CHANGELOG.md          Released versions; a release's entry is written from ROADMAP "To Announce", the one list of user-visible changes
 .claude/skills/      the skill files: see "Skills — Mandatory First Step"
 ```
