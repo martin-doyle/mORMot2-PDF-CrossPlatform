@@ -4,8 +4,9 @@
 // - record it with "test_runner --golden-record" on the commit to compare
 // against; without a baseline the cases are skipped
 // - compared in the form pdf_inspect.NormalizePdf() gives: decoded, with what
-// changes between runs blanked - the /ID, subset tags, dates, and the stream
-// lengths and offsets that move with them - after checking that they are right
+// changes between runs blanked - the /ID, dates, and the stream lengths and
+// offsets that move with them - and subset tags numbered by their order,
+// after checking that they are right
 // - two assertions per case, recorded, skipped or compared: the count does not
 // depend on a baseline
 unit test_pdf_golden;
@@ -25,9 +26,12 @@ uses
   {$endif PDF_HASVCLCANVAS}
   mormot.core.base,
   mormot.core.os,
+  mormot.core.search,   // FindFiles
   mormot.core.test,
   mormot.core.text,     // FormatUtf8, FormatString
   mormot.core.unicode,  // StringToUtf8
+  mormot.lib.core,      // FontShaper, FontSubsetter
+  mormot.lib.z,         // CompressZipString
   mormot.pdf,
   pdf_inspect,          // NormalizePdf, ComparePdfText
   test_pdf_crossplatform, // EnsureTestFonts, TEST_CJK, TEST_ARABIC
@@ -36,6 +40,9 @@ uses
 var
   /// set by the runner from --golden-record: write the baseline, compare nothing
   GoldenRecord: boolean;
+  /// set by the runner from --require-golden: a case without its baseline
+  // fails instead of being skipped
+  RequireGolden: boolean;
 
 const
   /// creation and modification date of every golden document
@@ -87,6 +94,41 @@ function GoldenFolder: TFileName;
 
 implementation
 
+var
+  // a missing folder is reported once, not for every case
+  GoldenFolderReported: boolean;
+  // the libraries of the baseline against this run's, read once:
+  // GoldenLibraries says why no case is compared, '' when they match
+  GoldenLibrariesRead: boolean;
+  GoldenLibraries: RawUtf8;
+
+const
+  // beside the baseline: whether it was recorded with shaping and subsetting
+  GOLDEN_LIBRARIES = 'libraries.txt';
+
+// the shaper and subsetter of this platform - without HarfBuzz on Linux and
+// macOS the embedded faces are whole and the Arabic unshaped
+function LibraryState: RawUtf8;
+const
+  YESNO: array[boolean] of RawUtf8 = ('no', 'yes');
+begin
+  result := FormatUtf8('shaper=% subsetter=%',
+    [YESNO[FontShaper <> nil], YESNO[FontSubsetter <> nil]]);
+end;
+
+// the libraries noted beside the baseline, '' where none is noted yet -
+// false for a note that exists but cannot be read
+function RecordedLibraries(out State: RawUtf8): boolean;
+begin
+  State := '';
+  result := true;
+  if FileExists(GoldenFolder + GOLDEN_LIBRARIES) then
+  begin
+    State := StringFromFile(GoldenFolder + GOLDEN_LIBRARIES);
+    result := State <> '';
+  end;
+end;
+
 function GoldenFolder: TFileName;
 var
   key: RawUtf8;
@@ -104,7 +146,7 @@ procedure TPdfGoldenTestCase.CheckGolden(const Name: RawUtf8;
   const Pdf: RawByteString);
 var
   fn: TFileName;
-  expected, actual, err, diff: RawUtf8;
+  expected, actual, err, diff, recorded: RawUtf8;
   oe, oa: TPdfObjectSpans;
 begin
   fn := GoldenFolder + Utf8ToString(Name) + '.pdf';
@@ -118,11 +160,78 @@ begin
   if GoldenRecord then
   begin
     EnsureDirectoryExists(GoldenFolder);
+    // one state for the whole folder: a recording of other libraries, whole
+    // or of some cases, would leave the rest unexplained
+    err := '';
+    if not RecordedLibraries(recorded) then
+      err := FormatUtf8('% cannot be read', [GOLDEN_LIBRARIES])
+    else if recorded = '' then
+    begin
+      if FindFiles(GoldenFolder, '*.pdf') <> nil then
+        // an older baseline: the libraries of its files are unknown
+        err := FormatUtf8('the baseline notes no libraries (%)',
+          [GOLDEN_LIBRARIES])
+      else if not FileFromString(LibraryState,
+                GoldenFolder + GOLDEN_LIBRARIES) then
+        err := FormatUtf8('% not written', [GOLDEN_LIBRARIES])
+      else
+        recorded := LibraryState;
+    end;
+    if (err = '') and
+       (recorded <> LibraryState) then
+      err := FormatUtf8('the baseline was recorded with %, this run has %',
+        [recorded, LibraryState]);
+    if err <> '' then
+    begin
+      Check(false, FormatString('% not recorded: % - delete the folder to ' +
+        'record anew', [Name, err]));
+      exit;
+    end;
     Check(FileFromString(Pdf, fn), 'golden file written');
     AddConsole('recorded %', [fn]);
+    exit;
+  end;
+  if DirectoryExists(GoldenFolder) then
+  begin
+    // a baseline of other libraries differs in every case: one cause named
+    if not GoldenLibrariesRead then
+    begin
+      GoldenLibrariesRead := true;
+      if not RecordedLibraries(recorded) then
+        GoldenLibraries := FormatUtf8('% cannot be read', [GOLDEN_LIBRARIES])
+      else if recorded = '' then
+        AddConsole('golden: % missing, the libraries of the baseline unknown',
+          [GOLDEN_LIBRARIES])
+      else if recorded <> LibraryState then
+        GoldenLibraries := FormatUtf8(
+          'the baseline was recorded with %, this run has %',
+          [recorded, LibraryState]);
+      if GoldenLibraries <> '' then
+        AddConsole('golden: %', [GoldenLibraries]);
+    end;
+    if GoldenLibraries <> '' then
+    begin
+      Check(false, FormatString('% not compared: %', [Name, GoldenLibraries]));
+      exit;
+    end;
+  end;
+  if not FileExists(fn) then
+  begin
+    // reported, or a new compiler's empty folder passes as compared
+    if RequireGolden then
+      Check(false, FormatString('% has no golden baseline (--require-golden)',
+        [Name]))
+    else
+      Check(true, 'SKIP: no golden baseline - run test_runner --golden-record');
+    if not DirectoryExists(GoldenFolder) then
+    begin
+      if not GoldenFolderReported then
+        AddConsole('golden: no baseline folder %', [GoldenFolder]);
+      GoldenFolderReported := true;
+    end
+    else if not RequireGolden then
+      AddConsole('golden skipped: no baseline %', [fn]);
   end
-  else if not FileExists(fn) then
-    Check(true, 'SKIP: no golden baseline - run test_runner --golden-record')
   else
   begin
     expected := NormalizePdf(StringFromFile(fn), err, oe);
@@ -315,8 +424,10 @@ end;
 
 procedure TPdfGoldenTests.CompareSyntheticObjects;
 var
-  a, b, err, diff: RawUtf8;
+  a, b, err, diff, t, u: RawUtf8;
+  z: RawByteString;
   oa, ob: TPdfObjectSpans;
+  i, n, k: integer;
 
   function Compare(const PdfA, PdfB: RawUtf8): boolean;
   begin
@@ -372,6 +483,35 @@ begin
   Check(not Compare(MiniPdf([1, 1], ['(x)', '(y)']),
                     MiniPdf([1, 1], ['(x)', '(z)'])), 'redefined');
   Check(diff <> '', 'the second definition named');
+  // a trailer difference is reported at its byte and line in the
+  // normalized text, not in the text left after removing the objects
+  t := MiniPdf([1, 2], ['(x)', '(y)']);
+  u := StringReplaceAll(t, '/Size 3>>', '/Size 3/Info 1 0 R>>');
+  Check(not Compare(t, u), 'trailer');
+  i := PosEx('/Size 3>>', a) + 7;
+  Check(PosEx('outside the objects, byte ' + Int32ToUtf8(i) + #10, diff) > 0,
+    'the byte of the normalized file');
+  n := 1;
+  for k := 1 to i - 1 do
+    if a[k] = #10 then
+      inc(n);
+  Check(PosEx('a, line ' + Int32ToUtf8(n) + ': <</Size 3>>', diff) > 0,
+    'the line of the normalized file');
+  // subset tags by their order: other bytes of a subset give another tag,
+  // which is blanked; one tag on two subsets, or two on one, is not
+  Check(Compare(MiniPdf([1, 2], ['/ABCDEF+Sans', '/GHIJKL+Serif']),
+                MiniPdf([1, 2], ['/QWERTY+Sans', '/ZXCVBN+Serif'])),
+    'other tags in the same pattern');
+  Check(not Compare(MiniPdf([1, 2], ['/ABCDEF+Sans', '/GHIJKL+Serif']),
+                    MiniPdf([1, 2], ['/ABCDEF+Sans', '/ABCDEF+Serif'])),
+    'one tag on two subsets');
+  Check(not Compare(MiniPdf([1, 2], ['/ABCDEF+Sans', '/ABCDEF+Sans']),
+                    MiniPdf([1, 2], ['/ABCDEF+Sans', '/GHIJKL+Sans'])),
+    'two tags on one subset');
+  Check(not Compare(
+    MiniPdf([1, 2], ['/ABCDEF+Sans', ObjStm(['/ABCDEF+Sans ', '(b) '], '')]),
+    MiniPdf([1, 2], ['/ABCDEF+Sans', ObjStm(['/GHIJKL+Sans ', '(b) '], '')])),
+    'one numbering with the objects of an object stream');
   // JPEG data is kept as it is - in an image, nowhere else
   NormalizePdf(MiniPdf([1], ['<</Subtype/Image/Filter/DCTDecode/Length 3>>' +
     #10'stream'#10'abc'#10'endstream']), err);
@@ -382,6 +522,80 @@ begin
   NormalizePdf(MiniPdf([1], ['<</Type/XRef/Subtype/Image/Filter/DCTDecode' +
     '/Length 3>>'#10'stream'#10'abc'#10'endstream']), err);
   Check(err <> '', 'no JPEG xref stream that claims to be an image');
+  // what is no complete PDF is refused: two broken files of a check session
+  // must not compare equal
+  NormalizePdf('', err);
+  Check(err <> '', 'empty input');
+  NormalizePdf('hello', err);
+  Check(err <> '', 'no PDF');
+  t := MiniPdf([1], ['(x)']);
+  NormalizePdf(copy(t, 1, PosEx('xref', t) - 1), err);
+  Check(err <> '', 'cut after the last object');
+  NormalizePdf(copy(t, 1, length(t) - 6), err);
+  Check(err <> '', 'cut before the end-of-file marker');
+  NormalizePdf(StringReplaceAll(t, '%PDF-', '%XYZ-'), err);
+  Check(err <> '', 'no header');
+  NormalizePdf(StringReplaceAll(t, 'startxref', 'startxrex'), err);
+  Check(err <> '', 'no startxref');
+  NormalizePdf(StringReplaceAll(t, '%%EOF', '% x %%EOF'), err);
+  Check(err <> '', 'the marker inside a comment');
+  b := '%PDF-1.4'#10'endobj'#10; // valid but for the endobj
+  NormalizePdf(b + 'xref'#10'0 1'#10'0000000000 65535 f '#10'trailer'#10 +
+    '<</Size 1>>'#10'startxref'#10 + Int32ToUtf8(length(b)) + #10'%%EOF'#10, err);
+  Check(err <> '', 'endobj without an object');
+  b := '%PDF-1.4'#10; // valid but for the missing object
+  NormalizePdf(b + 'xref'#10'0 1'#10'0000000000 65535 f '#10'trailer'#10 +
+    '<</Size 1>>'#10'startxref'#10 + Int32ToUtf8(length(b)) + #10'%%EOF'#10, err);
+  Check(err <> '', 'no object');
+  NormalizePdf(t + '2 0 obj'#10'(y)'#10'%%EOF'#10, err);
+  Check(err <> '', 'an object open at the end');
+  // an update whose startxref points to the xref of the revision before
+  u := Int32ToUtf8(length(t)); // the offset of object 2
+  while length(u) < 10 do
+    u := '0' + u;
+  b := t + '2 0 obj'#10'(y)'#10'endobj'#10'xref'#10'2 1'#10 + u + ' 00000 n '#10 +
+    'trailer'#10'<</Size 3>>'#10'startxref'#10;
+  NormalizePdf(b + Int32ToUtf8(PosEx('xref', b, length(t)) - 1) + #10'%%EOF'#10, err);
+  CheckEqual(err, '', 'an update that points to its own xref');
+  NormalizePdf(b + Int32ToUtf8(PosEx('xref', t) - 1) + #10'%%EOF'#10, err);
+  Check(err <> '', 'startxref of the revision before');
+  NormalizePdf(b + Int32ToUtf8(PosEx('xref', b, length(t)) - 1) + #10'%%EOF'#10 +
+    'startxref'#10 + Int32ToUtf8(PosEx('xref', t) - 1) + #10'%%EOF'#10, err);
+  Check(err <> '', 'a last startxref of the revision before');
+  NormalizePdf(t + '2 0 obj'#10'(y)'#10'endobj'#10'startxref'#10 +
+    Int32ToUtf8(PosEx('xref', t) - 1) + #10'%%EOF'#10, err);
+  Check(err <> '', 'an update without its own xref');
+  b := MiniPdf([1, 2], ['(x)', '(y)']);
+  NormalizePdf(StringReplaceAll(b, ')'#10'endobj'#10'xref', ')'#10'      '#10'xref'), err);
+  Check(err <> '', 'the last object not closed');
+  NormalizePdf(t + 'xref'#10'1 1'#10'0000000000 00001 f '#10'trailer'#10 +
+    '<</Size 2>>'#10'%%EOF'#10, err);
+  Check(err <> '', 'an xref of an update without its startxref');
+  NormalizePdf(StringReplaceAll(t, '>>'#10'startxref', #10'startxref'), err);
+  Check(err <> '', 'the trailer not closed');
+  NormalizePdf(StringReplaceAll(t, #10'%%EOF', '.5'#10'%%EOF'), err);
+  Check(err <> '', 'no integer after startxref');
+  NormalizePdf(t + '2 0 obj'#10'(y)'#10'endobj'#10'%%EOF'#10, err);
+  Check(err <> '', 'an update without its startxref');
+  // xref entries of 20 bytes (ISO 32000-1 7.5.4): the offsets stay the same
+  NormalizePdf(StringReplaceAll(StringReplaceAll(t, ' n '#10, ' n'#13#10),
+    ' f '#10, ' f'#13#10), err);
+  CheckEqual(err, '', 'xref entries ending in CR LF');
+  NormalizePdf(StringReplaceAll(t, ' n '#10, ' n'#10), err);
+  Check(err <> '', 'an xref entry of 19 bytes');
+  NormalizePdf(StringReplaceAll(t, ' f '#10, ' f'), err);
+  Check(err <> '', 'an xref entry without its end of line');
+  NormalizePdf(StringReplaceAll(t, ' n '#10, ' n '#13#10), err);
+  Check(err <> '', 'an xref entry of 21 bytes');
+  NormalizePdf(t, err);
+  CheckEqual(err, '', 'the whole file');
+  // InflatePdf: 'stream' in a string is no keyword
+  z := CompressZipString('(Hello) Tj', Z_USUAL_COMPRESSION, {zlib=}true);
+  u := '<</Filter/FlateDecode>>stream'#10;
+  Append(u, PAnsiChar(pointer(z)), length(z)); // bytes: see CLAUDE.md, FPC Win32
+  Append(u, #10'endstream');
+  t := MiniPdf([1, 2], ['(Upstream report)', u]);
+  Check(PosEx('(Hello) Tj', InflatePdf(t)) > 0, 'stream in a string');
   // empty on either side
   Check(not ComparePdfText('', 'x', nil, nil, diff), 'empty a');
   Check(not ComparePdfText('x', '', nil, nil, diff), 'empty b');
@@ -654,9 +868,62 @@ begin
   GoldenSystem(SYSTEM_ARABIC_FONT, 'arabic_system', true);
 end;
 
+// the hex strings of Tj that draw glyph 0, .notdef, in two-byte codes
+function NotdefRuns(const Pdf: RawByteString): integer;
+var
+  p, b, e, i: PtrInt;
+  found: boolean;
+begin
+  result := 0;
+  p := 0;
+  repeat
+    // a run is one hex string before Tj, or the hex strings of a TJ array
+    // (a shaped run with offsets)
+    e := PosEx('> Tj', Pdf, p + 1);
+    i := PosEx('] TJ', Pdf, p + 1);
+    if (i > 0) and
+       ((e = 0) or (i < e)) then
+    begin
+      p := i;
+      b := p;
+      while (b > 1) and (Pdf[b] <> '[') do
+        dec(b);
+    end
+    else if e > 0 then
+    begin
+      p := e;
+      b := p;
+      while (b > 1) and (Pdf[b] <> '<') do
+        dec(b);
+    end
+    else
+      exit;
+    found := false;
+    i := b;
+    while (i < p) and not found do
+    begin
+      if Pdf[i] = '<' then
+      begin
+        inc(i);
+        while (i + 3 < p) and (Pdf[i] <> '>') do
+        begin
+          if copy(Pdf, i, 4) = '0000' then
+            found := true;
+          inc(i, 4);
+        end;
+      end
+      else
+        inc(i);
+    end;
+    if found then
+      inc(result);
+  until false;
+end;
+
 procedure TPdfGoldenTests.MixedFallback;
 var
   doc: TPdfDocument;
+  pdf: RawByteString;
 begin
   // Arabic and Latin in the Arabic test font: the Latin shaped again in the
   // fallback face, Test Sans - a left-to-right line, then a right-to-left one
@@ -674,7 +941,14 @@ begin
     DrawUtf8Text(doc, 56, 760, ARABIC_TEXT + ' Ab');
     doc.Canvas.RightToLeftText := true;
     DrawUtf8Text(doc, 56, 700, ARABIC_TEXT + ' Ab');
-    CheckGolden('mixed_fallback', SaveDoc(doc));
+    pdf := SaveDoc(doc);
+    // a baseline cannot vouch for itself: the line after the fallback run
+    // once drew the Arabic as .notdef in the fallback face
+    CheckEqual(NotdefRuns(pdf), 0, 'no .notdef drawn');
+    // the check itself sees glyph 0 in both kinds of run
+    CheckEqual(NotdefRuns('<00410000> Tj [<0041> -5 <0000>] TJ'), 2,
+      'NotdefRuns reads Tj and TJ');
+    CheckGolden('mixed_fallback', pdf);
   finally
     doc.Free;
   end;

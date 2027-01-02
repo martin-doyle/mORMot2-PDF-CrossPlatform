@@ -254,8 +254,14 @@ begin
     Doc.EndStructContent; // TBody
     Doc.EndStructContent; // Table
 
-    Doc.SaveToFile(PdfFileName);
-    writeln('PDF saved to ', PdfFileName);
+    // false when the file cannot be written, e.g. while a viewer holds it
+    if Doc.SaveToFile(PdfFileName) then
+      writeln('PDF saved to ', PdfFileName)
+    else
+    begin
+      writeln('Cannot write ', PdfFileName, ' - is it open in a viewer?');
+      ExitCode := 1;
+    end;
   finally
     Doc.Free;
   end;

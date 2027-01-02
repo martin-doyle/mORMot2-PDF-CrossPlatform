@@ -16,9 +16,13 @@ function InflatePdf(const s: RawUtf8): RawUtf8;
 
 /// the form in which two PDFs are compared
 // - parsed token by token: streams decoded (FlateDecode inflated, XRef streams
-// as one text line per object, JPEG kept as it is), the /ID, '/ABCDEF+' subset tags, the
+// as one text line per object, JPEG kept as it is), the /ID, the
 // /CreationDate and /ModDate values, XMP dates, stream lengths, file offsets
 // and the offsets of object streams replaced by placeholders
+// - each '/ABCDEF+' subset tag becomes AAAAAA, AAAAAB... in the order the
+// tags first appear: a tag is computed from the subset's bytes, which then
+// show only in the font stream, while two subsets with one tag, or one
+// subset named with two, still compare different
 // - the structure is checked before anything is blanked: each /Length has to
 // end at endstream, each offset has to point to its object; Error tells the
 // first violation
@@ -42,8 +46,9 @@ function NormalizePdf(const Pdf: RawByteString; out Error: RawUtf8;
 
 /// compare two normalized files: true when equal, otherwise Diff names each
 // differing, added or removed object (up to ten), paired by number, with the
-// byte of its first difference and the line of each side, and the text
-// outside the objects - so that one expected difference hides no other
+// byte of its first difference in a and the line of each side, and the
+// text outside the objects the same way - counted in a and b as they are -
+// so that one expected difference hides no other
 function ComparePdfText(const a, b: RawUtf8; const ObjA, ObjB: TPdfObjectSpans;
   out Diff: RawUtf8): boolean;
 
@@ -65,6 +70,27 @@ uses
   mormot.core.unicode, // TrimU
   mormot.lib.z;
 
+// the keyword, not the word in a string or a name: after the dictionary,
+// before CR LF or LF (ISO 32000-1 7.3.8.1) - returns where the data starts
+// - a heuristic for the engine's output, which writes no comment before the
+// keyword and no '>>stream' and line feed inside a string
+function StreamData(const s: RawUtf8; q: integer): integer;
+var
+  k: integer;
+begin
+  result := 0;
+  k := q + 6;
+  if (k <= length(s)) and (s[k] = #13) then
+    inc(k);
+  if (k > length(s)) or (s[k] <> #10) then
+    exit;
+  q := q - 1;
+  while (q > 0) and (s[q] in [#0, #9, #10, #12, #13, ' ']) do
+    dec(q);
+  if (q > 1) and (s[q] = '>') and (s[q - 1] = '>') then
+    result := k + 1;
+end;
+
 function InflatePdf(const s: RawUtf8): RawUtf8;
 var
   p, q, body, e: integer;
@@ -75,16 +101,12 @@ begin
   q := PosEx('stream', s, 1);
   while q > 0 do
   begin
-    if (q > 3) and (copy(s, q - 3, 3) = 'end') then
+    body := StreamData(s, q);
+    if body = 0 then
     begin
       q := PosEx('stream', s, q + 6);
       continue;
     end;
-    body := q + 6;
-    if (body <= length(s)) and (s[body] = #13) then
-      inc(body);
-    if (body <= length(s)) and (s[body] = #10) then
-      inc(body);
     e := PosEx('endstream', s, body);
     if e = 0 then
       break;
@@ -257,8 +279,10 @@ begin
     result := -1;
 end;
 
-// the text outside the objects: header, xref, trailer
-function OutsideSpans(const s: RawUtf8; const Spans: TPdfObjectSpans): RawUtf8;
+// the text outside the objects: header, xref, trailer; Map gives the
+// position in s of each of its bytes, for a report in the normalized file
+function OutsideSpans(const s: RawUtf8; const Spans: TPdfObjectSpans;
+  out Map: TIntegerDynArray): RawUtf8;
 var
   k, i, n: integer;
   inside: TBooleanDynArray;
@@ -268,14 +292,18 @@ begin
     for i := Spans[k].Start to Spans[k].Stop - 1 do
       inside[i] := true;
   SetLength(result, length(s));
+  SetLength(Map, length(s) + 2);
   n := 0;
   for i := 1 to length(s) do
     if not inside[i] then
     begin
       inc(n);
       result[n] := s[i];
+      Map[n] := i;
     end;
   SetLength(result, n);
+  Map[n + 1] := length(s) + 1; // the end: where a shorter side stops
+  SetLength(Map, n + 2);
 end;
 
 function ComparePdfText(const a, b: RawUtf8; const ObjA, ObjB: TPdfObjectSpans;
@@ -285,6 +313,7 @@ const
 var
   k, m, count: integer;
   oa, ob: RawUtf8;
+  MapA, MapB: TIntegerDynArray;
 
   procedure Report(const Text: RawUtf8);
   begin
@@ -336,11 +365,18 @@ begin
       Report(DiffAt(a, b, ObjA[k].Start, ObjA[k].Stop, ObjB[m].Start,
         ObjB[m].Stop, Name(ObjA[k])));
   end;
-  oa := OutsideSpans(a, ObjA);
-  ob := OutsideSpans(b, ObjB);
+  oa := OutsideSpans(a, ObjA, MapA);
+  ob := OutsideSpans(b, ObjB, MapB);
   if oa <> ob then
-    Report(DiffAt(oa, ob, 1, length(oa) + 1, 1, length(ob) + 1,
+  begin
+    m := 1;
+    while (m <= length(oa)) and
+          (m <= length(ob)) and
+          (oa[m] = ob[m]) do
+      inc(m);
+    Report(DiffAt(a, b, MapA[m], MapA[m], MapB[m], MapB[m],
       'outside the objects'));
+  end;
   // the same objects and the same text around them, in another order
   if count = 0 then
     Report(DiffAt(a, b, 1, length(a) + 1, 1, length(b) + 1,
@@ -362,9 +398,16 @@ type
     fError: RawUtf8;
     // file offsets of the xref tables and XRef stream objects parsed so far
     fXRefOffsets: TInt64DynArray;
+    // the offset of the xref table or XRef stream read after the last object,
+    // -1 if none: what the startxref of the last revision has to point to
+    fLastXRef: Int64;
+    // the last startxref points to fLastXRef
+    fStartXRef: boolean;
     // where the objects are in fOut (Start/Stop 1-based), and those of the
     // object stream Stream() last normalized, relative to its result
     fSpans, fStreamSpans: TPdfObjectSpans;
+    // the subset tags met so far, in the order of their first appearance
+    fTags: TRawUtf8DynArray;
     procedure AddSpan(var Spans: TPdfObjectSpans; Num, Gen: integer;
       Start, Stop: Int64);
     procedure Fail(const Fmt: RawUtf8; const Args: array of const);
@@ -809,12 +852,19 @@ begin
     end;
     Emit(FormatUtf8(#10'% %'#10, [first, count]));
     k := 0;
+    SkipWhite(s, i);
     while k < count do
     begin
-      SkipWhite(s, i);
-      if not (IsDigits(s, i, 10) and IsDigits(s, i + 11, 5) and
+      // 20 bytes each (ISO 32000-1 7.5.4), the end of line not normalized away
+      if not ((i + 19 <= length(s)) and
+              IsDigits(s, i, 10) and IsDigits(s, i + 11, 5) and
               (s[i + 10] = ' ') and (s[i + 16] = ' ') and
-              (s[i + 17] in ['n', 'f'])) then
+              (s[i + 17] in ['n', 'f']) and
+              (((s[i + 18] = ' ') and (s[i + 19] in [#13, #10])) or
+               ((s[i + 18] = #13) and (s[i + 19] = #10))) and
+              // SP CR LF is 21 bytes: CR LF is one end of line (7.2.2)
+              not ((s[i + 19] = #13) and (i + 20 <= length(s)) and
+                   (s[i + 20] = #10))) then
       begin
         Fail('xref table: bad entry for object %', [first + k]);
         exit;
@@ -830,7 +880,7 @@ begin
         Emit(s, i, i + 10);
       Emit(s, i + 10, i + 18);
       Emit(#10);
-      inc(i, 18);
+      inc(i, 20);
       inc(k);
     end;
   until false;
@@ -890,6 +940,7 @@ begin
     sub := TPdfNormalizer.Create;
     try
       sub.fPdf := fPdf;
+      sub.fTags := fTags; // one numbering of the subset tags per file
       sub.fOut := TRawByteStringStream.Create;
       try
         n := ReadIntValue(DictValue(Dict, '/N'));
@@ -952,6 +1003,7 @@ begin
         end;
         result := sub.fOut.DataString;
         err := sub.fError;
+        fTags := sub.fTags;
       finally
         sub.fOut.Free;
       end;
@@ -971,10 +1023,11 @@ var
   len, num1, num2, objNum, objGen, off, objOut, num1Pos, num2Pos, objPos: Int64;
   num1Out, num2Out, spanStart, dataOut: Int64;
   inStm: boolean;
-  k: integer;
+  k, t: integer;
   found: boolean;
   tok, lastKey, dict, data, head, typ: RawByteString;
   inId: boolean;
+  depth: integer; // of << and [: the keywords below stand outside them
 begin
   i := 1;
   lastKey := '';
@@ -992,6 +1045,7 @@ begin
   num2Out := 0;
   spanStart := 0;
   inStm := false;
+  depth := 0;
   while (i <= length(s)) and (fError = '') do
     case s[i] of
       '%':
@@ -1025,6 +1079,7 @@ begin
         begin
           Emit('<<');
           inc(i, 2);
+          inc(depth);
         end
         else
         begin // a hex string
@@ -1047,12 +1102,28 @@ begin
           inId := lastKey = '/ID';
           Emit('[');
           inc(i);
+          inc(depth);
         end;
       ']':
         begin
           inId := false;
           Emit(']');
           inc(i);
+          dec(depth);
+        end;
+      '>':
+        begin
+          if (i < length(s)) and (s[i + 1] = '>') then
+          begin
+            Emit('>>');
+            inc(i, 2);
+            dec(depth);
+          end
+          else
+          begin
+            Emit('>');
+            inc(i);
+          end;
         end;
       '/':
         begin // a name
@@ -1061,14 +1132,21 @@ begin
                 not (s[j] in PDF_WHITE + PDF_DELIM) do
             inc(j);
           tok := copy(s, i, j - i);
-          // '/ABCDEF+Name': the subset tag, six random capitals
+          // '/ABCDEF+Name': the subset tag, six capitals
           if (length(tok) > 8) and (tok[8] = '+') then
           begin
             b := 2;
             while (b <= 7) and (tok[b] in ['A'..'Z']) do
               inc(b);
             if b = 8 then
-              FillCharFast(tok[2], 6, ord('A'));
+            begin
+              t := FindRawUtf8(fTags, copy(tok, 2, 6));
+              if t < 0 then
+                t := AddRawUtf8(fTags, copy(tok, 2, 6));
+              FillCharFast(tok[2], 4, ord('A'));
+              tok[6] := AnsiChar(ord('A') + (t div 26) mod 26);
+              tok[7] := AnsiChar(ord('A') + t mod 26);
+            end;
           end;
           Emit(tok);
           lastKey := tok;
@@ -1107,8 +1185,23 @@ begin
           lastKey := '';
           if not TopLevel then
             Emit(tok)
+          else if (depth <> 0) and ((tok = 'obj') or (tok = 'endobj') or
+                  (tok = 'xref') or (tok = 'startxref')) then
+          begin
+            Fail('% inside a dictionary or an array not closed', [tok]);
+            exit;
+          end
           else if tok = 'obj' then
           begin
+            if objNum >= 0 then
+            begin
+              Fail('object % % not closed before object % %',
+                [objNum, objGen, num1, num2]);
+              exit;
+            end;
+            // an update needs its own xref and startxref
+            fLastXRef := -1;
+            fStartXRef := false;
             objNum := num1;
             objGen := num2;
             objPos := num1Pos;
@@ -1120,10 +1213,16 @@ begin
           end
           else if tok = 'endobj' then
           begin
+            if objNum < 0 then
+            begin
+              Fail('endobj without obj', []);
+              exit;
+            end;
             Emit(tok);
             // an object stream gave its objects already
             if not inStm then
               AddSpan(fSpans, objNum, objGen, spanStart + 1, fOut.Position + 1);
+            objNum := -1;
           end
           else if tok = 'stream' then
           begin
@@ -1169,7 +1268,10 @@ begin
             data := Stream(dict, copy(s, i, len), objNum);
             typ := DictValue(dict, '/Type');
             if typ = '/XRef' then
+            begin
               AddInt64(fXRefOffsets, objPos);
+              fLastXRef := objPos;
+            end;
             if (typ = '/XRef') or
                (typ = '/ObjStm') then
             begin
@@ -1213,7 +1315,14 @@ begin
           end
           else if tok = 'xref' then
           begin
+            if objNum >= 0 then
+            begin
+              Fail('xref inside object % %', [objNum, objGen]);
+              exit;
+            end;
+            fStartXRef := false; // an update needs its own startxref
             AddInt64(fXRefOffsets, i - 5); // 0-based offset of the keyword
+            fLastXRef := i - 5;
             Emit(tok);
             XRefTable(s, i);
           end
@@ -1221,12 +1330,18 @@ begin
           begin
             SkipWhite(s, i);
             off := ReadInt(s, i);
+            if (i <= length(s)) and not (s[i] in PDF_WHITE + PDF_DELIM) then
+              Fail('startxref: no integer offset', []);
             found := false;
             for k := 0 to high(fXRefOffsets) do
               if fXRefOffsets[k] = off then
                 found := true;
             if not found then
               Fail('startxref % points to neither xref nor an XRef stream', [off]);
+            if objNum >= 0 then
+              Fail('startxref inside object % %', [objNum, objGen]);
+            // the last revision points to its own xref
+            fStartXRef := (fLastXRef >= 0) and (off = fLastXRef);
             Emit(tok);
             Emit(#10'0');
           end
@@ -1241,14 +1356,40 @@ begin
     end;
 end;
 
+// the file ends with the end-of-file marker on a line of its own, white
+// space after it allowed
+function EndsWithEof(const s: RawByteString): boolean;
+var
+  e: PtrInt;
+begin
+  e := length(s);
+  while (e > 0) and (s[e] in PDF_WHITE) do
+    dec(e);
+  result := (e >= 5) and (copy(s, e - 4, 5) = '%%EOF') and
+    ((e = 5) or (s[e - 5] in [#10, #13]));
+end;
+
 function TPdfNormalizer.Normalize(const Pdf: RawByteString;
   out Error: RawUtf8): RawByteString;
 begin
   fPdf := Pdf;
   fError := '';
+  fLastXRef := -1;
+  fStartXRef := false;
+  fTags := nil;
   fOut := TRawByteStringStream.Create;
   try
     Syntax(Pdf, {TopLevel=}true);
+    // what is no complete PDF must not normalize: two broken files - empty,
+    // cut, or no PDF at all - would compare equal
+    if copy(Pdf, 1, 5) <> '%PDF-' then
+      Fail('no PDF header', [])
+    else if fSpans = nil then
+      Fail('no object', [])
+    else if not fStartXRef then
+      Fail('no startxref that points to the xref of the last revision', [])
+    else if not EndsWithEof(Pdf) then
+      Fail('no end-of-file marker at the end', []);
     result := fOut.DataString;
   finally
     FreeAndNil(fOut);

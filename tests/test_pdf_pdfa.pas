@@ -15,6 +15,7 @@ uses
   mormot.core.test,
   mormot.core.unicode,  // StringToUtf8
   mormot.pdf,
+  test_pdf_crossplatform, // SystemFaceExtra
   test_pdf_subset;      // DrawUtf8Text
 
 type
@@ -31,9 +32,26 @@ type
     procedure TestPdfA3UIdentification;
     procedure TestPdfA3AssociatedFile;
     procedure TestAttachmentFromFile;
+    /// the EmbeddedFiles name tree is sorted by its keys, whatever order the
+    // files were attached in
+    procedure TestAttachmentsSorted;
+    /// streamed page by page: an attachment added after a page flush is in
+    // the catalog's /AF array too
+    procedure TestAttachmentAfterFlushInAF;
+    /// with layers, the default optional-content configuration /D is
+    // named (PDF/A-2 and A-3 6.9)
+    procedure TestOptionalContentConfigName;
+    /// DeviceCMYK is refused under PDF/A, whose output intent is RGB
+    // (ISO 19005-1 6.2.3.3, -2/-3 6.2.4.3); an ordinary PDF keeps it
+    procedure TestCmykUnderPdfARaises;
     procedure TestXmpExtensionSchemas;
     procedure TestFacturXMetadata;
     procedure TestPdfA3UToUnicodeForEveryFont;
+    /// PDF/A and Tagged keep StandardFontsReplace off, in any order
+    procedure TestPdfAEmbedsStandardFonts;
+    /// a TAB, CR or LF in a text is written as the space it is measured as,
+    // not as a code the font has no glyph and no Unicode value for
+    procedure TestControlCharactersAsSpace;
     {$ifndef NO_USE_PDFSECURITY}
     procedure TestPdfAWithEncryptionRaises;
     {$endif NO_USE_PDFSECURITY}
@@ -70,7 +88,7 @@ begin
         PDF.Canvas.EndStructContent;
       if aAttachment <> '' then
         PDF.CreateFileAttachmentFrom(aAttachment, 'factur-x.xml', 'data',
-          'text/xml', Now, Now, nil, afrData);
+          'text/xml', NowUtc, NowUtc, nil, afrData);
       PDF.PdfAMetadaExtension := aExtension;
       PDF.SaveToStream(Stream);
     finally
@@ -125,6 +143,108 @@ begin
   Check(Pos(RawByteString(XML), s) > 0, 'the file itself is embedded');
 end;
 
+procedure TPdfATests.TestAttachmentsSorted;
+const
+  // U+00DC 'bersicht.xml' and U+00C4 'rzte.xml': the bytes DC and C4 of
+  // their literals sort after 'f', C4 first
+  UEBERSICHT: RawUtf8 = {$ifdef HASCODEPAGE} #$00DC'bersicht.xml' {$else}
+    #$C3#$9C'bersicht.xml' {$endif};
+  AERZTE: RawUtf8 = {$ifdef HASCODEPAGE} #$00C4'rzte.xml' {$else}
+    #$C3#$84'rzte.xml' {$endif};
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  i, a, b, c, d, e: integer;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Info.Title := 'PDF/A test';
+      PDF.AddPage;
+      PDF.CreateFileAttachmentFrom('<e/>', Utf8ToString(UEBERSICHT), 'summary',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.CreateFileAttachmentFrom('<d/>', Utf8ToString(AERZTE), 'letter',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.CreateFileAttachmentFrom('<b/>', 'factur-x.xml', 'invoice',
+        'text/xml', 0, 0, nil, afrData);
+      PDF.CreateFileAttachmentFrom('<c/>', 'Zeitnachweis.xml', 'times',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.CreateFileAttachmentFrom('<a/>', 'Anlage.xml', 'annex',
+        'text/xml', 0, 0, nil, afrSupplement);
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  // ISO 32000-1 7.9.6: the keys of /Names in lexical order of their bytes
+  i := PosEx('/EmbeddedFiles', s);
+  a := PosEx('(Anlage.xml)', s, i);
+  b := PosEx('(Zeitnachweis.xml)', s, i);
+  c := PosEx('(factur-x.xml)', s, i);
+  d := PosEx('rzte.xml)', s, i);
+  e := PosEx('bersicht.xml)', s, i);
+  Check((i > 0) and (a > i) and (b > a) and (c > b) and (d > c) and (e > d),
+    'sorted by key bytes');
+end;
+
+procedure TPdfATests.TestAttachmentAfterFlushInAF;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s, num: RawByteString;
+  i, n, e: integer;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.Info.Title := 'PDF/A test';
+      PDF.SaveToStreamDirectBegin(Stream);
+      PDF.AddPage;
+      PDF.CreateFileAttachmentFrom('<a/>', 'a.xml', 'first', 'text/xml',
+        0, 0, nil, afrData);
+      PDF.SaveToStreamDirectPageFlush;
+      PDF.AddPage;
+      PDF.CreateFileAttachmentFrom('<b/>', 'b.xml', 'second', 'text/xml',
+        0, 0, nil, afrSupplement);
+      PDF.SaveToStreamDirectEnd;
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  // the catalog's '/AF n 0 R', then the references of that array
+  num := '';
+  i := PosEx('/AF ', s);
+  if i > 0 then
+  begin
+    n := i + 4;
+    while s[n] in ['0'..'9'] do
+      inc(n);
+    num := copy(s, i + 4, n - i - 4);
+  end;
+  i := 0;
+  if num <> '' then
+    i := PosEx(#10 + num + ' 0 obj', s);
+  e := PosEx(']', s, i + 1);
+  Check((i > 0) and (e > i), 'the /AF array');
+  CheckEqual(CountOccurrences(' R', copy(s, i, e - i)), 2,
+    'both files associated');
+end;
+
 procedure TPdfATests.TestAttachmentFromFile;
 const
   XML = '<?xml version="1.0"?><from-file/>';
@@ -161,6 +281,96 @@ begin
     'Params/Size counts the bytes read from the file');
   Check(Pos(RawByteString('/AFRelationship/Source'), s) > 0,
     'the file overload takes a relationship');
+end;
+
+procedure TPdfATests.TestOptionalContentConfigName;
+var
+  level: TPdfALevel;
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  i, b, e: integer;
+begin
+  for level := pdfa2B to pdfa3B do
+    if level in [pdfa2B, pdfa3B] then
+    begin
+      Stream := TMemoryStream.Create;
+      try
+        PDF := TPdfDocument.Create(false, 0, level);
+        try
+          PDF.CompressionMethod := cmNone;
+          PDF.UseOptionalContent := true;
+          PDF.Info.Title := 'PDF/A test';
+          PDF.AddPage;
+          PDF.CreateOptionalContentGroup(nil, 'Layer', true);
+          PDF.SaveToStream(Stream);
+        finally
+          PDF.Free;
+        end;
+        SetLength(s, Stream.Size);
+        Stream.Position := 0;
+        Stream.Read(pointer(s)^, Stream.Size);
+      finally
+        Stream.Free;
+      end;
+      // the /D dictionary of /OCProperties: from its '<<' to its '>>'
+      i := PosEx('/BaseState', s);
+      b := i;
+      while (b > 1) and not ((s[b] = '<') and (s[b - 1] = '<')) do
+        dec(b);
+      e := PosEx('>>', s, i + 1);
+      Check((i > 0) and (b > 1) and (e > i), 'the /D dictionary');
+      Check(PosEx('/Name', copy(s, b, e - b)) > 0,
+        'the default configuration is named (PDF/A-2 and A-3 6.9)');
+    end;
+end;
+
+procedure TPdfATests.TestCmykUnderPdfARaises;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+  stroke: boolean;
+  raised: boolean;
+begin
+  for stroke := false to true do
+  begin
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.AddPage;
+      raised := false;
+      try
+        if stroke then
+          PDF.Canvas.SetCMYKStrokeColor(25, 0, 76, 0)
+        else
+          PDF.Canvas.SetCMYKFillColor(25, 0, 76, 0);
+      except
+        on EPdfInvalidOperation do
+          raised := true;
+      end;
+      Check(raised, 'DeviceCMYK refused under PDF/A');
+    finally
+      PDF.Free;
+    end;
+  end;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfaNone);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.AddPage;
+      PDF.Canvas.SetCMYKFillColor(25, 0, 76, 0); // no raise outside PDF/A
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx(' k'#10, s) > 0, 'DeviceCMYK kept in an ordinary PDF');
 end;
 
 procedure TPdfATests.TestXmpExtensionSchemas;
@@ -223,6 +433,130 @@ begin
   fonts := CountOccurrences('/Subtype/TrueType', s) + CountOccurrences('/Subtype/Type0', s);
   Check(fonts >= 2, 'both faces are in the file');
   CheckEqual(CountOccurrences('/ToUnicode', s), fonts, 'one ToUnicode per font');
+end;
+
+procedure TPdfATests.TestPdfAEmbedsStandardFonts;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  s: RawByteString;
+begin
+  // PDF/A forbids the unembedded base-14 faces (ISO 19005-3 6.2.11.4.1),
+  // PDF/UA too (ISO 14289-1 7.21.4.1): the flag stays off with either
+  PDF := TPdfDocument.Create(false, 0, pdfa3B);
+  try
+    PDF.StandardFontsReplace := true;
+    Check(not PDF.StandardFontsReplace, 'set under PDF/A');
+  finally
+    PDF.Free;
+  end;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.StandardFontsReplace := true;
+    Check(PDF.StandardFontsReplace, 'allowed without PDF/A');
+    PDF.PdfA := pdfa3B;
+    Check(not PDF.StandardFontsReplace, 'cleared by a later PDF/A level');
+  finally
+    PDF.Free;
+  end;
+  PDF := TPdfDocument.Create(false, 0, pdfaNone);
+  try
+    PDF.Tagged := true;
+    PDF.StandardFontsReplace := true;
+    Check(not PDF.StandardFontsReplace, 'set after Tagged');
+  finally
+    PDF.Free;
+  end;
+  // the written file: Arial embedded, no Helvetica Type1 - where installed
+  if not SystemFaceExtra(self, 'Arial') then
+  begin
+    Check(true, 'SKIP: Arial is not installed');
+    Check(true);
+    exit;
+  end;
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3B);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.StandardFontsReplace := true;
+      PDF.AddPage;
+      PDF.Canvas.SetFont('Arial', 12, [], PDF_DEFAULT_CHARSET);
+      PDF.Canvas.TextOut(15, 800, 'Hello');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  CheckEqual(CountOccurrences('/Subtype/Type1', s), 0, 'no base-14 face');
+  Check(CountOccurrences('/FontFile2', s) > 0, 'Arial embedded');
+end;
+
+procedure TPdfATests.TestControlCharactersAsSpace;
+var
+  PDF: TPdfDocument;
+  Stream: TMemoryStream;
+  sans, serif, mono: string;
+  s: RawByteString;
+  spaced, controls: single;
+  w, ws: SynUnicode;
+begin
+  Stream := TMemoryStream.Create;
+  try
+    PDF := TPdfDocument.Create(false, 0, pdfa3U);
+    try
+      PDF.CompressionMethod := cmNone;
+      PDF.EmbeddedTTF := true;
+      PDF.Info.Title := 'PDF/A test';
+      GetPdfFonts(true, sans, serif, mono);
+      PDF.AddPage;
+      PDF.Canvas.SetFont(StringToUtf8(sans), 12, [], PDF_DEFAULT_CHARSET);
+      DrawUtf8Text(PDF, 15, 800, 'Line1'#13#10'Line2'#9'X');
+      PDF.Canvas.TextOut(15, 770, 'A'#13#10'B'#9'C');
+      spaced := PDF.Canvas.TextWidth('A  B C');
+      controls := PDF.Canvas.TextWidth('A'#13#10'B'#9'C');
+      PDF.SaveToStream(Stream);
+    finally
+      PDF.Free;
+    end;
+    SetLength(s, Stream.Size);
+    Stream.Position := 0;
+    Stream.Read(pointer(s)^, Stream.Size);
+  finally
+    Stream.Free;
+  end;
+  Check(PosEx('(Line1  Line2 X)', s) > 0, 'TextOutW: the controls as spaces');
+  Check(PosEx('(A  B C)', s) > 0, 'TextOut: the controls as spaces');
+  Check(PosEx('Line1'#13, s) = 0, 'no CR written');
+  Check(PosEx('Line2'#9, s) = 0, 'no TAB written');
+  CheckSame(controls, spaced, 1E-6, 'measured as spaces');
+  // a standard 14 font measures them as its space too
+  PDF := TPdfDocument.Create;
+  try
+    PDF.StandardFontsReplace := true;
+    PDF.AddPage;
+    PDF.Canvas.SetFont('Helvetica', 12, []);
+    CheckSame(PDF.Canvas.TextWidth('A'#13#10'B'#9'C'),
+      PDF.Canvas.TextWidth('A  B C'), 1E-6, 'Helvetica: measured as spaces');
+    w := Utf8ToSynUnicode('A'#13#10'B'#9'C');
+    ws := Utf8ToSynUnicode('A  B C');
+    CheckSame(PDF.Canvas.UnicodeTextWidth(pointer(w)),
+      PDF.Canvas.UnicodeTextWidth(pointer(ws)), 1E-6,
+      'Helvetica: measured as spaces from UTF-16');
+    // and given the word spacing of the spaces they are drawn as
+    PDF.Canvas.SetWordSpace(2);
+    CheckSame(PDF.Canvas.TextWidth('A'#13#10'B'#9'C'),
+      PDF.Canvas.TextWidth('A  B C'), 1E-6, 'with Tw');
+    CheckEqual(PDF.Canvas.Page.MeasureText('A'#9'B',
+      PDF.Canvas.TextWidth('A B') - 1), 2, 'MeasureText: with Tw, B does not fit');
+  finally
+    PDF.Free;
+  end;
 end;
 
 {$ifndef NO_USE_PDFSECURITY}

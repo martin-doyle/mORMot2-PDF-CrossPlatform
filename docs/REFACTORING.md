@@ -51,7 +51,8 @@ section.
    something updates `CLAUDE.md` and the affected skills in the same PR.
 9. **Shaping changes** are checked with a font without Arabic presentation
    forms (`.claude/skills/fonts.md` §10).
-10. **PAC and veraPDF** are run by Martin (PAC on Windows, veraPDF on macOS).
+10. **veraPDF** runs on Windows and macOS, with the same version and the same
+    calls ("A Check Session"); **PAC** on Windows.
 11. **Access to `src/` stays restricted** (`CLAUDE.md`), also for refactoring
     steps: each file is asked for with its reason. Martin follows every step
     and must not lose track; no standing permission.
@@ -87,8 +88,14 @@ session (Windows: per compiler) does exactly this:
    the trunk's `mormot.ui.pdf` into the output folder it shares with
    `mormot2`
 3. `test_runner`: the expected count, no failure. At a baseline also
-   `test_runner --golden-record`; at a step, the plain run compares
-4. `pdfcheck run <compiler> <folder>` into the state's folder. It sets
+   `test_runner --golden-record`; at a step, `test_runner --require-golden
+   --require-fonts` compares, and fails where a baseline, or a system face
+   a golden case needs (`cjk_system`, `arabic_system`), is missing
+4. `pdfcheck run <compiler> <folder>` into the state's folder. A demo
+   executable older than its sources (`src/pdf`, the demo's folder, with
+   `MORMOT2` set mORMot2's `src` and `static`; for `fpc` also the Lazarus
+   project and package) fails: a build that failed or was skipped; set
+   `MORMOT2` for a Lazarus session too, or a new pin goes unchecked. It sets
    `SOURCE_DATE_EPOCH` to 2026-01-01 unless it is set, and `report_demo` and
    `mormot_demo` print that date: with the same valid value, unchanged demo
    output compares equal across days. A folder made before (Phase 1b) differs
@@ -109,14 +116,36 @@ state, named `<date>_<state>` (`2026-10-02_phase0-baseline`,
 `2026-10-xx_phase0-pr2`). It holds **nine PDFs per system and nothing
 else**: the eight demos and `tagged_unicode`. Their names carry demo, OS,
 CPU and compiler, so the systems sit flat side by side, `pdfcheck compare
-<old> <new>` pairs them in one run, and Martin checks the folder in one go —
-veraPDF `ua1` on the seven tagged files (six demos and `tagged_unicode`),
-`3u` on `zugferd_demo`, PAC; `chinese_demo` and `rtl_demo` are untagged.
+<old> <new>` pairs them in one run, and veraPDF and PAC check the folder in
+one go (rule 10).
+
+**veraPDF, the same calls on every system.** Version 1.30.2, as in the CI
+(`.github/workflows/linux.yml`); all move to a new version together. The
+profile is always given, never detected:
+
+```
+verapdf --version
+verapdf -f ua1 --format text <folder>
+verapdf -f 3u --format text <folder>/zugferd_demo_<system>.pdf
+```
+
+Expected per system, for its nine PDFs:
+
+- `ua1`: seven `PASS` (six demos and `tagged_unicode`), two `FAIL`, exactly
+  `chinese_demo` and `rtl_demo`, which are untagged. The exit code is 1
+  because of them: the list decides, not the code
+- `3u`: `PASS`, one call per `zugferd_demo` file
+- the warning `The Top DICT does not begin with ROS operator` is known and
+  no failure
+
+Any other `FAIL`: the file again with `--format xml`, which names the failed
+rule. Reported: the version, the folder, the `PASS` and `FAIL` counts per
+profile, every unexpected file.
 
 **The golden files never leave `golden/` beside `test_runner`:** not
 copied to the folder, not given to veraPDF or PAC. They are compared there
-automatically; their names lack the system; five are untagged on purpose,
-so a validator reports them as failures that are none; and they are
+automatically; their names lack the system; most of them are untagged on
+purpose, so a PDF/UA check is not meant for them; and they are
 recorded again from the baseline commit if lost
 
 ---
@@ -175,8 +204,9 @@ checked against that record:
    - one report of a difference: `ComparePdfText` shows up to ten
      differences across the objects (members of object streams included) and
      the text outside them, the rest counted - an added or removed object by
-     number and generation, a changed one with the byte and the line of each
-     side - for the golden files and `pdfcheck` alike
+     number and generation, a changed one, and the text outside them, with
+     the byte in the first file and the line of each side, counted in the
+     normalized files - for the golden files and `pdfcheck` alike
 
    **Checked** on Windows (FPC Win64, Delphi 7, Delphi 2010): `test_runner`
    279/279 without a baseline, while recording and comparing; a changed
@@ -193,7 +223,8 @@ checked against that record:
    `SameExt`). v0.10.0 stays the last version for 2.4-stable.
    - a checkout of its own on each machine, beside the project (paths in
      `CLAUDE.local.md`), with `static/` from the `mormot2static.7z` matching
-     it, checked against `static/dev.sha256`. Windows: the existing Lazarus
+     it, checked against `static/mormot2static.tgz.sha256` (`dev.sha256`
+     before 2026-12-30). Windows: the existing Lazarus
      points to it; Linux and macOS: a separate fpcupdeluxe installation,
      with the FPC version used so far
    - **pinned per baseline:** the trunk is updated right before a baseline
@@ -202,13 +233,16 @@ checked against that record:
 
    **Pinned:** `d60cc6e80` (2026-10-02); from Phase 1 on a commit of the
    `pdf-font-layer` branch of `landrix/mORMot2`, which is the trunk - since
-   `5dd86a7ca` the trunk of 2026-12-01 up to `cf414cfaa` with the hmtx
+   `c54648c60` the trunk of 2027-01-01 up to `c49da27c0`,
+   from `db4df62e9` that of 2026-12-28 up to `890aad0b9`,
+   from `5dd86a7ca` that of 2026-12-01 up to `cf414cfaa` with the hmtx
    advances (#109),
    from `d99e0e186` that trunk alone, from `6fab7e59f` that of 2026-11-09,
    from `964874b88` that of 2026-10-26,
    from `287ef426f` that of 2026-10-18,
    before it `d60cc6e80` - plus the new
-   `mormot.lib.*` units (see Phase 1, "Where the code lives"):
+   `mormot.lib.*` units (see Phase 1, "Where the code lives"), now
+   `c54648c60`. The pins in turn:
    `89d652a77` (2026-10-04, `mormot.lib.core` added, no other change), then
    `5a1fb60fc` (2026-10-04, `mormot.lib.freetype` and `mormot.lib.harfbuzz`
    added, unused here until the old POSIX backends are replaced; in
@@ -306,7 +340,27 @@ checked against that record:
    and one TJ adjustment that compensated the truncated width; on Linux
    none; `test_runner` 1912 on Windows, 1919 on Linux, 1960 on macOS, all
    passed but those golden cases against the baselines of `d99e0e186`;
-   FPC 3.2.2 Win32: also the 11 known failures).
+   FPC 3.2.2 Win32: also the 11 known failures), then
+   `69a60e2ae` (2026-12-22, the backend fixes of
+   review round 1 on top of `5dd86a7ca`, no trunk merge; `test_runner` 2877
+   on Windows (FPC 3.3.1), 2873 with Delphi 7, 2878 with Delphi 13, 2866 on
+   Linux, 2909 on macOS, all passed; the golden files of Linux and macOS
+   recorded anew after their differences were checked), then
+   `db4df62e9` (2026-12-29, merged with the trunk up to `890aad0b9`, 833
+   commits, among them `ee0f499d3`: the bitmaps of a metafile black with FPC
+   in `mormot.ui.pdf`, fixed in the engine as well, `MetaFileBitmapPixels`;
+   the `mormot.lib.*` font units unchanged; conflicts only in the Lazarus
+   package, where the trunk added `mormot.lib.bzip2`; `test_runner` with the
+   engine unchanged: 2881 on Windows with FPC 3.3.1 and FPC 3.2.2 Win32 and
+   Win64, 2877 with Delphi 7, 2882 with Delphi 13, 2867 on Linux, all
+   passed, the golden files equal), then
+   `c54648c60` (2027-01-02, merged with the trunk up to `c49da27c0`, 171
+   commits, among them the fixes of zen010101 in `mormot.ui.pdf`, #1123 to
+   #1129, ported here as far as the engine had the defects; on top of it
+   `IFontNameResolver` in `mormot.lib.core` and `mormot.lib.uniscribe`.
+   `static/x86_64-win64/libdeflatepas.a` of the matching archive does not
+   link with FPC 3.2.2, internal error 200603061: build with
+   `-dNOLIBDEFLATESTATIC` there; Win32 links).
    **Checked:** against `d60cc6e80`, today's `main`,
    `test_runner` 259/259 on Windows (FPC Win64, Delphi 7, Delphi 2010),
    298/298 on Linux, 317/317 on macOS (fpcupdeluxe, FPC 3.2.3). Against
@@ -772,7 +826,7 @@ Codex and Fable; Fable's probes built with Delphi 7 and FPC/LCL):
 - **Formatting:** the bridge to the trunk's style in place before it moves
   (column alignment only, `git diff -w` empty); `mormot.pdf` and
   `mormot.pdf.canvas` in one formatting PR before the 2.5 merge, with
-  Arnaud's list
+  Arnaud's list - done since, on `pr/format`
 - **Tests first,** on the unchanged bridge: golden cases for `Polyline`,
   `Polygon`, `FillRect`, fractional text and rectangles, two pages with a
   DPI set before the first, `Draw`/`StretchDraw` with reuse, the tagging
@@ -834,9 +888,8 @@ Codex and Fable; Fable's trial merges in a scratch worktree):
   references, the code verbatim; Martin's `feature/invoice-demo`, which
   adds ~390 lines to the report, merges cleanly over the move (git follows
   the rename; trial merge). Formatting conflicts with it (a stand-in pass:
-  9 conflict hunks), and Martin starts Markdown on the same file, so it comes
-  right after his branch has landed, at the latest before the 2.5 merge,
-  like `mormot.pdf` and `mormot.pdf.canvas`
+  9 conflict hunks), so it was put off here; done since, on `pr/format`
+  ("Outside the Phases", formatting)
 - **Scope as it is:** `mormot.pdf.report` keeps `Graphics` (`TColor`,
   `TFontStyles`, `RenderPageToCanvas`); the gist's boundary for the first
   merge is no `Forms` and no `Printers` (§12, §23). The preview stays
@@ -1004,12 +1057,10 @@ Process, agreed in the forum:
   - **formatting** to the trunk's style (`result`/`exit`/`integer`, no
     column alignment, `begin`/`else` layout): `mormot.pdf.types` and the
     backends got it as they became `mormot.lib.core` and the library units
-    in Phase 1; Phase 2 moved `mormot.ui.pdf` verbatim. Now: the bridge in place
-    before Phase 3 moves it, `mormot.pdf` and `mormot.pdf.canvas` in one PR
-    before the 2.5 merge (Arnaud expects more formatting), the report
-    (`mormot.pdf.report` since Phase 4) after `feature/invoice-demo` has
-    landed, at the latest before the 2.5 merge (decided for Phase 4).
-    These PRs also bring the existing code to the source form of
+    in Phase 1; Phase 2 moved `mormot.ui.pdf` verbatim. All units of `src/pdf`,
+    the report included, are done since 2026-10-16 (below); only the tests
+    and the demos are left, at their move.
+    These PRs also brought the existing code to the source form of
     `CLAUDE.md` (binding since 2026-10-14), measured that day: banners
     missing in `mormot.pdf.fpimage`, `.report`, `.report.preview`,
     `.types` (`.fpimage` and `.types` gone in Phase 5), and written
@@ -1317,8 +1368,8 @@ Process, agreed in the forum:
   used HarfBuzz's repacker, the same tables in other bytes (found when the
   new font was added - every existing file differed). The fallback finding
   of 3b, corrected by Codex and Fable from the code: on Windows any item
-  Uniscribe shapes with S_OK keeps its `.notdef` (Microsoft: the caller
-  must scan for `wgDefault`; `fskPlain` also comes from `E_OUTOFMEMORY` and
+  Uniscribe shapes with S_OK keeps its `.notdef` (the shaper did not scan
+  for `wgDefault`; `fskPlain` also comes from `E_OUTOFMEMORY` and
   failed retries, not only `USP_E_SCRIPT_NOT_IN_FONT`); with HarfBuzz the
   one run takes the first script other than Common/Inherited, so
   `<Arabic> Ab` is shaped as Arabic with the Latin as `.notdef`, and only

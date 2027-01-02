@@ -39,6 +39,18 @@ type
     procedure SystemFaces;
     procedure Type0Codes;
     procedure Type0CodesOfAFace;
+    /// a character only measured does not take the /ToUnicode value of a
+    // drawn one of the same glyph
+    procedure Type0AliasMeasuredOnly;
+    /// U+FEFF in the text, mapped by the face, is neither drawn nor written
+    // to /ToUnicode, and measures nothing
+    procedure ByteOrderMarkNotDrawn;
+    /// a TAB in a face drawn by glyphs only is drawn and measured as the
+    // space, word spacing included
+    procedure ControlCharacterType0;
+    /// no /W array of more elements than PDF/A-1 allows (8191), whether of
+    // many runs or of one long run
+    procedure WidthArrayLimit;
     procedure Type0CidCodes;
     procedure SubsetKeepsCids;
     procedure Type0CidPaths;
@@ -68,6 +80,24 @@ type
     // hmtx: the advance of that pair (OpenType hmtx), in /W and TextWidth;
     // past the end of a hmtx shorter than hhea says: the width of .notdef
     procedure ShortHmtxWidths;
+    /// format 4 segments out of order or overlapping: no cmap, as for
+    // format 12 - the drawn codes are searched in order
+    procedure Format4CmapOrder;
+    /// a cmap glyph at or past maxp.numGlyphs: missing, not drawn
+    procedure CmapGlyphPastFace;
+    /// a CID-keyed face with fewer charstrings than glyphs: a cmap glyph
+    // past them is missing, not drawn as CID 0
+    procedure CidPastCharStrings;
+    /// a CFF FontSet of more than one font: no font program
+    procedure CffFontSet;
+    /// a PostScript name past 127 bytes: /FontName and /BaseFont cut there
+    procedure LongPostScriptName;
+    /// a family name beyond ASCII gets the same /BaseFont everywhere
+    procedure NonAsciiFamilyName;
+    /// a PostScript name of a styled face gets no suffix of that style
+    procedure PostScriptNameStyle;
+    /// a (3,1) record outside the cmap table is no simple cmap
+    procedure BrokenSimpleCmapRecord;
   end;
 
 /// a bare 'CFF ' table of Glyphs glyphs
@@ -356,7 +386,7 @@ end;
 
 function TFakeFace.GetGlyphAdvance(Glyph: cardinal; out Advance: integer): boolean;
 begin
-  Advance := 100 + integer(Glyph) * 10; // as FakeHmtx
+  Advance := 100 + integer(Glyph mod 1000) * 10; // as FakeHmtx, BigFakeFace
   result := true;
 end;
 
@@ -444,11 +474,11 @@ begin
     Card16(0) + Card16(3) + Card16(2) + Card16(0) + Card16(0);
 end;
 
-// 'hhea' with FAKE_GLYPHS advances
-function FakeHhea: RawByteString;
+// 'hhea' with Count advances
+function FakeHhea(Count: integer = FAKE_GLYPHS): RawByteString;
 begin
   result := Card32($00010000) + Card16(800) + Card16(65336) + Card16(0) +
-    Card16(510) + Zeros(22) + Card16(FAKE_GLYPHS);
+    Card16(510) + Zeros(22) + Card16(Count);
 end;
 
 // 'hmtx': glyph g advances 100 + 10 * g units
@@ -461,9 +491,9 @@ begin
     result := result + Card16(100 + g * 10) + Card16(0);
 end;
 
-function FakeMaxp: RawByteString;
+function FakeMaxp(Count: integer = FAKE_GLYPHS): RawByteString;
 begin
-  result := Card32($00005000) + Card16(FAKE_GLYPHS);
+  result := Card32($00005000) + Card16(Count);
 end;
 
 // a (3,1) 'cmap' of format 4: Chars[i] -> Glyphs[i], one segment each
@@ -531,6 +561,19 @@ begin
     result.Seal('OTTO')
   else
     result.Seal(#0#1#0#0);
+end;
+
+// the font file of FakeFace, the face freed
+function FakeFaceBytes(const Chars, Glyphs: array of integer;
+  const Cff: RawByteString; const Marker: RawByteString = '';
+  const PostScript: RawByteString = ''): RawByteString;
+var
+  face: TFakeFace;
+  owner: IFontFace;
+begin
+  face := FakeFace(Chars, Glyphs, Cff, Marker, PostScript);
+  owner := face; // frees it on return
+  result := face.fWhole;
 end;
 
 const
@@ -929,6 +972,12 @@ var
   // the PDF/A level of the documents of FakeFacePdf, and whether it embeds
   FakePdfA: TPdfALevel;
   FakeEmbedded: boolean;
+  // the family name FakeFacePdf registers the face under
+  FakeFaceName: RawUtf8 = FAKE_FACE;
+  // the widths DrawWithByteOrderMark measured: U+FEFF alone; W, U+FEFF, i
+  // and Wi with a character spacing; the same two by TPdfFontMeasurer
+  FakeBomWidth, FakeBomSpaced, FakeWiSpaced: single;
+  FakeBomMeasurer, FakeWiMeasurer: integer;
 
 function FakeFacePdf(const Face: IFontFace; const Text: RawUtf8;
   const Subsetter: IFontSubsetter = nil; Draw: TFakeDraw = nil): RawUtf8;
@@ -940,7 +989,7 @@ var
 begin
   previous := FontProvider;
   previoussub := FontSubsetter;
-  FontProvider := TFakeProvider.Create(previous, Face, FAKE_FACE);
+  FontProvider := TFakeProvider.Create(previous, Face, FakeFaceName);
   if Subsetter <> nil then
     FontSubsetter := Subsetter; // before Create: it decides EmbeddedWholeTtf
   try
@@ -950,13 +999,13 @@ begin
       try
         pdf.CompressionMethod := cmNone;
         pdf.EmbeddedTTF := (Subsetter <> nil) or FakeEmbedded;
-        pdf.AddTrueTypeFont(FAKE_FACE);
+        pdf.AddTrueTypeFont(FakeFaceName);
         pdf.AddPage;
         if Assigned(Draw) then
           Draw(pdf)
         else
         begin
-          pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+          pdf.Canvas.SetFont(FakeFaceName, 12, [], PDF_DEFAULT_CHARSET);
           DrawUtf8Text(pdf, 40, 700, Text);
         end;
         pdf.SaveToStream(stream);
@@ -1032,6 +1081,66 @@ begin
   result := true;
 end;
 
+procedure DrawWithByteOrderMark(Pdf: TPdfDocument);
+const
+  BOM: RawUtf8 = {$ifdef HASCODEPAGE} #$FEFF {$else} #$EF#$BB#$BF {$endif};
+var
+  w: SynUnicode;
+  utf8: TPdfDocument;
+  measurer: TPdfFontMeasurer;
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  w := Utf8ToSynUnicode(BOM);
+  FakeBomWidth := Pdf.Canvas.UnicodeTextWidth(pointer(w));
+  DrawUtf8Text(Pdf, 40, 700, 'W' + BOM + 'i');
+  // a UTF-8 document: Tc follows every glyph drawn, none for the BOM
+  utf8 := TPdfDocument.Create(false, CP_UTF8, pdfaNone);
+  try
+    utf8.AddTrueTypeFont(FAKE_FACE);
+    utf8.AddPage;
+    utf8.Canvas.SetFont(FAKE_FACE, 10, [], PDF_DEFAULT_CHARSET);
+    utf8.Canvas.SetCharSpace(1);
+    FakeBomSpaced := utf8.Canvas.TextWidth('W' + BOM + 'i');
+    FakeWiSpaced := utf8.Canvas.TextWidth('Wi');
+  finally
+    utf8.Free;
+  end;
+  // the measurer of the TCanvas bridge and of TGDIPages
+  measurer := TPdfFontMeasurer.Create;
+  try
+    if measurer.SetFont(FAKE_FACE, false, false, false) then
+    begin
+      FakeBomMeasurer := measurer.Current.TextWidth('W' + BOM + 'i');
+      FakeWiMeasurer := measurer.Current.TextWidth('Wi');
+    end;
+  finally
+    measurer.Free;
+  end;
+end;
+
+procedure TPdfCffTests.ByteOrderMarkNotDrawn;
+var
+  s: RawUtf8;
+begin
+  { a BOM inside a text (a field joined to another) was drawn by a face
+    that maps U+FEFF - Consolas, Segoe UI - and written as its /ToUnicode
+    value, which PDF/A-2/3 forbids (ISO 19005-2 6.2.11.7.2) }
+  FakeBomWidth := -1;
+  FakeBomSpaced := -1;
+  FakeWiSpaced := -2;
+  FakeBomMeasurer := -1;
+  FakeWiMeasurer := -2;
+  s := FakeFacePdf(FakeFace([$20, $57, $69, $FEFF], [1, 5, 6, 7], ''), '',
+    nil, DrawWithByteOrderMark);
+  Check((PosEx('FEFF>', s) = 0) and
+        (PosEx('feff>', s) = 0), 'no U+FEFF in /ToUnicode');
+  Check(PosEx('<0007>', s) = 0, 'its glyph not drawn');
+  Check(PosEx('(W', s) > 0, 'the text around it drawn');
+  CheckSame(FakeBomWidth, 0, 0.001, 'measured as nothing');
+  CheckSame(FakeBomSpaced, FakeWiSpaced, 0.001, 'no character spacing for it');
+  CheckEqual(FakeBomMeasurer, FakeWiMeasurer, 'nothing for the measurer');
+end;
+
 procedure TPdfCffTests.Type0CodesOfAFace;
 var
   s: RawUtf8;
@@ -1045,6 +1154,274 @@ begin
     '<0007> <0100>'#10'<0029> <0104>'#10'endbfchar', s) > 0,
     '/ToUnicode: sorted, the smaller character of code 7');
   Check(PosEx('<00290007000200070003>', s) > 0, 'the text in glyph codes');
+end;
+
+procedure DrawAliasMeasuredOnly(Pdf: TPdfDocument);
+const
+  // U+0100 and U+0103: both glyph 7 of the fake face
+  SMALLER: RawUtf8 = {$ifdef HASCODEPAGE} #$0100 {$else} #$C4#$80 {$endif};
+  LARGER: RawUtf8 = {$ifdef HASCODEPAGE} #$0103 {$else} #$C4#$83 {$endif};
+var
+  w: SynUnicode;
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  w := Utf8ToSynUnicode(SMALLER);
+  Pdf.Canvas.UnicodeTextWidth(pointer(w)); // measured, as a line break does
+  DrawUtf8Text(Pdf, 40, 700, LARGER);
+end;
+
+procedure TPdfCffTests.Type0AliasMeasuredOnly;
+var
+  s: RawUtf8;
+begin
+  { the smaller code point of a glyph wins its /ToUnicode value: one only
+    measured - a word MultilineTextRect measured and did not draw - took it
+    from the character drawn }
+  s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS, ''), '', nil,
+    DrawAliasMeasuredOnly);
+  Check(PosEx('<0007> <0103>', s) > 0, 'the drawn character');
+  Check(PosEx('<0007> <0100>', s) = 0, 'not the measured one');
+end;
+
+const
+  // a face of more glyphs than a PDF/A-1 array holds elements (8191)
+  BIG_GLYPHS = 16500;
+  BIG_FIRST = $4E00;
+
+// a face of BIG_GLYPHS glyphs mapping U+4E00 + i to glyph 1 + i, advances as
+// TFakeFace.GetGlyphAdvance
+function BigFakeFace: TFakeFace;
+var
+  g, adv: integer;
+  hmtx, cmap: RawByteString;
+begin
+  SetLength(hmtx, BIG_GLYPHS * 4);
+  for g := 0 to BIG_GLYPHS - 1 do
+  begin
+    adv := 100 + (g mod 1000) * 10;
+    hmtx[g * 4 + 1] := AnsiChar(adv shr 8);
+    hmtx[g * 4 + 2] := AnsiChar(adv and $ff);
+    hmtx[g * 4 + 3] := #0;
+    hmtx[g * 4 + 4] := #0;
+  end;
+  // format 4: one segment of a delta, and the final $FFFF one
+  cmap := Card16(4) + Card16(16 + 2 * 8) + Card16(0) + Card16(4) +
+    Card16(0) + Card16(0) + Card16(0) +
+    Card16(BIG_FIRST + BIG_GLYPHS - 2) + Card16($ffff) + Card16(0) +
+    Card16(BIG_FIRST) + Card16($ffff) +
+    Card16((1 - BIG_FIRST) and $ffff) + Card16(1) +
+    Card16(0) + Card16(0);
+  cmap := Card16(0) + Card16(1) + Card16(3) + Card16(1) + Card32(12) + cmap;
+  result := TFakeFace.Create;
+  result.AddTable('cmap', cmap);
+  result.AddTable('head', FakeHead);
+  result.AddTable('hhea', FakeHhea(BIG_GLYPHS));
+  result.AddTable('hmtx', hmtx);
+  result.AddTable('maxp', FakeMaxp(BIG_GLYPHS));
+  result.Seal(#0#1#0#0);
+end;
+
+// the UTF-8 text of the characters of the glyphs First, First + Step, ...
+// up to Last, of BigFakeFace
+function BigFakeText(First, Last, Step: integer): RawUtf8;
+var
+  g, cp, n: integer;
+begin
+  SetLength(result, ((Last - First) div Step + 1) * 3);
+  n := 0;
+  g := First;
+  while g <= Last do
+  begin
+    cp := BIG_FIRST + g - 1; // three UTF-8 bytes: U+0800..U+FFFF
+    result[n + 1] := AnsiChar($e0 or (cp shr 12));
+    result[n + 2] := AnsiChar($80 or ((cp shr 6) and $3f));
+    result[n + 3] := AnsiChar($80 or (cp and $3f));
+    inc(n, 3);
+    inc(g, Step);
+  end;
+end;
+
+// the elements of the /W array of s, and the most of one of its arrays
+procedure WidthArrayCounts(const s: RawUtf8; out Outer, Inner: integer);
+var
+  i, depth, n: integer;
+  token: boolean;
+begin
+  Outer := 0;
+  Inner := 0;
+  i := PosEx('/W [', s);
+  if i = 0 then
+    exit;
+  inc(i, 3);
+  depth := 0;
+  n := 0;
+  token := false;
+  repeat
+    case s[i] of
+      '[':
+        begin
+          if token and (depth = 1) then
+            inc(Outer);
+          inc(depth);
+          if depth = 2 then
+          begin
+            inc(Outer);
+            n := 0;
+          end;
+          token := false;
+        end;
+      ']':
+        begin
+          if token and (depth = 2) then
+            inc(n);
+          if depth = 2 then
+            if n > Inner then
+              Inner := n;
+          if token and (depth = 1) then
+            inc(Outer);
+          dec(depth);
+          token := false;
+        end;
+      '0'..'9', '-', '.':
+        token := true;
+    else
+      begin
+        if token then
+          if depth = 1 then
+            inc(Outer)
+          else
+            inc(n);
+        token := false;
+      end;
+    end;
+    inc(i);
+  until (depth = 0) or (i > length(s));
+end;
+
+// the width /W of s gives Code, of the c [w1 w2 ...] form; -1 if none
+function WidthOfCode(const s: RawUtf8; Code: integer): integer;
+var
+  i, c, v: integer;
+begin
+  result := -1;
+  i := PosEx('/W [', s);
+  if i = 0 then
+    exit;
+  inc(i, 4);
+  while (i <= length(s)) and
+        (s[i] in ['0'..'9']) do
+  begin
+    c := 0;
+    while s[i] in ['0'..'9'] do
+    begin
+      c := c * 10 + ord(s[i]) - ord('0');
+      inc(i);
+    end;
+    if s[i] <> '[' then
+      exit;
+    inc(i);
+    while s[i] <> ']' do
+    begin
+      if s[i] = ' ' then
+        inc(i);
+      v := 0;
+      while s[i] in ['0'..'9'] do
+      begin
+        v := v * 10 + ord(s[i]) - ord('0');
+        inc(i);
+      end;
+      if c = Code then
+      begin
+        result := v;
+        exit;
+      end;
+      inc(c);
+    end;
+    inc(i);
+  end;
+end;
+
+procedure TPdfCffTests.WidthArrayLimit;
+var
+  s: RawUtf8;
+  outer, inner: integer;
+begin
+  // glyphs 1..8200 in one run, then 4100 runs of one glyph: 8202 elements
+  // in /W, 8200 in its first array - PDF/A-1 (ISO 19005-1 6.1.12) allows
+  // 8191 in each
+  FakePdfA := pdfa1B;
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(BigFakeFace,
+      BigFakeText(1, 8200, 1) + BigFakeText(8202, 16400, 2));
+  finally
+    FakePdfA := pdfaNone;
+    FakeEmbedded := false;
+  end;
+  WidthArrayCounts(s, outer, inner);
+  Check(outer > 0, '/W found');
+  Check(outer <= 8191, '/W of at most 8191 elements');
+  Check(inner <= 8191, 'no array in /W of more than 8191 widths');
+  // the drawn glyphs keep their widths, a bridged code has /DW
+  CheckEqual(WidthOfCode(s, 8200), 100 + 200 * 10, 'last of the long run');
+  CheckEqual(WidthOfCode(s, 8202), 100 + 202 * 10, 'first of one glyph');
+  CheckEqual(WidthOfCode(s, 16400), 100 + 400 * 10, 'last drawn');
+  // /DW: the space, 300 + 2 * 20 (TFakeFace.GetCharAbcWidths)
+  Check(PosEx('/DW 340', s) > 0, '/DW');
+  CheckEqual(WidthOfCode(s, 16399), 340, 'a bridged code at /DW');
+  // 4199 gaps, of 1 between glyphs 1, 3 .. 4199 and of 2 between 4199,
+  // 4202, 4205 .. 10499: the gaps of 1 are bridged, those of 2 kept
+  FakePdfA := pdfa1B;
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(BigFakeFace,
+      BigFakeText(1, 4199, 2) + BigFakeText(4202, 10499, 3));
+  finally
+    FakePdfA := pdfaNone;
+    FakeEmbedded := false;
+  end;
+  WidthArrayCounts(s, outer, inner);
+  CheckEqual(outer, 2 * 2101, 'one run 1..4199, and 2100 of one glyph');
+  CheckEqual(WidthOfCode(s, 4198), 340, 'a gap of 1 bridged at /DW');
+  CheckEqual(WidthOfCode(s, 4200), -1, 'a gap of 2 kept');
+  CheckEqual(WidthOfCode(s, 4205), 100 + 205 * 10, 'drawn after it');
+end;
+
+var
+  // the widths DrawWithTab measured: with a TAB, with a space instead
+  FakeTabWidth, FakeSpaceWidth: single;
+
+procedure DrawWithTab(Pdf: TPdfDocument);
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  Pdf.Canvas.SetWordSpace(2);
+  DrawUtf8Text(Pdf, 40, 700, 'Ab c');
+  DrawUtf8Text(Pdf, 40, 680, 'Ab'#9'c');
+  FakeTabWidth := Pdf.Canvas.TextWidth('Ab'#9'c');
+  FakeSpaceWidth := Pdf.Canvas.TextWidth('Ab c');
+end;
+
+procedure TPdfCffTests.ControlCharacterType0;
+var
+  s, tj: RawUtf8;
+  i, j: integer;
+begin
+  // an embedded CFF face: Type0Only, every character drawn as a glyph, in
+  // TJ with Tw
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace([$20, $41, $62, $63], [2, 3, 4, 5],
+      CffTable(false, FAKE_GLYPHS, '')), '', nil, DrawWithTab);
+  finally
+    FakeEmbedded := false;
+  end;
+  i := PosEx('[<', s);
+  j := PosEx('TJ', s, i + 1);
+  tj := copy(s, i, j - i);
+  Check((i > 0) and (j > i) and (PosEx('> -', tj) > 0),
+    'the space adjusted by Tw');
+  Check(PosEx(tj, s, j) > 0, 'the TAB drawn as the space');
+  CheckSame(FakeTabWidth, FakeSpaceWidth, 1E-6, 'measured as the space, with Tw');
 end;
 
 procedure TPdfCffTests.Type0CidCodes;
@@ -1074,9 +1451,9 @@ var
   keep: IFontSubsetter;
 begin
   // a subset whose charset gives the glyphs the CIDs of the face is embedded
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
-    'SUBSET-SAME-CIDS')).fWhole);
+    'SUBSET-SAME-CIDS')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -1086,9 +1463,9 @@ begin
   Check(PosEx('SUBSET-SAME-CIDS', s) > 0, 'the subset embedded');
   Check(PosEx('THE-WHOLE-FACE', s) = 0, 'not the face');
   // other CIDs: the content would draw other glyphs - the face is embedded
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset(142), 391, 392, '', true, 0,
-    'SUBSET-OTHER-CIDS')).fWhole);
+    'SUBSET-OTHER-CIDS')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -1098,9 +1475,9 @@ begin
   Check(PosEx('SUBSET-OTHER-CIDS', s) = 0, 'not the subset');
   Check(PosEx('THE-WHOLE-FACE', s) > 0, 'the face embedded');
   // a subset that is no CID-keyed CFF any more
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(false, FAKE_GLYPHS, '', 391, 392, '', true, 0,
-    'SUBSET-NAME-KEYED')).fWhole);
+    'SUBSET-NAME-KEYED')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -1109,9 +1486,9 @@ begin
   Check(PosEx('SUBSET-NAME-KEYED', s) = 0, 'not the name-keyed subset');
   Check(PosEx('THE-WHOLE-FACE', s) > 0, 'the face embedded instead');
   // the same CIDs, but glyph 41 left out: CID 100 would draw nothing
-  sub := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  sub := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, 8, FakeCidCharset(141, 8), 391, 392, '', true, 0,
-    'SUBSET-TOO-SHORT')).fWhole);
+    'SUBSET-TOO-SHORT')));
   keep := sub;
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
@@ -1729,8 +2106,9 @@ begin
     Card16(n * 2 - range) + ends + Card16(0) + starts + deltas + ranges + ids;
 end;
 
-// a face of FakeFace's tables with Cmap as its 'cmap'
-function FakeFaceOfCmap(const Cmap: RawByteString): IFontFace;
+// a face of FakeFace's tables with Cmap as its 'cmap', maxp of Glyphs
+function FakeFaceOfCmap(const Cmap: RawByteString;
+  Glyphs: integer = FAKE_GLYPHS): IFontFace;
 var
   fake: TFakeFace;
 begin
@@ -1740,7 +2118,7 @@ begin
   fake.AddTable('head', FakeHead);
   fake.AddTable('hhea', FakeHhea);
   fake.AddTable('hmtx', FakeHmtx);
-  fake.AddTable('maxp', FakeMaxp);
+  fake.AddTable('maxp', FakeMaxp(Glyphs));
   fake.Seal(#0#1#0#0);
 end;
 
@@ -2079,6 +2457,38 @@ begin
   Pdf.EmbeddedTTF := false;
 end;
 
+procedure DrawThenIgnore(Pdf: TPdfDocument);
+begin
+  Pdf.Canvas.SetFont(FAKE_FACE, 12, [], PDF_DEFAULT_CHARSET);
+  DrawUtf8Text(Pdf, 40, 700, ALIAS_TEXT);
+  Pdf.EmbeddedTtfIgnore.Add(FAKE_FACE);
+end;
+
+var
+  // DrawIgnoreThenUndo: the save with the face excluded raised
+  FakeIgnoreRaised: boolean;
+
+// the same, saved once: refused before the save began, the exclusion is
+// taken back and FakeFacePdf saves the document
+procedure DrawIgnoreThenUndo(Pdf: TPdfDocument);
+var
+  stream: TMemoryStream;
+begin
+  DrawThenIgnore(Pdf);
+  stream := TMemoryStream.Create;
+  try
+    try
+      Pdf.SaveToStream(stream);
+    except
+      on EPdfInvalidOperation do
+        FakeIgnoreRaised := true;
+    end;
+  finally
+    stream.Free;
+  end;
+  Pdf.EmbeddedTtfIgnore.Clear;
+end;
+
 procedure TPdfCffTests.EmbeddedPrograms;
 var
   s: RawUtf8;
@@ -2086,9 +2496,9 @@ var
   raised: boolean;
 begin
   // a CID-keyed face: its bare 'CFF ' table as CIDFontType0C, its ROS
-  keep := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  keep := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
-    'CID-KEYED', 'Japan1', 6)).fWhole);
+    'CID-KEYED', 'Japan1', 6)));
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
     'CID-KEYED', 'Japan1', 6)), ALIAS_TEXT, keep);
@@ -2106,9 +2516,9 @@ begin
   Check(PosEx(FAKE_FACE, s) = 0, 'not the family name');
   // a space in it is #20 in a PDF name; the PostScript name of the sfnt is
   // not the bare CFF's
-  keep := TFakeSubsetter.Create(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+  keep := TFakeSubsetter.Create(FakeFaceBytes(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
-    'CID KEYED'), '', 'Other-PS').fWhole);
+    'CID KEYED'), '', 'Other-PS'));
   s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
     CffTable(true, FAKE_GLYPHS, FakeCidCharset, 391, 392, '', true, 0,
     'CID KEYED'), '', 'Other-PS'), ALIAS_TEXT, keep);
@@ -2161,13 +2571,23 @@ begin
   s := InflatePdf(StreamedLateEmbedding('', true));
   Check(PosEx('/Version/1.6', s) > 0, 'created after the header: /Version');
   Check(PosEx('/Subtype/Type1/', s) = 0, 'its WinAnsi font not written');
-  // switched off after it drew through its Type0 font: refused
+  // switched off after it drew through its Type0 font: the used Type0
+  // font keeps its program (Identity-H)
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+      CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawThenUnembed);
+  finally
+    FakeEmbedded := false;
+  end;
+  Check(PosEx('/FontFile3', s) > 0, 'embedding switched off after the text: kept');
+  // excluded by name after it drew through its Type0 font: refused
   raised := false;
   FakeEmbedded := true;
   try
     try
       FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
-        CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawThenUnembed);
+        CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawThenIgnore);
     except
       on EPdfInvalidOperation do
         raised := true;
@@ -2175,7 +2595,18 @@ begin
   finally
     FakeEmbedded := false;
   end;
-  Check(raised, 'embedding switched off after the text: refused');
+  Check(raised, 'EmbeddedTtfIgnore after the text: refused');
+  // refused before the save began: taken back, the document saves
+  FakeIgnoreRaised := false;
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+      CffTable(false, FAKE_GLYPHS, '')), ALIAS_TEXT, nil, DrawIgnoreThenUndo);
+  finally
+    FakeEmbedded := false;
+  end;
+  Check(FakeIgnoreRaised, 'EmbeddedTtfIgnore after the text: refused once');
+  Check(PosEx('/FontFile3', s) > 0, 'taken back: saved with its program');
   // a glyf face as before
   FakeEmbedded := true;
   try
@@ -2205,7 +2636,8 @@ begin
     CffTable(false, FAKE_GLYPHS, '')), 'Wi Wi');
   Check(PosEx('(Wi Wi) Tj', s) > 0, 'Latin text as WinAnsi');
   Check(PosEx('WinAnsiEncoding', s) > 0, 'the simple font written');
-  // an unembedded CID-keyed face: its CIDs of a known ROS mean something
+  // a CID-keyed face with EmbeddedTtf off: through the Type0 font, which
+  // embeds the program once used
   s := FakeFacePdf(FakeRoutingFace, 'Wi Wi');
   Check(PosEx('(Wi Wi)', s) = 0, 'CID-keyed: through the Type0 font');
   // a glyf face with a word spacing: its spaces are WinAnsi, no TJ array
@@ -2285,6 +2717,275 @@ begin
   Check(PosEx('20 TL', s) > 0, 'TL after Q');
   Check((PosEx(' Tf', ab) > 0) and
         (PosEx(' Tf', ab) < PosEx('(B)', ab)), 'the font selected again before B');
+end;
+
+procedure TPdfCffTests.Format4CmapOrder;
+
+  function Read(const Segments: array of integer): boolean;
+  var
+    t: TPdfTtf;
+  begin
+    t := CmapOf(CmapTable([3, 1, 0], [Format4Subtable(Segments, [])]));
+    try
+      result := t.HasCmap;
+    finally
+      t.Free;
+    end;
+  end;
+
+begin
+  // the drawn codes are found by a binary search, which missed U+0300 here
+  // where GlyphOf found it
+  Check(Read([$100, $101, 4 - $100, 0, $200, $201, 6 - $200, 0,
+    $300, $301, 2 - $300, 0, $ffff, $ffff, 1, 0]), 'in order');
+  Check(not Read([$300, $301, 2 - $300, 0, $100, $101, 4 - $100, 0,
+    $200, $201, 6 - $200, 0, $ffff, $ffff, 1, 0]), 'out of order');
+  Check(not Read([$100, $105, 4 - $100, 0, $103, $108, 6 - $103, 0,
+    $ffff, $ffff, 1, 0]), 'overlapping');
+  Check(not Read([$100, $101, 4 - $100, 0, $101, $101, 6 - $101, 0,
+    $ffff, $ffff, 1, 0]), 'the same end twice');
+end;
+
+procedure TPdfCffTests.CmapGlyphPastFace;
+const
+  // U+0100 U+0101: out of WinAnsi, so through the Unicode font of the face
+  TWO_CHARS: RawUtf8 = {$ifdef HASCODEPAGE} #$0100#$0101 {$else} #$C4#$80#$C4#$81 {$endif};
+var
+  ttf: TPdfTtf;
+  cmap: RawByteString;
+  s: RawUtf8;
+  raised: boolean;
+begin
+  // U+0101 maps to glyph 41 of a face of 10 glyphs (maxp): no outline
+  cmap := FakeCmap([$100, $101], [2, 41]);
+  ttf := TPdfTtf.CreateCmap(FakeFaceOfCmap(cmap, 10));
+  try
+    CheckEqual(ttf.GlyphOf($100), 2, 'GlyphOf: within the face');
+    CheckEqual(ttf.GlyphOf($101), 0, 'GlyphOf: past the face');
+  finally
+    ttf.Free;
+  end;
+  s := FakeFacePdf(FakeFaceOfCmap(cmap, 10), TWO_CHARS);
+  Check((PosEx(']41[', s) = 0) and
+        (PosEx('[41[', s) = 0), 'no width for glyph 41');
+  Check(PosEx('<00020029>', s) = 0, 'glyph 41 not drawn');
+  // PDF/A: the fallback font draws it, or the character is refused
+  raised := false;
+  s := '';
+  FakePdfA := pdfa2B;
+  try
+    try
+      s := FakeFacePdf(FakeFaceOfCmap(cmap, 10), TWO_CHARS);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+  finally
+    FakePdfA := pdfaNone;
+  end;
+  Check(raised or
+        (PosEx('<00020029>', s) = 0), 'PDF/A: glyph 41 not drawn');
+end;
+
+procedure TPdfCffTests.CidPastCharStrings;
+const
+  // U+0104 (glyph 41, past the 8 charstrings), U+0100 (glyph 7), U+1E9E
+  // (not in the cmap)
+  PAST: RawUtf8 = {$ifdef HASCODEPAGE} #$0104 {$else} #$C4#$84 {$endif};
+  WITHIN: RawUtf8 = {$ifdef HASCODEPAGE} #$0100 {$else} #$C4#$80 {$endif};
+  ABSENT: RawUtf8 = {$ifdef HASCODEPAGE} #$1E9E {$else} #$E1#$BA#$9E {$endif};
+var
+  s: RawUtf8;
+  raised: boolean;
+  previous: IFontProvider;
+  metrics: TPdfFaceMetrics;
+begin
+  // measured as drawn: U+0104 as a character the face lacks
+  previous := SwapInFakeFace(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+    CffTable(true, 8, FakeCidCharset(141, 8))));
+  try
+    metrics := TPdfFaceMetrics.Create(FAKE_FACE, false, false, false);
+    try
+      CheckEqual(metrics.TextWidth(PAST), metrics.TextWidth(ABSENT),
+        'measured as a missing character');
+      Check(metrics.TextWidth(WITHIN) <> metrics.TextWidth(ABSENT),
+        'a glyph within the charstrings measured');
+    finally
+      metrics.Free;
+    end;
+  finally
+    FontProvider := previous;
+  end;
+  // ALIAS_GLYPHS maps U+0104 to glyph 41, the CFF has 8 charstrings: its
+  // CID would be 0, .notdef - under PDF/A the fallback font draws it, or
+  // the character is refused
+  raised := false;
+  s := '';
+  FakePdfA := pdfa2B;
+  try
+    try
+      s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+        CffTable(true, 8, FakeCidCharset(141, 8))), ALIAS_TEXT);
+    except
+      on EPdfInvalidOperation do
+        raised := true;
+    end;
+  finally
+    FakePdfA := pdfaNone;
+  end;
+  Check(raised or
+        ((PosEx('<0000008', s) = 0) and // the first character, CID 0
+         (PosEx('/W [0[', s) = 0)), 'PDF/A: no CID 0 drawn or measured');
+end;
+
+procedure TPdfCffTests.CffFontSet;
+var
+  t: RawByteString;
+  names: RawByteString;
+  info: TPdfCffInfo;
+begin
+  t := CffTable(false, FAKE_GLYPHS, '');
+  Check(Parse(t, info) = pcNameKeyed, 'one font');
+  // the Name INDEX of one name 'Test' replaced by two names of the same
+  // size, the offsets after it unchanged
+  names := IndexOf(['Te', 's']);
+  if CheckFailed(copy(t, 5, length(names)) = IndexOf(['Test']),
+       'the Name INDEX found') then
+    exit;
+  t := copy(t, 1, 4) + names + copy(t, 5 + length(names), MaxInt);
+  Check(Parse(t, info) = pcInvalid, 'a FontSet of two names');
+end;
+
+// the name after Key in s, up to the next delimiter
+function NameAfter(const s, Key: RawUtf8): RawUtf8;
+var
+  p, e: PtrInt;
+begin
+  result := '';
+  p := PosEx(Key, s);
+  if p = 0 then
+    exit;
+  inc(p, length(Key));
+  e := p;
+  while (e <= length(s)) and
+        not (s[e] in ['/', ' ', '>', '<', '[', ']', '(', ')', #10, #13]) do
+    inc(e);
+  result := copy(s, p, e - p);
+end;
+
+procedure TPdfCffTests.LongPostScriptName;
+var
+  long: RawByteString;
+  s, fontname: RawUtf8;
+  i: integer;
+begin
+  SetLength(long, 130);
+  for i := 1 to 130 do
+    long[i] := 'A';
+  FakeEmbedded := true;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS,
+      CffTable(false, FAKE_GLYPHS, ''), '', long), ALIAS_TEXT);
+  finally
+    FakeEmbedded := false;
+  end;
+  // the name limit of ISO 32000-1 annex C, which PDF/A takes over - with a
+  // subset tag where a subsetter is loaded
+  fontname := NameAfter(s, '/FontName/');
+  CheckEqual(length(fontname), 127, '/FontName cut at 127 bytes');
+  Check(NameAfter(s, '/BaseFont/') = fontname, '/BaseFont the same');
+  Check(PosEx(copy(long, 1, 128), s) = 0, 'no name past 127 bytes');
+end;
+
+procedure TPdfCffTests.NonAsciiFamilyName;
+const
+  CJK_FACE: RawUtf8 = {$ifdef HASCODEPAGE} 'Cff'#$5FAE#$8F6F
+    {$else} 'Cff'#$E5#$BE#$AE#$E8#$BD#$AF {$endif};
+var
+  s: RawUtf8;
+begin
+  // a TrueType face without a 'name' table: the family gives /BaseFont, its bytes beyond ASCII
+  // left out and their CRC-32C appended - a value of no CPU or run
+  FakeFaceName := CJK_FACE;
+  try
+    s := FakeFacePdf(FakeFace(ALIAS_CHARS, ALIAS_GLYPHS, ''), ALIAS_TEXT);
+  finally
+    FakeFaceName := FAKE_FACE;
+  end;
+  // behind a subset tag where a subsetter takes the Type0 font
+  Check((PosEx('/BaseFont/Cff25c89bf6', s) > 0) or
+        (PosEx('+Cff25c89bf6', s) > 0), 'the CRC-32C of the family');
+end;
+
+// a face named FakeFace-Bold in name ID 6, its head.macStyle bold if Bold
+function StyledNameFace(Bold: boolean): IFontFace;
+var
+  fake: TFakeFace;
+  head: RawByteString;
+begin
+  head := FakeHead;
+  if Bold then
+    head[46] := #1; // macStyle, big-endian at offset 44: bit 0 bold
+  fake := TFakeFace.Create;
+  result := fake;
+  fake.AddTable('name', FakeNameTable('FakeFace-Bold'));
+  fake.AddTable('cmap', FakeCmap(ALIAS_CHARS, ALIAS_GLYPHS));
+  fake.AddTable('head', head);
+  fake.AddTable('hhea', FakeHhea);
+  fake.AddTable('hmtx', FakeHmtx);
+  fake.AddTable('maxp', FakeMaxp);
+  fake.Seal(#0#1#0#0);
+end;
+
+procedure DrawBold(Pdf: TPdfDocument);
+begin
+  Pdf.Canvas.SetFont(FakeFaceName, 12, [pfsBold], PDF_DEFAULT_CHARSET);
+  DrawUtf8Text(Pdf, 40, 700, ALIAS_TEXT);
+end;
+
+procedure TPdfCffTests.PostScriptNameStyle;
+const
+  CJK_FACE: RawUtf8 = {$ifdef HASCODEPAGE} 'Cff'#$5FAE#$8F6F
+    {$else} 'Cff'#$E5#$BE#$AE#$E8#$BD#$AF {$endif};
+var
+  styled, plain: RawUtf8;
+begin
+  { a family beyond ASCII takes the face's PostScript name, which names the
+    style of a bold face (MicrosoftYaHei-Bold): ',Bold' after it named it
+    twice; a face without the style keeps the suffix of the requested one }
+  FakeFaceName := CJK_FACE;
+  try
+    styled := FakeFacePdf(StyledNameFace(true), ALIAS_TEXT, nil, DrawBold);
+    plain := FakeFacePdf(StyledNameFace(false), ALIAS_TEXT, nil, DrawBold);
+  finally
+    FakeFaceName := FAKE_FACE;
+  end;
+  Check(PosEx('FakeFace-Bold,Bold', styled) = 0, 'no second Bold');
+  // behind a subset tag where a subsetter takes the font
+  Check((PosEx('/BaseFont/FakeFace-Bold', styled) > 0) or
+        (PosEx('+FakeFace-Bold', styled) > 0), 'the PostScript name');
+  Check((PosEx('/BaseFont/FakeFace-Bold,Bold', plain) > 0) or
+        (PosEx('+FakeFace-Bold,Bold', plain) > 0),
+    'the suffix of a requested bold the face lacks');
+end;
+
+procedure TPdfCffTests.BrokenSimpleCmapRecord;
+var
+  ttf: TPdfTtf;
+begin
+  // a (3,1) record far past the table, a (3,10) format 12 one after the
+  // directory: no (3,0) or (3,1) subtable in the table, and no (1,0)
+  // either - none that ISO 32000-1 9.6.6.4 maps a simple font's codes through
+  ttf := CmapOf(Card16(0) + Card16(2) +
+    Card16(3) + Card16(1) + Card32($100000) +
+    Card16(3) + Card16(10) + Card32(20) +
+    Format12Subtable([$41, $41, 1]));
+  try
+    Check(ttf.HasCmap, 'the format 12 one read');
+    Check(ttf.NoSimpleCmap, 'the (3,1) outside the table not counted');
+  finally
+    ttf.Free;
+  end;
 end;
 
 end.

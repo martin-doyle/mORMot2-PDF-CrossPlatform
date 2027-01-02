@@ -932,7 +932,7 @@ procedure ExportInvoice(const Inv: TInvoice; const FileName: TFileName);
 var
   Report: TGDIPages;
   SansFont, SerifFont, MonoFont: RawUtf8;
-  Stream: TFileStream;
+  Stream: TMemoryStream;
 begin
   Report := TGDIPages.Create(nil);
   try
@@ -983,10 +983,12 @@ begin
       // the viewer opens with the attachments panel, factur-x.xml in sight
       Report.ExportPdfPageMode := pmUseAttachments;
     end;
-    Stream := TFileStream.Create(FileName, fmCreate);
+    // in memory first: a failed export raises before the file is touched,
+    // and leaves no empty or partial PDF behind
+    Stream := TMemoryStream.Create;
     try
-      if not Report.ExportPdfStream(Stream) then
-        raise Exception.Create('PDF export failed');
+      Report.ExportPdfStream(Stream, {aRaiseException=}true);
+      Stream.SaveToFile(FileName);
     finally
       Stream.Free;
     end;

@@ -104,6 +104,17 @@ def make_symbol(font, base=0xF000):
             rec.platEncID = 0
 
 
+def make_symbol_uni(font):
+    """The symbol font with a (0,3) copy of its (3,0) subtable: a Unicode
+    platform cmap that holds U+F020-F07E only, beside the (3,0) cmap."""
+    make_symbol(font)
+    sym = font["cmap"].tables[0]
+    sub = cmap_format_4(4)
+    sub.platformID, sub.platEncID, sub.language = 0, 3, 0
+    sub.cmap = dict(sym.cmap)
+    font["cmap"].tables = [sub, sym]
+
+
 def make_unicode_only(font):
     """Keep one cmap, (0,3) Unicode BMP: no (3,1), (3,0) or (1,0), as the
     first faces of macOS GeezaPro.ttc have - a simple TrueType font cannot
@@ -212,6 +223,10 @@ FONTS = [
          dst="mORMotTestSymbolF2-Regular.ttf", family="mORMot Test Symbol F2",
          ps="mORMotTestSymbolF2-Regular", unicodes=ASCII,
          post=lambda font: make_symbol(font, 0xF200)),
+    # the same symbol font with a (0,3) copy of its cmap
+    dict(src="NotoSans-Regular.ttf", index=0,
+         dst="mORMotTestSymbolUni-Regular.ttf", family="mORMot Test Symbol Uni",
+         ps="mORMotTestSymbolUni-Regular", unicodes=ASCII, post=make_symbol_uni),
     # the Latin of Test Sans with a (0,3) cmap only
     dict(src="NotoSans-Regular.ttf", index=0,
          dst="mORMotTestUnicodeOnly-Regular.ttf",

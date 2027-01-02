@@ -48,6 +48,13 @@ procedure ShowReportPreview(Report: TGDIPages);
 // - with its settings, and without a dialog
 // - the range is 0-based and clipped to the existing pages; the defaults print
 // them all
+// - the program links the LCL's printer backend, the osprinters unit of the
+// package Printer4Lazarus: without it, Printer is nil and this raises EPdfReport
+// - the geometry of each page keeps its aspect on paper (Printer.XDPI and
+// YDPI): one scale fits the page into the printable area, from its top left
+// corner; the orientation is the printer's
+// - a page that raises ends the job with Printer.Abort, not EndDoc, and the
+// exception reaches the caller
 procedure PrintReport(Report: TGDIPages; From: integer = 0;
   To_: integer = MaxInt);
 
@@ -60,6 +67,20 @@ implementation
 const
   /// U+2212 MINUS SIGN
   MINUS_SIGN: RawUtf8 = {$ifdef HASCODEPAGE} #$2212 {$else} #$E2#$88#$92 {$endif};
+  /// the zoom range of the buttons, the field and the fit commands alike
+  ZOOM_MIN = 0.25;
+  ZOOM_MAX = 4.0;
+
+// a fit zoom outside the range left ZoomIn or ZoomOut without effect
+function ClampZoom(Zoom: double): double;
+begin
+  if Zoom < ZOOM_MIN then
+    result := ZOOM_MIN
+  else if Zoom > ZOOM_MAX then
+    result := ZOOM_MAX
+  else
+    result := Zoom;
+end;
 
 type
   /// state and event handlers of one modal preview window
@@ -166,22 +187,18 @@ end;
 
 procedure TReportPreview.DoZoomIn(Sender: TObject);
 begin
-  if fZoom < 4.0 then
+  if fZoom < ZOOM_MAX then
   begin
-    fZoom := fZoom + 0.25;
-    if fZoom > 4.0 then
-      fZoom := 4.0;
+    fZoom := ClampZoom(fZoom + 0.25);
     ApplyZoom;
   end;
 end;
 
 procedure TReportPreview.DoZoomOut(Sender: TObject);
 begin
-  if fZoom > 0.25 then
+  if fZoom > ZOOM_MIN then
   begin
-    fZoom := fZoom - 0.25;
-    if fZoom < 0.25 then
-      fZoom := 0.25;
+    fZoom := ClampZoom(fZoom - 0.25);
     ApplyZoom;
   end;
 end;
@@ -194,9 +211,7 @@ begin
     exit;
   ZX := (fScrollBox.ClientWidth - 2 * GRAY_MARGIN) / fW;
   ZY := (fScrollBox.ClientHeight - 2 * GRAY_MARGIN) / fH;
-  fZoom := Min(ZX, ZY);
-  if fZoom < 0.1 then
-    fZoom := 0.1;
+  fZoom := ClampZoom(Min(ZX, ZY));
   ApplyZoom;
 end;
 
@@ -204,9 +219,7 @@ procedure TReportPreview.DoFitWidth(Sender: TObject);
 begin
   if fScrollBox = nil then
     exit;
-  fZoom := (fScrollBox.ClientWidth - 2 * GRAY_MARGIN) / fW;
-  if fZoom < 0.1 then
-    fZoom := 0.1;
+  fZoom := ClampZoom((fScrollBox.ClientWidth - 2 * GRAY_MARGIN) / fW);
   ApplyZoom;
 end;
 
@@ -220,6 +233,11 @@ end;
 procedure TReportPreview.DoKeyDown(Sender: TObject; var Key: word;
   Shift: TShiftState);
 begin
+  // the form sees every key first (KeyPreview): the zoom field keeps its
+  // caret keys, and a key used here goes to no control after it
+  if (fEdtZoom <> nil) and
+     fEdtZoom.Focused then
+    exit;
   case Key of
     VK_PRIOR:
       DoPrev(nil);
@@ -231,17 +249,26 @@ begin
       GoToPage(fTotalPages - 1);
     VK_OEM_PLUS, VK_ADD:
       if ssCtrl in Shift then
-        DoZoomIn(nil);
+        DoZoomIn(nil)
+      else
+        exit;
     VK_OEM_MINUS, VK_SUBTRACT:
       if ssCtrl in Shift then
-        DoZoomOut(nil);
+        DoZoomOut(nil)
+      else
+        exit;
     VK_0, VK_NUMPAD0:
       if ssCtrl in Shift then
       begin
         fZoom := 1.0;
         ApplyZoom;
-      end;
+      end
+      else
+        exit;
+  else
+    exit;
   end;
+  Key := 0;
 end;
 
 procedure TReportPreview.DoMouseWheel(Sender: TObject; Shift: TShiftState;
@@ -274,12 +301,7 @@ begin
     fEdtZoom.Text := Format('%d%%', [round(fZoom * 100)]);
     exit;
   end;
-  ZoomVal := ZoomVal / 100.0;
-  if ZoomVal < 0.25 then
-    ZoomVal := 0.25;
-  if ZoomVal > 4.0 then
-    ZoomVal := 4.0;
-  fZoom := ZoomVal;
+  fZoom := ClampZoom(ZoomVal / 100.0);
   ApplyZoom;
 end;
 
@@ -434,7 +456,13 @@ end;
 procedure PrintReport(Report: TGDIPages; From, To_: integer);
 var
   i: integer;
+  w, h, dw, dh, xdpi, ydpi: Int64;
+  page: TPageData;
 begin
+  // the LCL creates no printer itself: the program links the OS backend
+  if Printer = nil then
+    EPdfReport.RaiseUtf8('PrintReport: no printer - add the osprinters unit ' +
+      '(package Printer4Lazarus) to the program', []);
   if To_ >= Report.PageCount then
     To_ := Report.PageCount - 1;
   if From < 0 then
@@ -447,12 +475,42 @@ begin
     begin
       if i > From then
         Printer.NewPage;
-      Report.RenderPageToCanvas(Printer.Canvas, i, Printer.PageWidth,
-        Printer.PageHeight);
+      // one scale for both axes, as RenderPageToCanvas sizes the fonts by the
+      // height: the page fits the printable area, its aspect kept in inches
+      page := Report.Pages[i];
+      w := page.PageWidth + page.MarginLeft + page.MarginRight;
+      h := page.PageHeight + page.MarginTop + page.MarginBottom;
+      dw := Printer.PageWidth;
+      dh := Printer.PageHeight;
+      xdpi := Printer.XDPI;
+      ydpi := Printer.YDPI;
+      if (xdpi <= 0) or
+         (ydpi <= 0) then
+      begin
+        xdpi := 1;
+        ydpi := 1;
+      end;
+      if (w > 0) and
+         (h > 0) then
+      begin
+        if dw * ydpi * h > dh * xdpi * w then
+          dw := (dh * xdpi * w + (h * ydpi) shr 1) div (h * ydpi)
+        else
+          dh := (dw * ydpi * h + (w * xdpi) shr 1) div (w * xdpi);
+      end;
+      Report.RenderPageToCanvas(Printer.Canvas, i, dw, dh);
     end;
-  finally
-    Printer.EndDoc;
+  except
+    // EndDoc would end the job as complete, Abort ends it as aborted; the
+    // error of the page, not one of Abort, reaches the caller
+    if Printer.Printing then
+      try
+        Printer.Abort;
+      except
+      end;
+    raise;
   end;
+  Printer.EndDoc;
 end;
 
 end.
