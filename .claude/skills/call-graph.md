@@ -42,7 +42,9 @@ Application
   │    POSIX: CP_UTF8); fCharSet := CodePageToCharSet(code page)
   │  raises ESynException if no font backend is registered (libfreetype)
   │  FontEnumerator.EnumTrueTypeFonts(fTrueTypeFonts), sorted
-  │  fFontFallBackIndex: Arial Unicode MS, Lucida Sans Unicode, any
+  │  fFontFallBackIndex: Arial Unicode MS, for a Chinese, Japanese, Korean
+  │    or Thai code page the system's font for it (IFontNameResolver,
+  │    Windows), Lucida Sans Unicode, any
   │    "Unicode" face, DejaVu Sans, Liberation Sans, FreeSans, the first face
   │  → NewDoc
   │
@@ -372,12 +374,14 @@ TPdfCanvas.SetFont('Calibri', 12, [pfsBold], ACharSet = -1)   (mormot.pdf)
 │  face index: TPdfDocument.GetTrueTypeFontIndex('Calibri')
 │    binary search in fTrueTypeFonts (enumerated and sorted by
 │    TPdfDocument.Create; AddTrueTypeFont adds a registered face)
-│    not found: fixed pitch → Courier New; a standard name → its Windows
+│    not found: the listed name of a name in another language
+│    (IFontNameResolver, Windows); else fixed pitch → Courier New; a standard name → its Windows
 │    face; else the fallback face, Arial, DejaVu Sans, Liberation Sans, the
 │    first face; none at all → nil
 │
 │  ACharSet resolution:
-│    if ACharSet < 0: ACharSet := fDoc.CharSet
+│    if ACharSet < 0: ACharSet := fDoc.CharSet, but DEFAULT_CHARSET for a
+│      document of code page 874, 932, 936, 949 or 950
 │    fDoc.CharSet = CodePageToCharSet(code page of TPdfDocument.Create)
 │    → ANSI_CHARSET (0) on Western Windows and on Unix/macOS (CP_UTF8
 │      maps to ANSI_CHARSET)

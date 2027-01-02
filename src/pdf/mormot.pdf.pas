@@ -2010,8 +2010,10 @@ type
       read fUseFontFallBack write fUseFontFallBack;
     /// set the font name to be used for missing characters
     // - used only if UseFontFallBack is true
-    // - default value is 'Lucida Sans Unicode' or 'Arial Unicode MS', if
-    // available - but you may also consider https://fonts.google.com/noto/fonts
+    // - default value is 'Arial Unicode MS' if available, on Windows the
+    // system's font for the code page of a Chinese, Japanese, Korean or Thai
+    // document, or 'Lucida Sans Unicode'
+    // - but you may also consider https://fonts.google.com/noto/fonts
     // - here is a list of usual fallback fonts which could potentially work
     // based on the language (any additionnal feedback is welcome):
     // $ Arabic: "Tahoma" or "Amiri"
@@ -2617,7 +2619,9 @@ type
     // 'Arial','Courier New','Times New Roman'), either a UTF-8 encoded
     // true Type font name available on the system
     // - if no CharSet is specified (i.e. if it remains -1), the current document
-    // CharSet parameter is used
+    // CharSet parameter is used - DEFAULT_CHARSET for a Chinese, Japanese,
+    // Korean or Thai document: GDI would ignore the name of a font without
+    // that charset
     function SetFont(const AName: RawUtf8; ASize: single; AStyle: TPdfFontStyles;
       ACharSet: integer = -1; AForceTtf: integer = -1;
       AIsFixedWidth: boolean = false): TPdfFont; overload;
@@ -3747,26 +3751,7 @@ end;
 
 {$endif FPC}
 
-// we define here basic MBCS low-level Ansi functions for FPC and Unicode Delphi
-
-function StrCharLength(P: PAnsiChar): PtrUInt;
-  {$ifdef HASINLINE} inline; {$endif}
-begin
-  {$ifdef OSWINDOWS}
-  result := PtrUInt(windows.CharNextA(P)) - PtrUInt(P);
-  {$else}
-  result := 1; // on POSIX, MBCS via Windows API is not available
-  {$endif OSWINDOWS}
-end;
-
-function NextCharIndex(const S: RawByteString; Index: cardinal): cardinal;
-begin
-  if S[Index] in LeadBytes then
-    result := Index + StrCharLength(PAnsiChar(pointer(S)) + Index - 1)
-  else
-    result := Index + 1;
-end;
-
+// for the Japanese words of GetNextWord only
 function ByteType(P: PAnsiChar; Index: PtrInt): TMbcsByteType;
 var
   i: PtrInt;
@@ -3790,6 +3775,40 @@ begin
       result := mbTrailByte
     else if P[Index] in LeadBytes then
       result := mbLeadByte;
+  end;
+end;
+
+// the bytes of the character at P, of the Len left, in an ANSI code page: as
+// IsDBCSLeadByteEx says, but on every system, whatever its own code page
+function CodePageCharLen(CodePage: cardinal; P: PAnsiChar; Len: PtrInt): integer;
+var
+  lead: boolean;
+begin
+  case CodePage of
+    932: // Shift JIS
+      lead := ord(P^) in [$81 .. $9f, $e0 .. $fc];
+    936, 949, 950: // GBK, Korean, Big5
+      lead := ord(P^) in [$81 .. $fe];
+  else
+    lead := false;
+  end;
+  if lead and
+     (Len > 1) then
+    result := 2
+  else
+    result := 1;
+end;
+
+// charsets most fonts do not support: GDI then ignores the face name, and
+// selects its own font for the charset
+function IsAsianCharSet(CharSet: integer): boolean;
+begin
+  case CharSet of
+    SHIFTJIS_CHARSET, HANGEUL_CHARSET, GB2312_CHARSET, CHINESEBIG5_CHARSET,
+    THAI_CHARSET:
+      result := true;
+  else
+    result := false;
   end;
 end;
 
@@ -9107,6 +9126,7 @@ constructor TPdfDocument.Create(AUseOutlines: boolean;
   {$ifdef USE_PDFSECURITY}; AEncryption: TPdfEncryption{$endif});
 var
   i: integer;
+  names: IFontNameResolver;
 begin
   fPdfA := APdfA;
   {$ifdef USE_PDFSECURITY}
@@ -9142,6 +9162,11 @@ begin
   fUseOutlines := AUseOutlines;
   fUseFontFallBack := true;
   fFontFallBackIndex := GetTrueTypeFontIndex('Arial Unicode MS');
+  if (fFontFallBackIndex < 0) and
+     IsAsianCharSet(fCharSet) and
+     Supports(FontEnumerator, IFontNameResolver, names) then
+    // the font of the system for the characters of the document
+    fFontFallBackIndex := GetTrueTypeFontIndex(names.CharSetFontName(fCharSet));
   if fFontFallBackIndex < 0 then // would handle at least greek/hebrew/cyrillic
     fFontFallBackIndex := GetTrueTypeFontIndex('Lucida Sans Unicode');
   if fFontFallBackIndex < 0 then
@@ -10582,7 +10607,15 @@ begin
 end;
 
 function TPdfDocument.GetTrueTypeFontIndex(const AName: RawUtf8): integer;
+var
+  names: IFontNameResolver;
+  listed: RawUtf8;
 begin
+  if AName = '' then
+  begin
+    result := -1; // not the empty cache
+    exit;
+  end;
   if StrIEqual(pointer(fTrueTypeFontLastName), pointer(AName)) then
   begin
     result := fTrueTypeFontLastIndex; // simple but efficient cache
@@ -10590,6 +10623,15 @@ begin
   end;
   result := FastFindPUtf8CharSorted(
     pointer(fTrueTypeFonts), high(fTrueTypeFonts), pointer(AName), @StrIComp);
+  if (result < 0) and
+     Supports(FontEnumerator, IFontNameResolver, names) then
+  begin
+    // one name is listed per font, in the language of the system
+    listed := names.ListedFontName(AName);
+    if listed <> '' then
+      result := FastFindPUtf8CharSorted(pointer(fTrueTypeFonts),
+        high(fTrueTypeFonts), pointer(listed), @StrIComp);
+  end;
   if result >= 0 then
   begin
     fTrueTypeFontLastName := AName;
@@ -11607,6 +11649,36 @@ begin
   end;
 end;
 
+// the UTF-16 units of the character at Text[Index], decoded as ShowText draws
+// it, and Index moved behind it - Utf8 from PdfStringIsUtf8(Text)
+function DecodePdfChar(Doc: TPdfDocument; const Text: PdfString;
+  var Index: integer; Utf8: boolean; Dest: PWideChar): integer;
+var
+  p, start: PUtf8Char;
+  n: integer;
+begin
+  start := PUtf8Char(pointer(Text)) + Index - 1;
+  p := start;
+  n := 1;
+  result := 1;
+  if p^ < #$80 then
+    Dest^ := WideChar(ord(p^))
+  else if Utf8 then
+  begin
+    result := Utf8CharToUtf16(p, Dest);
+    n := p - start;
+  end
+  else if Doc.CharSet = ANSI_CHARSET then
+    Dest^ := WideChar(WinAnsiConvert.AnsiToWide[ord(p^)])
+  else
+  begin
+    n := CodePageCharLen(Doc.CodePage, PAnsiChar(p),
+      length(Text) - Index + 1);
+    result := Doc.Engine.AnsiBufferToUnicode(Dest, PAnsiChar(p), n) - Dest;
+  end;
+  inc(Index, n);
+end;
+
 // the width, in 1/1000 em, of a character as ShowText(PWideChar) draws it
 function UnicodeCharWidth(Font: TPdfFont; c: WideChar): integer;
 var
@@ -11661,34 +11733,30 @@ end;
 function TPdfPage.CharWidthAt(const Text: PdfString; var Index: integer;
   Utf8: boolean; out Glyphs: integer): integer;
 var
-  p: PUtf8Char;
-  tmp: array[0..1] of WideChar;
+  i: integer;
+  tmp: array[0..3] of WideChar;
 begin
-  if Utf8 and
-     (Text[Index] >= #$80) then
+  if (Text[Index] >= #$80) and
+     (Utf8 or
+      // a base-14 font shows the bytes of an ANSI code page as WinAnsi codes
+      ((fDoc <> nil) and
+       (fDoc.fCharSet <> ANSI_CHARSET) and
+       (fFont.fTrueTypeFontsIndex <> 0))) then
   begin
     // measured as ShowText draws it, from the same decoding
-    p := @Text[Index];
-    Glyphs := Utf8CharToUtf16(p, @tmp);
-    if Glyphs = 1 then
-    begin
-      result := UnicodeCharWidth(fFont, tmp[0]);
-      if UnicodeCharDropped(fFont, tmp[0]) then
-        Glyphs := 0;
-    end
-    else
-      result := UnicodeCharWidth(fFont, tmp[0]) +
-                UnicodeCharWidth(fFont, tmp[1]);
-    inc(Index, p - PUtf8Char(@Text[Index]));
+    Glyphs := DecodePdfChar(fDoc, Text, Index, Utf8, @tmp);
+    result := 0;
+    for i := 0 to Glyphs - 1 do
+      inc(result, UnicodeCharWidth(fFont, tmp[i]));
+    if (Glyphs = 1) and
+       UnicodeCharDropped(fFont, tmp[0]) then
+      Glyphs := 0;
   end
   else
   begin
     Glyphs := 1;
     result := fFont.GetAnsiCharWidth(Text, Index);
-    if SysLocale.FarEast then
-      Index := NextCharIndex(Text, Index)
-    else
-      inc(Index);
+    inc(Index);
   end;
 end;
 
@@ -12463,7 +12531,10 @@ begin
     end;
   end;
   if ACharSet < 0 then
-    ACharSet := fDoc.CharSet; // force the current PDF Document charset
+    if IsAsianCharSet(fDoc.fCharSet) then
+      ACharSet := DEFAULT_CHARSET // the face name decides, not the charset
+    else
+      ACharSet := fDoc.fCharSet; // force the current PDF Document charset
   result := fDoc.GetRegisteredTrueTypeFont(ndx + 1, AStyle, ACharSet);
   if result = nil then
   begin
@@ -12579,7 +12650,7 @@ procedure TPdfCanvas.MultilineTextRect(ARect: TPdfRect; const Text: PdfString;
   WordWrap: boolean);
 var
   i, ln: integer;
-  txt, s1, s2: PdfString;
+  txt, s1, s2, line: PdfString;
   yp, width: single;
   newline, wrap: boolean;
 begin
@@ -12618,7 +12689,12 @@ begin
             (s1[ln] = ' ') do
         dec(ln);
       if ln > 0 then
-        wrap := MeasureText(s2 + copy(s1, 1, ln), width) < Length(s2) + ln;
+      begin
+        // not s2 + s1: FPC may convert the sum to UTF-8
+        line := s2;
+        Append(line, pointer(s1), ln);
+        wrap := MeasureText(line, width) < Length(line);
+      end;
     end;
     if newline or
        wrap then
@@ -12631,7 +12707,7 @@ begin
       if ARect.Top < ARect.Bottom + fPage.FontSize then
         break;
     end;
-    s2 := s2 + s1;
+    Append(s2, s1);
   end;
   ln := Length(s2); // the CRLF that ends the text ends no line to draw
   if (ln >= 2) and
@@ -13369,7 +13445,8 @@ begin
       result := copy(S, Index, i - (Index - 1));
       break;
     end
-    else if SysLocale.PriLangID = LANG_JAPANESE then
+    else if (SysLocale.PriLangID = LANG_JAPANESE) and
+            (fDoc.fCodePage = 932) then // ByteType reads the system's
       if ByteType(pointer(S), i - 1) = mbTrailByte then
         if (S[i + 1] <> #129) or
            not (S[i + 2] in [#65, #66]) then

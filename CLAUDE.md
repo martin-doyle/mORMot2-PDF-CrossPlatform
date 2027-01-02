@@ -78,7 +78,7 @@ examples/
   (each demo folder carries a short README.md; the source header of its .lpr
    (`layer1_demo`: .dpr) says the same thing in two sentences)
 tests/
-  test_runner.lpr              runs every suite below (green: 2903 assertions on Windows with FPC 3.3.1, 2899 with Delphi 7, 2904 with Delphi 13, 2903 with FPC 3.2.2 Win32 and Win64 - Delphi 2010 is not measured on every change; 2932 on macOS, 2889 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
+  test_runner.lpr              runs every suite below (green: 2970 assertions on Windows with FPC 3.3.1, 2966 with Delphi 7, 2971 with Delphi 13, 2970 with FPC 3.2.2 Win32 and Win64 - Delphi 2010 is not measured on every change; 2998 on macOS, 2955 on Linux. The font tests assert on the test fonts of tests/fonts everywhere; a test that also needs an installed face (Hiragino Sans GB, Geeza Pro, Nirmala UI, the OS collections, the faces of cjk_system and arabic_system) asks SystemFaceExtra first - one assertion either way, a missing face of this OS's list reported, a failure with --require-fonts; only a missing shaper or subsetter library skips; the golden files add two per case with or without a baseline. Delphi 13, measured before the golden files: 259 on Windows, 171 on Linux64, 129 on Android64, layer 1 only)
   test_defines.inc             PDF_HASVCLCANVAS: the TCanvas bridge suites (all compilers since R-20)
   build_delphi7.bat            dcc32 build of one project (R-19)
   build_delphi2010.bat         the same with Delphi 2010, warnings on (R-25, Unicode Delphi)
@@ -469,6 +469,11 @@ sudo dnf install freetype           # Fedora/RHEL
 ```
 
 Runtime macOS: `libfreetype.6.dylib` (`brew install freetype`)
+
+On Linux and macOS a document of another code page than UTF-8 (the default
+there) or 1252 needs the ICU library or the `gconv` modules of glibc: mORMot
+converts its text with ICU, or else through the RTL. The code page tests skip
+where neither converts.
 
 Optional on Linux/macOS: HarfBuzz for shaping (`UseUniscribe`), and HarfBuzz 2.9+
 with its subset library for font subsetting (without it, the whole face is

@@ -803,7 +803,10 @@ Font embedding decision:
 
 `TPdfVclCanvas.SyncFont` passes `Font.Charset` (LCL default: `DEFAULT_CHARSET (1)`) to
 `TPdfCanvas.SetFont`. A direct `SetFont` with `ACharSet < 0` takes `fDoc.CharSet`
-instead - on Western Windows (codepage 1252) `ANSI_CHARSET (0)`.
+instead - on Western Windows (codepage 1252) `ANSI_CHARSET (0)`. Not for a
+Chinese, Japanese, Korean or Thai document (`IsAsianCharSet`): most fonts lack
+that charset, and GDI then ignores the face name - 'Arial' became SimSun
+(`TestCodePageFontKept`); `DEFAULT_CHARSET` is asked for there.
 
 **What the charset decides on Windows:** which face GDI's font mapper selects.
 With `ANSI_CHARSET` it prefers an installed font that has that code page over
@@ -837,8 +840,13 @@ draws a `PdfString` of a CP_UTF8 document that is valid UTF-8 beyond ASCII
 path, WinAnsi codes in a simple font: callers on POSIX pass them
 (`TestPlainFallback` does). The test is per string: `MultilineTextRect`
 measures word by word and draws line by line, so a text that mixes UTF-8 with
-other bytes is measured and drawn differently. Only CP_UTF8 is treated so:
-another code page that `CodePageToCharSet` does not know keeps the WinAnsi
+other bytes is measured and drawn differently. In a document of another ANSI
+code page than 1252, `ShowText` converts a text beyond ASCII with the code page
+of the document, and `CharWidthAt` decodes it the same way (`DecodePdfChar`,
+`TestCodePageTextWidth`); the two-byte characters of 932, 936, 949 and 950 are
+found from the lead bytes of that code page (`CodePageCharLen`), never from the
+system's (`LeadBytes`, `CharNextA`). A base-14 font shows such bytes as they
+are, and is measured so. A code page that `CodePageToCharSet` does not know keeps the WinAnsi
 path, as in the trunk.
 `UnicodeTextWidth` measures a base-14 font as WinAnsi with `?` for the rest,
 what `TextOutW` writes, whatever the document code page.
@@ -994,6 +1002,7 @@ TPdfVclCanvas.SyncFont                   (mormot.pdf.canvas)
 
 TPdfCanvas.SetFont(name, size, style, ACharSet)
   if ACharSet < 0: ACharSet := fDoc.CharSet       ← fallback (direct calls only)
+                   DEFAULT_CHARSET for code pages 874, 932, 936, 949, 950
   lf.CharSet := ACharSet; lf.Height := -1000       (lf: TFontRequest)
   TPdfFontTrueType.Create(fDoc, ..., lf, nil)
     → FontProvider.CreateFace(lf)
